@@ -1,7 +1,7 @@
 # Android Terminal Runtime
 
-Shared Android rendering, input encoding and native PTY framing for MagicDesk
-and autonomous Linux applications. The parser and screen model remain in
+MagicDesk, Linux Capsules and Native Capsules share this module for Android
+rendering, input encoding and native PTY framing. The parser and screen model live in
 `terminal-emulator`. This module does not own application windows, privileged
 services, clipboard grants, environment selection or guest storage.
 

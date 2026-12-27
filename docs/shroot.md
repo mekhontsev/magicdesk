@@ -9,13 +9,13 @@ programs on the phone's kernel. You do not need Termux, a VM or managed Desktop.
 - [Install Linux](#linux-installer) or [resume an existing installation](#resume-an-interrupted-installation).
 - [Open a terminal](#named-environments), [launch a graphical desktop](#graphical-connections) or [boot system services](#systemd-openrc-and-runit).
 - [Connect Android folders or back up Linux](#android-folders-and-backups).
-- [Open Android apps inside Linux](getting-started.md#open-android-apps-in-linux) or [install Linux as a separate Android app](linux-applications.md).
+- [Open Android apps inside Linux](getting-started.md#open-android-apps-in-linux) or [install Linux as a separate Android app](capsules.md).
 
 ## Requirements
 
 MagicDesk requires Android 11 or later. The bundled Shroot runs on ARM64
 with Linux 5.4 or later. The selected executor must have access to the
-[required kernel operations](https://github.com/mekhontsev/shroot/blob/339c7a91c2287fb86d74c73d47613db70389a0af/kernel-compatibility.md).
+[required kernel operations](https://github.com/mekhontsev/shroot/blob/v1.3.0/kernel-compatibility.md).
 To check your device, run `shroot --probe` in the
 [MagicDesk Console](getting-started.md#open-the-android-shell-console) you
 intend to use. A managed Desktop is optional and requires Android 15 or later.
@@ -33,11 +33,10 @@ labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Native Programs
 
-Each executor and [Native capsule](linux-applications.md#startup) has a separate
+Each executor and [Native Capsule](capsules.md#startup) has a separate
 `$MAGICDESK_ROOT`. Its `native/home` is `$HOME`, its `native/usr` is `$PREFIX`
-and `$PREFIX/bin` is on PATH after the bundled and Android tools. The
-independent `linux/` directory in MagicDesk stays in place. Files previously saved directly
-in the data root remain available through `$MAGICDESK_ROOT`.
+and `$PREFIX/bin` is on PATH after the bundled and Android tools. MagicDesk
+keeps the distribution library in a separate `linux/` directory.
 
 From **User** or **Shell**, run a trusted program in your console home:
 
@@ -53,7 +52,7 @@ Android commands and packaged tools such as `curl` still run directly.
 In **Shell**, Android handles ordinary program launches directly by default. Neither
 console puts the entire session under supervision.
 
-Native capsules use the same automatic launch path as **User**. Select
+Native Capsules use the same automatic launch path as **User**. Select
 **Native Full** for a session or set `MAGICDESK_HOST=full` for one command.
 Only MagicDesk consoles include the distribution management command.
 
@@ -147,11 +146,11 @@ and [SteamOS](#steamos-recovery-image).
 | KDE Plasma | `plasma` on Debian, Ubuntu 26.04 LTS, NixOS and SteamOS. Nested Wayland and X11 are separate sessions. The installer offers the X11 session only where the distribution still ships it. |
 | Nested GNOME Shell | `gnome` on Fedora and Ubuntu 26.04 LTS. Enable **Start system services** in Launch options. This uses [GNOME Shell's nested development kit](https://github.com/GNOME/gnome-shell/blob/gnome-50/docs/building-and-running.md#running-a-nested-instance), not a full login session. Start it as an ordinary Linux user. |
 
-[Plasma 6.8](https://kde.org/announcements/plasma/6/6.8.0/) retired the X11
-desktop session, not X11 applications. It also [removed the QPainter renderer](https://kde.org/announcements/changelogs/plasma/6/6.7.5-6.8.0/).
-Stock KWin on that branch needs a compatible render device for nested Wayland.
-Until MagicDesk can supply that path, the Fedora 45, Arch and Tumbleweed
-recipes offer individual KDE apps through the package manager, not a Plasma desktop.
+[Plasma 6.8](https://kde.org/announcements/plasma/6/6.8.0/) supports X11
+applications but not an X11 desktop session. Its stock KWin needs a compatible
+render device for nested Wayland. On Fedora, Arch and Tumbleweed, install
+individual KDE applications with the package manager. These recipes do not
+offer a Plasma desktop.
 
 For example, to install Debian with Xfce:
 
@@ -202,9 +201,8 @@ Resume detects the installed distribution, reruns package setup and refreshes
 recipe-owned helpers (including `shrootkit-init`) and launchers. It does not
 redownload the rootfs, replace user launchers or reset the saved DNS. Package
 setup may still need network access. Do not pass `--image` or `--dns` with
-`--resume`. Ubuntu 24.04, Alpine 3.23 and Fedora 44 environments resume
-in place; selecting a newer base image for new installs does not upgrade
-an existing distribution to a different release. For example, to add Plasma
+`--resume`. Resume does not upgrade the distribution to another release.
+For example, to add Plasma
 on Debian with [automatic GPU selection](#graphics-drivers), run
 `sh ~/shrootkit --name work --resume --gui plasma --gpu auto`.
 
@@ -282,10 +280,10 @@ See [ShrootKit's graphics profiles](https://github.com/mekhontsev/shrootkit#grap
 for driver sources and verification status.
 
 For X11, MagicDesk can instead use [Android's system Vulkan driver through
-Venus](graphics.md) without rebuilding the distribution.
+Venus](graphics.md#renderer-and-gpu-settings) without rebuilding the distribution.
 
-Allow several GB for a driver build. `--jobs N` controls Mesa, KWin and Weston
-compiler parallelism (1–8, default 4). A failed build retains the previous
+Allow several GB for a driver build. `--jobs N` controls parallelism for Mesa,
+KWin, Weston and Nix builds (1–8, default 4). A failed build retains the previous
 profile; successful changes apply to **new** launches. Turnip and PanVK build
 private Mesa libraries inside Linux without replacing Android's drivers.
 Flatpak and Snap use their own graphics packages; see
@@ -294,7 +292,7 @@ Flatpak and Snap use their own graphics packages; see
 
 ## Named Environments
 
-Choose **Console > New session > Shroot environments**, select the distribution,
+Choose **Terminal sessions > New session > Shroot environments**, select the distribution,
 then **New session** to open a Linux login shell. If Termux integration is
 enabled and standalone Shroot is installed there, the picker can also ask
 Termux to open its own environments without copying them into MagicDesk.
@@ -322,7 +320,7 @@ explicitly, for example before a program name starting with a dash.
 Use `magicdesk linux launches work` to list active IDs and `magicdesk linux stop work ID` to
 cancel one. Stopping a launch does not remove the environment.
 
-**Console > New session > Shroot environments** shows environments with
+**Shroot environments** shows environments with
 active launches first. The green dot and number count live Shroot launches,
 not windows or processes. Reopen the picker to refresh the snapshot.
 
@@ -378,7 +376,7 @@ and [images and attachments](https://github.com/mekhontsev/shroot/blob/main/imag
 
 ### USB Devices
 
-In **Console > New session > Shroot environments**, choose a distribution
+In **Terminal sessions > New session > Shroot environments**, choose a distribution
 and open **USB devices**. The setting applies to new launches of this
 environment, including graphical applications, desktops and services.
 
@@ -398,7 +396,7 @@ read-only handle cannot use that grant.
 Requires USB host support. For Termux, launch a new Shroot session from
 MagicDesk with a standalone Shroot that supports `--usb-provider`. Starting
 the CLI outside MagicDesk does not use these settings.
-[Linux Capsules](linux-applications.md#usb-devices) manage their own selection
+[Linux Capsules](capsules.md#usb-devices) manage their own selection
 and Android permissions.
 
 ### Android Folders And Backups
@@ -409,8 +407,13 @@ sessions. **Share Linux folder** makes an existing Linux directory available
 in Android's file picker. Shell folders need the original command service
 identity; User folders do not. **Phone storage (/sdcard)** is a separate,
 optional native mount of the current profile's shared storage. See
-[Shared folders](linux-applications.md#shared-folders)
+[Shared folders](capsules.md#shared-folders)
 for access modes, revocation and sharing between capsules.
+
+If you may need to roll back MagicDesk, back up the distribution **before
+updating**. The first launch upgrades supported storage metadata in place
+when needed. An older engine may not read the upgraded store. If the upgrade
+reports a busy store, stop other sessions using it or its shared base and retry.
 
 To move or back up a distribution, stop its launches first. In the owning
 MagicDesk Console, use a destination writable by that executor:
@@ -425,12 +428,15 @@ backup, APK export, removal, offline DNS changes or `shroot maintain STORE`.
 You do not need to unpublish folders. Let active file operations finish and
 close editors before backing up. Already opened file descriptors remain valid.
 
-The same archive can be restored under User or Shell, or loaded as a Linux
-ARM64 image with `docker load -i work.tar.zst`. It preserves guest files
-and metadata, not externally mounted Android
-folders or their access grants. Do not copy individual files out of the backing
+To bring an environment from Termux, run the backup in Termux, transfer the
+archive to a location readable by the chosen MagicDesk executor, then run
+`shroot restore` in its **User** or **Shell** console with that path.
+
+The same archive can be loaded as a Linux ARM64 image with
+`docker load -i work.tar.zst`. It preserves guest files and metadata, not
+externally mounted Android folders or their access grants. Do not copy individual files out of the backing
 store as though it were a rootfs. To install the environment as an independent
-APK with its own Android UID, see [Linux Capsules](linux-applications.md).
+APK with its own Android UID, see [Linux Capsules](capsules.md).
 
 ### Android Command Access
 
@@ -462,7 +468,7 @@ session D-Bus and desktop packages. The selected executor admits connections
 from its own UID and hands the connected sockets to MagicDesk; the X11 server
 or Wayland compositor does not need the Shell executor's privileges. For display and audio setup, see
 [X11](x11.md), [Wayland](wayland.md) and [Linux audio](audio.md). A separate
-Linux APK connects through [Connect to MagicDesk](linux-applications.md#optional-magicdesk-connection).
+Linux Capsule connects through [Connect to MagicDesk](capsules.md#optional-magicdesk-connection).
 
 To launch a graphical application from the command line, open a terminal
 inside the Linux desktop. A separate `shroot login` shell does not inherit
@@ -525,7 +531,7 @@ in **Shroot environments > Network**. Choose Android networking, no external
 network, or port forwarding. For example, forward phone port 8080 to guest port
 80 to reach a guest web server. UI rules listen on phone loopback unless you
 allow connections from other devices. Saving changes affects new launches only.
-See [network access](linux-applications.md#network-access) for Android permissions.
+See [network access](capsules.md#network-access) for Android permissions.
 
 For guests that configure their own network topology, such as Docker or k3s,
 use an explicit routed launch as above. For CLI port syntax, addresses, VPNs
@@ -540,7 +546,7 @@ package so the daemon can find `nft`. In SteamOS with Docker already running,
 try an ARM64 Alpine container:
 
 ```sh
-docker run --rm -it --platform linux/arm64 alpine:3.23 sh
+docker run --rm -it --platform linux/arm64 alpine sh
 ```
 
 Guest root is not Android root. For rootless Podman, configure the guest
@@ -568,7 +574,7 @@ do not reinstall k3s. Check `systemctl status k3s` or `rc-service k3s status`.
 Use trusted images. Linux guest root can administer its distribution, but
 cannot grant itself additional Android permissions. Environments sharing an
 Android executor are **not a security boundary for mutually untrusted code**.
-A [Linux Capsule](linux-applications.md) gives one distribution an independent
+A [Linux Capsule](capsules.md) gives one distribution an independent
 Android app UID. Neither mode uses a VM or a separate kernel. Android can
 still stop processes; see **Process limit** in Control Panel before starting
 a desktop or long-running service.

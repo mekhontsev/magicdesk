@@ -15,8 +15,9 @@ Owners of native application surfaces, control-panel interaction and Desktop she
 
 ## Control Panel And Shared Placement
 
-`BlackScreenMode` temporarily covers Control Panel's existing content with an
-opaque black View. Public window attributes own minimum brightness and
+`BlackScreenMode` hides the panel and covers the full window decor with an
+opaque drawable, including the area around the display cutout. It requests
+hidden system bars and IME. Public window attributes own minimum brightness and
 `FLAG_KEEP_SCREEN_ON`; no Activity, service, timer, vendor heartbeat or global
 setting is added. Volume key down/repeats/up are consumed, and an uncancelled
 key release restores the panel. Pause or destruction releases the mode and
@@ -171,7 +172,8 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   incoming Android URI drops. It has no vendor dependency.
 - `CommandConsoleActivity` presents a retained `ConsoleTerminalSession` on the
   phone, an ordinary secondary display, or Desktop. Closing its window detaches
-  an ordinary presentation; a managed tmux window releases only its client PTY.
+  the presentation but retains the PTY, including for tmux inside Shroot.
+  A managed Termux tmux window instead releases only its client PTY.
   Ending the session explicitly closes its PTY and emulator.
   Sessions remain isolated from each other and have at most one attached window.
 - `SettingsActivity`, `SettingsView`, and `MagicDeskSettings` own persistent
@@ -192,7 +194,8 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   desktop task controller launches the same Activity in a dedicated reusable
   freeform task.
 - UI translations are standard Android string, array and plural resources.
-  `locales_config.xml` declares supported languages; `SettingsActivity` reads
+  `locales_config.xml` declares supported languages. On Android 13 and later,
+  `SettingsActivity` reads
   that declaration and uses the public `LocaleManager` for the per-app language
   preference. An empty locale list follows the system. Android owns persistence,
   resource selection and Activity recreation; retained terminal sessions keep
@@ -495,7 +498,7 @@ timestamp, with no separate index or persisted task/session IDs. Semantic keys
 merge repeated default Android launches and equivalent command recipes;
 presentation, labels and file copies do not create duplicate history items.
 One IO queue atomically replaces records and prunes each history beyond 24.
-`RecentApplications` records successful launches and observed focus changes;
+`RecentApplications` records successful launches and observed focus changes.
 Graphical sessions publish the original recipe when they become usable. No additional
 observer, timer or synchronous focus-time disk write is introduced.
 Bounds callbacks carry `FrameworkTaskSnapshot`, so shell
@@ -723,9 +726,8 @@ close failure still rolls back the uncommitted file instead of leaving a saved
 file that the batch reports as failed.
 Otherwise close requests an immediate, non-recursive removal after shell verifies
 that the path still names that ordinary file. A mismatch leaves it untouched and
-cleanup errors are attached to the original failure. This replaces path-only
-asynchronous cleanup jobs in Files and Desktop; it is not a filesystem-wide
-atomic transaction against concurrent external renames.
+cleanup errors are attached to the original failure. This check is not atomic
+with respect to concurrent external renames.
 
 `FileManagerActivity` maps the selection model to the same typed operations
 for toolbar commands, item context menus, and standard file-manager keyboard

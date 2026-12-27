@@ -84,13 +84,13 @@ WSL2 with the Linux SDK/NDK and JDK; native Windows builds are not supported.
 - JDK 17 or newer
 - Android SDK platform and build tools 37
 - Android NDK 27.3.13750724, installed as **NDK (Side by side)** (see Termux below)
-- CMake 3.22+, Ninja, Python 3, Bison, patch and a host C compiler for embedded X11
-- CMake 3.24+, Meson 1.9.1, make, pkg-config, Flex and host Expat development
+- CMake 3.24+, Ninja, Python 3, Bison, patch and a host C compiler
+- Meson 1.9.1, make, pkg-config, Flex and host Expat development
   files for Wayland
 
 In a fresh clone, initialize sources with `git submodule update --init --recursive`.
 For active development see [Dependency revisions](#dependency-revisions).
-The bundled mksh build also needs CMake 3.24+ and POSIX `sh`, `sed`, `sort` and
+The bundled mksh build also needs POSIX `sh`, `sed`, `sort` and
 `tr` on the host. `MAGICDESK_BUILD_SHELL` can select an explicit host shell.
 Linux CI checks the NDK mksh build in a directory containing spaces before the
 complete Gradle build. Android native libraries use
@@ -317,6 +317,25 @@ state polling, `EventDrivenWaits` for monitor signals, and `RuntimeDelays` only
 for intentional non-state delays. The isolation unit tests reject direct
 reflection, task/input text dumps, and raw sleep/wait calls elsewhere.
 
+### Remote MCP Transport
+
+For [remote MCP](docs/remote-mcp.md), the host test runs the Java TLS endpoint
+and Python controller. To include real SSH on an ARM64 Termux build host,
+install OpenSSH and run:
+
+```sh
+./gradlew :app:buildAndroidSsh
+MAGICDESK_TEST_SSH="$PWD/app/build/androidSsh/libmagicdesk_ssh.so" \
+  python3 -B -m unittest discover -s scripts/tests -p 'test_mcp*.py'
+MAGICDESK_TEST_SSH="$PWD/app/build/androidSsh/libmagicdesk_ssh.so" \
+  ./gradlew :app:testDebugUnitTest --tests '*McpRemoteTransportTest' --rerun
+```
+
+The fixture uses fresh keys and a temporary loopback-only OpenSSH server.
+It exercises SFTP enrollment, forwarding restrictions, revocation and the
+end-to-end transport without using the operator's SSH configuration. It does
+not require root or test the server administrator's filesystem jail.
+
 ## Adding Platform Support
 
 Start from a complete compatibility report and the manual checklist in
@@ -351,23 +370,6 @@ remain in English. Linux application languages are independent of the Android UI
 Run `LocalizationResourcesTest`, `:app:lintDebug` and `:app:assembleDebug` after
 translation changes. Check long labels and language switching in native windows;
 changing the app language must not end a retained terminal session.
-
-For [remote MCP](docs/remote-mcp.md), the host test runs the Java TLS endpoint
-and Python controller. To include real SSH on an ARM64 Termux build host,
-install OpenSSH and run:
-
-```sh
-./gradlew :app:buildAndroidSsh
-MAGICDESK_TEST_SSH="$PWD/app/build/androidSsh/libmagicdesk_ssh.so" \
-  python3 -B -m unittest discover -s scripts/tests -p 'test_mcp*.py'
-MAGICDESK_TEST_SSH="$PWD/app/build/androidSsh/libmagicdesk_ssh.so" \
-  ./gradlew :app:testDebugUnitTest --tests '*McpRemoteTransportTest' --rerun
-```
-
-The fixture uses fresh keys and a temporary loopback-only OpenSSH server.
-It exercises SFTP enrollment, forwarding restrictions, revocation and the
-end-to-end transport without using the operator's SSH configuration. It does
-not require root or test the server administrator's filesystem jail.
 
 ## Licensing
 

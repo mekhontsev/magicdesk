@@ -45,7 +45,7 @@ anchors, requested size, margins and one of four reference frames:
 
 - `OUTPUT`: the complete output rectangle;
 - `CONTENT`: the stable viewport after system insets;
-- `AVAILABLE`: space remaining after window reservations.
+- `AVAILABLE`: space remaining after window reservations;
 - `PANEL`: space remaining after window and shell-only reservations.
 
 Zero size requests stretch between opposite anchors. Fixed size requests align
@@ -369,8 +369,9 @@ maximize, conceal/restore and fullscreen requests use the existing task gateway 
 on another workspace's tasks. Maximize and unmaximize are explicit, not toggles.
 
 An explicitly bound Wayland session exposes these handles through
-`wlr-foreign-toplevel-management`. Titles, app IDs, activation, maximized and
-fullscreen and minimized state are diffed; unbinding closes handles and disables action delivery.
+`wlr-foreign-toplevel-management`. Only changes to titles, app IDs, activation,
+maximized, fullscreen and minimized states are sent. Unbinding closes handles
+and disables action delivery.
 Minimize uses Desktop's existing concealment policy: it reorders the task behind
 the desktop without changing its mode, bounds or task plane. Unminimize activates
 a concealed task through the same focus gateway; repeated requests are idempotent.
@@ -432,8 +433,8 @@ configuration before activation and same-family key/button transfer.
 On RM11/API 36 with UID 2000, simulated-display checks cover X11 transient menus
 and oversized dialogs, real GTK menus on X11 and Wayland, nested-menu input
 outside the parent task, owner movement, live preference changes and Desktop
-closure with retained graphical sessions. These checks do not establish API 34
-device coverage or compatibility with every toolkit's transient-window policy.
+closure with retained graphical sessions. They do not qualify independent
+in-window presentation on API 30-34 or every toolkit's transient-window policy.
 The Android shell runtime fixture uses the Binder bridge and an isolated layout scope,
 checking viewport-aligned pixels/input, Surface replacement and frame receipts;
 it does not test external panels hosted over Android application tasks.

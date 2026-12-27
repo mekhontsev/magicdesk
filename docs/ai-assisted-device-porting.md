@@ -92,7 +92,8 @@ MCP automation server**. A client on the same phone uses the loopback endpoint
 directly. A computer can use the documented `adb forward`, or the separate,
 explicitly enabled network listener on a trusted test LAN or protected VPN.
 The network listener has its own token and permissions; it is unencrypted HTTP
-and must not be published to the internet. Treat bearer tokens as passwords.
+and must not be published to the internet. For off-site access use
+[remote MCP over SSH](remote-mcp.md). Treat bearer tokens as passwords.
 
 Start with semantic observations and actions:
 

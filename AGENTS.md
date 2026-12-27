@@ -11,7 +11,7 @@ Use `native/shroot` as the Shroot working checkout. It is an independent Git
 repository: read `native/shroot/AGENTS.md` before engine, CLI, library, storage
 or native test work, and again after session recovery. Work on its `develop`
 branch for engine changes, not a detached HEAD. MagicDesk owns the Android
-adapters, Linux Capsule packaging and Android integration tests. ShrootKit
+adapters, capsule packaging and Android integration tests. ShrootKit
 owns installer recipes and their host tests in `vendor/shrootkit`.
 
 These projects advance independently. Pin a CI-verified Shroot development
@@ -73,7 +73,8 @@ and [Runtime API levels](docs/runtime-api-levels.md).
   display. Launching an app does not claim input. Desktop acquires input after
   preparation; manual control works without Desktop or its shortcut filter.
 - Closing or detaching an ordinary terminal window retains its PTY. A managed
-  tmux window releases only its client PTY; tmux owns the server session.
+  Termux tmux window releases only its client PTY; tmux owns the server
+  session. Guest tmux windows retain their Shroot terminal like other clients.
   Preserve profile boundaries for identities and storage.
 
 ### Authority and Linux Integration
@@ -87,7 +88,7 @@ adapter: expose the whole catalog and fail unavailable operations explicitly
 without changing state or disabling other services.
 
 Before changing launch adapters, read [Shroot integration](docs/shroot.md)
-and, for Capsules, [Linux applications](docs/linux-applications.md). User and
+and, for Capsules, [Linux and Native Capsules](docs/capsules.md). User and
 Shell share one engine and the existing shell, PTY and graphics services.
 User execution requires no privileged service. Each launch retains its own
 identity and environment. Never load the syscall adapter into ART or make

@@ -164,8 +164,9 @@ Retained User, Shell and Termux terminals preserve their selected backend. A fai
 Termux request is not retried as a shell command. Closing a window detaches its
 view; explicit session termination or runtime exit releases the PTY. Package
 replacement and process death do not preserve those terminals.
-Managed tmux windows instead release their client PTY when closed; tmux owns
-the server session and its programs.
+Closing a managed Termux tmux window releases its client PTY, not the server
+session. A [guest tmux client](terminal-integration.md#sessions) retains its
+Shroot PTY like other guest terminals.
 
 X11 and Wayland clipboard and copy drag-and-drop use MIME offers and bounded content streams.
 For a drag out of an Android window, MagicDesk receives the temporary read
@@ -211,9 +212,11 @@ and changes input-location associations for its selected display, with or withou
 Desktop. Composite devices sharing a location share one route; hot-plug callbacks reconcile them without
 reading or forwarding the physical event streams.
 
-`DesktopShortcutService` is a key-only Accessibility filter. It consumes
-Desktop shortcuts from confirmed desktop keyboards, not ordinary editor text,
-and requests no window-content access. Its session-owned enablement preserves
+`DesktopShortcutService` is a key-only Accessibility filter. It handles
+Desktop shortcuts and display switching on confirmed routed keyboards. Outside
+Desktop it can forward [shortcut chords](architecture-guardrails.md#route-devices-through-android)
+to a focused Linux desktop, not ordinary editor text. It requests no
+window-content access. Its session-owned enablement preserves
 other Accessibility services. Layout cycling resolves Android physical-keyboard
 layouts against enabled IME subtypes and synchronizes the selected subtype.
 An IME must expose those languages through Android; MagicDesk does not choose

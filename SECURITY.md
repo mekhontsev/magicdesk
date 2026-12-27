@@ -43,8 +43,9 @@ An older build should not prevent you from reporting a suspected vulnerability.
 MagicDesk can perform privileged operations through Shizuku or optional direct
 root. The Maximum access ceiling limits the working service; it does not revoke
 the application's root-manager authorization. Authorized MCP
-shell and input access deliberately allow broad device control; network MCP
-requires a trusted network or protected tunnel. These permissions are not a
+shell and input access deliberately allow broad device control. Direct LAN
+MCP requires a trusted network or protected tunnel. [Remote MCP](docs/remote-mcp.md)
+uses a separate pairing, TLS over SSH and its own grants. These permissions are not a
 sandbox. See [the README security section](README.md#security) and
 [privilege boundaries](docs/privilege-modes.md) for the intended behavior.
 Suspected bypasses of authentication, permissions or those boundaries belong
@@ -65,7 +66,7 @@ do not make it a container security boundary. A guest program can reach Android
 resources allowed to that executor. See [Shroot boundaries](docs/shroot.md#boundaries).
 Only opt trusted programs into the additional MagicDesk command channel.
 
-A [Linux Capsule](docs/linux-applications.md) is different: Android
+A [Linux or Native Capsule](docs/capsules.md) is different: Android
 assigns the package its own UID and private data. That outer sandbox separates
 it from MagicDesk and other packages; it does not isolate programs from one
 another inside the same APK. Explicit file and display grants still matter.

@@ -16,11 +16,11 @@ on the Samsung SM-A528B with Shizuku UID 2000.
 | Subsystem | Additional prerequisites |
 | --- | --- |
 | UI, User console, local settings, themes, public display inventory | Ordinary app access. Interactive placement uses public launch options on accessible displays. Android can reject a destination. |
-| MCP | Explicit client grants. Network access additionally needs the local-network runtime permission on API 37+. Loopback is independent. |
+| MCP | Explicit client grants. The direct LAN listener needs the local-network runtime permission on API 37+. Loopback and [remote MCP over SSH](remote-mcp.md) do not require the LAN listener. |
 | CLI, script dialogs and notifications | An inherited MagicDesk command channel or the appropriate MCP grant. Background placement needs the privileged launcher. Check notification and channel access; request notification permission only on API 33+. Standalone tools such as `curl` use the caller's own authority. |
 | Shell, Files and transfers | Authorized privileged service for shell-backed operations. |
 | External Android commands | User opt-in and caller's `io.github.mekhontsev.magicdesk.permission.RUN_COMMAND` grant. The chosen executor retains its prerequisites; Android's background rules apply. |
-| [Shroot environments](shroot.md#requirements) and [Capsules](linux-applications.md) | The engine runs outside ART. Probe kernel operations in the selected executor. User and a capsule's own UID do not require Shell. A failed probe rejects the launch, not other tools. |
+| [Shroot environments](shroot.md#requirements) and [Capsules](capsules.md) | The engine runs outside ART. Probe kernel operations in the selected executor. User and a capsule's own UID do not require Shell. A failed probe rejects the launch, not other tools. |
 | Termux | Installed Termux, external commands enabled and its `RUN_COMMAND` grant. |
 | [Linux audio](audio.md) | An explicitly selected executor. Playback is independent of graphics and Android audio capture. |
 | [X11](x11.md) and [Wayland](wayland.md) | Selected executor and XKB data. User and Termux work without Shell. Shell clients use an app-UID server. Prepared chroot requires actual UID 0. No HOME, managed Desktop, Termux:X11 APK or privileged renderer. |

@@ -51,7 +51,7 @@ The server's event loop owns wlroots state, while borrowed outputs and their
 Android presenters have independent lifetimes. Closing a whole-desktop viewer
 retains the Wayland compositor or X11 server.
 
-[Linux Capsules](linux-applications.md) reuse this
+[Linux Capsules](capsules.md) reuse this
 admission boundary through an explicit, revocable consent grant. They retain
 their own UID, executable bundle, PTY and private store; borrowed graphics/audio
 never delegate MagicDesk's command executor or filesystem authority.
@@ -333,8 +333,8 @@ paths remain authoritative. No `/system/bin/sh` fallback is used.
 `TerminalShellIntegration` configures mksh's native persistent history in the
 selected identity's state directory, without exporting history variables to
 child shells. Command storage, locking and compaction belong to mksh, not the
-PTY relay or terminal emulator. The APK includes an unmodified, pinned upstream
-build with history enabled; see [Android shell](../native/android-shell/README.md).
+PTY relay or terminal emulator. The [Android shell build](../native/android-shell/README.md)
+applies the local history patch to a pinned mksh source tree.
 Noninteractive commands do not load the interactive rc or record command history.
 No shared-startup capability probe, Termux shell replacement or guest-shell
 override is introduced; an unavailable interpreter fails the requested command.
@@ -472,7 +472,7 @@ Pinch and Ctrl+wheel are local presentation actions, never terminal mouse input.
 Display/font configuration changes and size adjustments recreate renderer metrics
 using Android's `TypedValue.applyDimension`. The existing session resize path
 receives changes to the grid or cell metrics, without replacing the PTY.
-The resource font family supplies four real JetBrains Mono Nerd Font Mono faces;
+The resource font family supplies four JetBrains Mono NL Nerd Font Mono faces;
 `MagicDeskTerminalRenderer` derives one shared integer-pixel grid from them.
 `TerminalCellGeometry` owns only geometric glyph presentation on that grid.
 Font loading and rendering are app-layer responsibilities, not emulator, transport
@@ -483,8 +483,8 @@ and `KittyGraphicsDecoder` decode bounded terminal input into `TerminalImage`;
 update placement coordinates and clips, while Kitty Unicode placeholders move
 as text cells. `AndroidTerminalImages` supplies PNG decoding and one native bitmap
 per raster, shared by attached views. Rendering never owns the session's image
-lifetime or adds a periodic redraw loop. Graphics use the same PTY on either
-backend and do not introduce a Desktop, Termux-app or file-access prerequisite.
+lifetime or adds a periodic redraw loop. Graphics use the terminal's existing
+PTY on every backend and add no Desktop, Termux-app or file-access prerequisite.
 Explicit image actions encode the selected raster once on a worker;
 `GeneratedContentProvider` grants read-only access to finite-lived app-cache files.
 The shared Android content gateway owns Open/Share placement. Files accepts a
@@ -604,11 +604,16 @@ in its existing task; transfer releases the former host into an empty selection 
 Recreation restores a retained identity without replaying commands or reclaiming
 a session transferred to another task. PTY exit releases the binding, not the
 window. Reopening a live client from outside a console presents its existing window; closing
-a managed tmux window releases only that client's controlling PTY. Ordinary
-terminals retain their PTY on window close. Recreation and stale Activity cleanup
+a managed Termux tmux window releases only that client's controlling PTY. Ordinary
+and Shroot guest terminals retain their PTY on window close. Recreation and stale Activity cleanup
 cannot disconnect a replacement view. There is no session poller. The public Termux
 command boundary does not transfer the PTY stream of an ordinary Termux app
 session, so those sessions remain owned by the Termux UI.
+
+[`ConsoleAutoReplies`](terminal-integration.md#auto-replies) binds rules to
+a live terminal or to a specific tmux pane. Only pane bindings can reconnect
+after APK replacement. The control client verifies the original executor and
+pane identity and starts with a fresh screen baseline, not a replay queue.
 
 `TermuxCommandResultReceiver` owns each result callback, timeout, and one-shot
 `PendingIntent` as one registration. Completion, cancellation, and timeout all
@@ -630,8 +635,8 @@ same relative layout for these identities and Android's app data root:
 `files/bin`, `files/config`, `files/share`, `files/state`, `cache/tmp`,
 `no_backup/runtime`, `native/home` (HOME), `native/usr` (PREFIX) and `linux`.
 A standalone capsule uses only the data tree selected by its signed APK.
-Native capsules share `NativeShell` with the host consoles, without the
-MagicDesk command channel or a distribution manager. Linux capsules keep one
+Native Capsules share `NativeShell` with the host consoles, without the
+MagicDesk command channel or a distribution manager. Linux Capsules keep one
 Shroot store. They use their distribution's shell and tools, not Native's PATH.
 The app-UID CLI uses the bundled mksh's FPATH autoload support to
 interpret its scripts; executable helpers remain in the immutable APK library
@@ -647,8 +652,9 @@ Shell and root identities use separate data roots so a
 root-backed service session cannot leave ownership that breaks a later
 shell-backed session.
 
-`AndroidShell` exposes the bundled `sh`, `mksh` and [`curl`](automation.md#http-requests)
-executables in both User and Shell consoles. HTTP requests run under the
+`AndroidShell` supplies `sh`, `mksh`, [`curl`](automation.md#http-requests),
+[`ssh` and `dropbearkey`](automation.md#ssh-client) in both User and Shell
+consoles. HTTP requests run under the
 caller's UID and do not use the CLI command channel. The [Linux installer](shroot.md#linux-installer)
 uses `curl` to fetch ShrootKit. Shroot handles its own registry authentication,
 OCI downloads and content-addressed cache.
@@ -737,9 +743,8 @@ publication even if a partial video file exists. Temporary tracks live under
 `Movies/MagicDesk/.recording` with `.nomedia`; successful audio capture is
 muxed with the video into one MP4, while video-only capture publishes the
 original screenrecord file directly. Only the finished file is indexed. The
-video start time is measured when the encoder first writes output rather than
-when the process is forked, avoiding a firmware-observed startup error of
-roughly 100 ms.
+video start time is measured when the encoder first writes output, excluding
+process startup from the synchronization offset.
 
 ## Desktop Entry Execution
 
@@ -867,9 +872,9 @@ of Android UI classes; `DesktopDragLaunchArguments` is the drag-and-drop
 adapter used by Desktop and Files. Each argument validates its 8192-character
 path/URI limit at construction, including the escaped file URI; selection and
 automation readers check the 128-item limit before materializing arguments.
-Commands without field codes retain raw shell syntax, while expanded
+Non-graphical commands without field codes default to raw shell syntax, while expanded
 values are tokenized and shell-quoted. `X-MagicDesk-ExecSyntax=argv` explicitly
-retains literal argument parsing for non-graphical Linux recipes. X11 recipes always use desktop-entry
+selects literal argument parsing for non-graphical commands. X11 and Wayland always use desktop-entry
 argument parsing, requiring explicit `sh -c` for shell syntax. Expansion writes directly into the bounded
 4096-character command, checking inserted fields and quoting overhead as it
 goes instead of building a potentially much larger intermediate argument list.

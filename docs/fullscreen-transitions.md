@@ -36,7 +36,8 @@ same root workspace. It retains an ordinary Recents entry so that returning
 to Android Home does not make the host eligible for excluded-task trimming.
 It is not an application fullscreen plane. Host identity,
 focus, ordering and teardown use the same owners. System HOME delegates and
-Home/Recents interception apply only to sessions that acquired HOME.
+Home/Recents routing apply only to sessions that acquired HOME. The guard
+against unaddressed secondary-HOME launches below is independent of the lease.
 
 ## System HOME Instances
 
@@ -187,8 +188,8 @@ changes from freeform to fullscreen. The task and application window already
 have full-display bounds, but application content can still begin below a stale
 `captionBar` inset and leave a black strip at the top.
 
-`TaskFullscreenTransitionCommand` performs the transition on the task's current
-display without recreating its Activity:
+With caption refresh enabled, `TaskFullscreenTransitionCommand` performs the
+following steps on the task's current display without recreating its Activity:
 
 1. While the task is still freeform, read its task-local `captionBar` source ID
    from a bounded `dumpsys window` snapshot.
@@ -208,10 +209,13 @@ operations before the client observes the empty state.
 This preserves the process, task, Activity instance, display, and pixel
 bounds. Caption repair does not modify density; the enclosing semantic
 transition may carry an explicit application presentation density as described
-below. The WindowManager dump is read only for an explicit fullscreen
-transition, has strict time and output bounds, and is not part of a background
-poller. If a firmware has no task-local caption source, the normal fullscreen
-transition proceeds without the refresh.
+below. `TaskCaptionInsetsRefresher` bounds each window dump by time and size.
+For native caption transitions the source can disappear before the mode
+callback. With the same option enabled, `FrameworkTaskObservationSource`
+therefore captures IDs for visible tasks on consecutive freeform observations.
+It batches candidates into one dump and attempts capture only once per
+observed freeform residency, even on failure. Missing sources do not block
+fullscreen entry.
 
 Cross-display fullscreen return uses the same native `CHANGE` transaction as
 freeform transfer. After hidden source preparation, one WCT starts the exact
@@ -526,11 +530,10 @@ WMShell can instead measure the status bar from the display's framework
 dimension and cutout. The viewport keeps these two top edges distinct: only
 native caption recognition uses the latter. A dedicated desktop retains its
 full output for native caption geometry. MagicDesk's taskbar-aware bounds correction does not
-update that native notion of maximization. On RM11 Android 16 HDMI, a native
-double-click expands a 1920x1016 freeform task to 1920x1080, then our correction
-returns it to 1920x1016. The next double-click maximizes again instead of
-restoring. This is a work-area disagreement, not a fullscreen-plane or focus
-failure.
+update that native notion of maximization. If correction shrinks a maximized
+task to avoid a panel, the next native double-click can maximize again instead
+of restoring. This is a work-area disagreement, not a fullscreen-plane or
+focus failure.
 
 `NativeWindowBoundsController` adapts this sequence using the task's confirmed
 geometry and shared restore history. Only a new full-native-area observation
@@ -776,9 +779,8 @@ their fullscreen background. Selecting a task from HOME leaves previously
 covered fullscreen planes below HOME. These decisions use the command's
 one-shot framework snapshot, not a new background observer.
 
-`demote` is deliberately distinct from `show desktop`. The latter presents a
-saved workspace as a user command; it does not define the behavior of clicking
-an active application icon.
+Demotion targets one task. Presenting bare wallpaper, restoring a captured
+stack and returning to an active workspace are separate commands.
 
 `PRESENT_DESKTOP` captures the visible workspace once, orders that complete
 stack below the HOME host in one semantic command, and conceals independent

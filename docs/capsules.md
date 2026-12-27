@@ -1,26 +1,31 @@
 # Linux and Native Capsules
 
-A capsule is an independent Android app with its own UID, private files and
-terminal. It runs without MagicDesk or Shizuku. Each capsule contains **one**
-environment. A Linux capsule holds a distribution. A Native capsule runs
-compatible ARM64 programs against Android's filesystem. Create a separate
-capsule to use the other environment.
+A capsule is an Android app with its own UID, private files and terminal.
+Each capsule runs one environment. After setup, its terminal works without
+MagicDesk, Shizuku or Android root.
+
+| What you want | What to create |
+| --- | --- |
+| An independent copy of a distribution, with its own packages and Linux users | [Linux Capsule](#create-a-linux-capsule) |
+| A private shell for Android ARM64 executables, without a distribution | [Native Capsule](#create-a-native-capsule) |
+| An Android icon that opens an app in the **original** environment | [Shortcut or launcher APK](desktop-entries.md#android-launcher-exports) |
+
+- [Choose what starts](#startup) or [send files and text to Linux](#receive-a-share)
+- [Back up, move or update a capsule](#data-and-updates)
+- [Choose network access](#network-access), [share folders](#shared-folders) or [connect USB devices](#usb-devices)
+- [Connect to MagicDesk for graphics, Android windows, audio or automation](#optional-magicdesk-connection)
+
+## Create a Linux Capsule
 
 1. [Install a Linux environment](getting-started.md#install-linux-with-shroot)
-   or choose an existing one.
+   under **User** or **Shell**, or use an existing one. For an environment
+   in Termux, [back it up and restore it](shroot.md#android-folders-and-backups)
+   in a MagicDesk console first.
 2. In MagicDesk, open **Terminal sessions > New session > Shroot environments**.
    Select the environment and choose **Install Linux as an application**.
-3. Confirm installation in Android. Open the new app and approve importing
-   the backup. The capsule works on its own copy of the distribution.
-
-For a Native capsule choose **Shroot environments > Capsules > New Native capsule**.
-Enter a name unique in this Android profile and choose whether to allow network
-access. On first launch, choose **New terminal** or restore an exported capsule.
-
-- [Choose what starts](#startup) or [send files and text from Android](#receive-a-share)
-- [Back up, move or update a capsule](#data-and-updates)
-- [Choose network access](#network-access) or [share Android folders](#shared-folders)
-- [Connect to MagicDesk for graphics, Android windows, audio or automation](#optional-magicdesk-connection)
+3. Choose whether to [allow network access](#network-access) and confirm
+   installation in Android. Open the new app and approve importing the
+   backup. Changes in the capsule do not affect the original distribution.
 
 The Android launcher keeps the environment's chosen name. When the guest's
 `os-release` names an installed logo, MagicDesk uses it for the APK,
@@ -28,10 +33,6 @@ the environment picker and terminals opened from that picker. The picker can
 also show the distribution's own display name. Missing artwork falls back to
 the MagicDesk icon. MagicDesk resolves PNG, SVG and compressed SVG artwork
 from the guest's icon themes and pixmaps. Reading it does not start Linux.
-
-Closing the terminal window retains its session. **End session** stops that
-session, and **Stop** in the notification stops the capsule's service and
-processes. Android process and battery policies still apply.
 
 In the capsule's terminal menu, **Linux settings > Environment defaults** sets the Linux account
 and [service startup](shroot.md#systemd-openrc-and-runit) for the next terminal.
@@ -45,9 +46,21 @@ apps; it is optional and does not prevent low-memory kills. Without Shell,
 MagicDesk can show a readable explicit value and open Android's developer
 options. **Unknown** means MagicDesk could not determine the effective setting.
 
+## Create a Native Capsule
+
+In **Terminal sessions > New session > Shroot environments**, choose
+**Capsules > New Native capsule**. Enter a name unique in this Android
+profile, choose whether to [allow network access](#network-access) and
+confirm installation. On first launch, choose **New terminal** or
+[restore an exported capsule](#data-and-updates).
+
 ## Startup
 
-**Native capsules.** **On startup** sets the default for future launches.
+Closing the terminal window retains its session. **End session** stops that
+session, and **Stop** in the notification stops the capsule's service and
+processes. Android process and battery policies still apply.
+
+**Native Capsules.** **On startup** sets the default for future launches.
 **New terminal** selects Native or Native Full for just that session. Both
 use the same private `$HOME` and `$PREFIX`, mksh, curl, ssh and dropbearkey.
 Run an executable with `./tool`. **Native** uses Shroot's lightweight
@@ -56,8 +69,8 @@ for programs requiring the full supervisor. The launcher is internal:
 there is no bundled `shroot` command on PATH or distribution library.
 Use a MagicDesk User or Shell console for ShrootKit.
 
-**Linux capsules.** A terminal starts by default. Use the distribution's
-own command-line tools. Only Linux capsules offer Android folder mounts,
+**Linux Capsules.** A terminal starts by default. Use the distribution's
+own command-line tools. Only Linux Capsules offer Android folder mounts,
 USB mappings, file sharing, graphical commands and optional MagicDesk
 connections. To start a graphical program open **On startup**. Select
 **Linux desktop** or **Linux application**, X11 or Wayland, and enter a
@@ -79,7 +92,7 @@ Changing startup settings does not replace a running session.
 
 ## Receive A Share
 
-Choose **Share** in Android, select an initialized capsule and confirm the
+Choose **Share** in Android, select an initialized Linux Capsule and confirm the
 destination. Use an existing Linux folder such as `~`, `~/Downloads` or
 `/home/alice`. The capsule uses its configured account and does not start
 a terminal, mount Android folders or publish the destination.
@@ -93,8 +106,7 @@ the remaining items. For ongoing access use [Shared folders](#shared-folders).
 ## Data And Updates
 
 The APK contains the runtime and terminal, not the environment's files.
-When MagicDesk installs a Linux capsule, it grants it access to the initial backup. Import creates a
-private copy; changes in the capsule do not change the source environment.
+To move your data, export the capsule rather than copying just its APK.
 
 **To move a capsule to another device:**
 
@@ -110,10 +122,13 @@ private copy; changes in the capsule do not change the source environment.
 
 The manifest carries the Native launch mode or the Linux startup command,
 account, service startup and network mode. Reconnect folders, ports, USB
-devices and MagicDesk services explicitly. Android grants, runtime caches,
-shell history and APK signing keys are not exported. Files you put in the
-native home or prefix (including private keys) **are** exported. Keep the
-backup private. Other Android paths are outside the transfer. Absolute paths embedded by third-party programs are not rewritten.
+devices and MagicDesk services explicitly. Android grants and APK signing
+keys are not exported.
+
+**Keep the backup private.** Files in the Linux environment or the Native
+home and prefix can include private keys, shell history and saved credentials.
+Other Android paths are outside the transfer. Absolute paths embedded by
+third-party programs are not rewritten.
 
 **To update the runtime**, open **New session > Shroot environments > Capsules**
 in MagicDesk. Select the installed package, review its network permission,
@@ -121,6 +136,10 @@ prepare the APK and confirm the update in Android. The original environment
 and its executor are not required. MagicDesk needs its local export record,
 the same profile and the original signing key. A transfer to another phone
 does not transfer that key.
+
+To keep a rollback copy, export the entire capsule before updating. A Linux
+Capsule can upgrade its [storage metadata](shroot.md#android-folders-and-backups)
+on the next launch.
 
 Exporting the same source identity again also updates the signed package. An
 update keeps its label, icon, private store and settings without reimporting.
@@ -151,9 +170,9 @@ IP sockets to the whole application UID, including both Native profiles. To chan
 this ceiling, update the same signed APK; it keeps the environment. Explicitly
 connected services or document providers still act with their own permissions.
 
-For a network-enabled APK, choose **Linux settings > Network** for Linux.
-Native programs use Android networking directly. In MagicDesk,
-select a User or Shell environment under **Shroot environments > Network**.
+In a network-enabled Linux Capsule, choose **Linux settings > Network**.
+Native programs use Android networking directly. In MagicDesk, select a
+User or Shell environment in **Shroot environments**, then choose **Network**.
 **Android network** is the native default. **Network with port forwarding** can
 expose a Linux TCP or UDP service: for example, phone port `8080` to Linux port
 `80`. Each rule listens on IPv4 loopback unless **Allow connections from other
@@ -182,8 +201,8 @@ Linux backups. See [USB access and limits](shroot.md#usb-devices).
 
 ## Shared Folders
 
-In a Linux APK, choose **Linux settings > Shared folders** from the terminal menu. In MagicDesk
-choose **Console > New session > Shroot environments**, select the User or Shell
+In a Linux Capsule, choose **Linux settings > Shared folders** from the terminal menu. In MagicDesk
+choose **Terminal sessions > New session > Shroot environments**, select the User or Shell
 environment, then **Shared folders**.
 
 **Linux to Android.** Choose **Share Linux folder** and enter an existing
@@ -248,9 +267,9 @@ The mounted files and permission are not included in Linux backups.
 
 ## Optional MagicDesk Connection
 
-To show a graphical program from a separate Linux APK:
+To show a graphical program from a Linux Capsule:
 
-1. In the **Linux APK**, open **⋮ > Connect to MagicDesk**. Choose **Audio + new X11 display**
+1. In the **Linux Capsule**, open **⋮ > Connect to MagicDesk**. Choose **Audio + new X11 display**
    and tap **Connect**. MagicDesk provides the screen, keyboard data and sound.
    No Termux, Shizuku, second Linux installation or managed Desktop is needed.
 2. Save work and choose **End session and connect** if a terminal is running.

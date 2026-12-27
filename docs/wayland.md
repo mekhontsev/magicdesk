@@ -228,7 +228,9 @@ Independent hosts and unavailable external presentation retain in-window renderi
 Ordinary subsurfaces remain in their owning tree; transient toplevels retain
 separate Android hosts. Shell popup constraints and surface-family input geometry
 are covered by native fixtures. Physical keys use the shared Android-to-evdev
-mapping. XWayland is not enabled.
+mapping. The embedded compositor does not run Xwayland. A nested Linux
+desktop such as Weston or Plasma can run the distribution's Xwayland
+inside its own session.
 
 ## Host Interaction
 
@@ -415,7 +417,7 @@ X11. A guest recipe starts the authenticated helper as the guest application's
 user. Imports stream into its private guest temporary directory; export opens
 the actual guest file, not an identically named host path. The connection owns
 import cleanup. One session retains one explicit file environment.
-PRoot uses a shared graphics socket directory; Guest uses explicit socket routes
+PRoot uses a shared graphics socket directory; Shroot uses explicit socket routes
 and derives XKB from its store. Custom entry scripts own their
 mounts and authorization. Root chroot recipes use the session broker and the
 same guest file environment; the renderer remains under the app UID.
@@ -574,13 +576,13 @@ compositors and applications remain responsible for their toolkit preferences.
 
 For a nested desktop, select **Nested Linux desktop** in the manager, or set
 `X-MagicDesk-GraphicsMode=desktop` in a Wayland recipe. Supply a compositor
-command with a Wayland backend and software rendering, for example Weston 16:
+command with a Wayland backend. For example, to use software rendering with Weston 16:
 `weston --backend=wayland --renderer=pixman --shell=desktop-shell.so`.
 The guest compositor owns its internal windows, including any
 [Android apps opened inside the desktop](getting-started.md#open-android-apps-in-linux).
 Closing the Android viewer retains the session; reopening it borrows the
 existing toplevel. The desktop command can run in a
-[connected Linux Capsule](linux-applications.md#optional-magicdesk-connection)
+[connected Linux Capsule](capsules.md#optional-magicdesk-connection)
 instead of the server's executor. `graphics.start`
 accepts `wholeDesktop=true`; `graphics.open_window` accepts window ID zero for
 such a session. Ordinary Wayland sessions require a real native window ID.
@@ -771,28 +773,15 @@ instrumentation use `-e pacing true -e pacing_damage partial` or `full`.
 Compare runs at a stable display rate: the initial presentation feedback
 and the last reported output mode can differ during a system mode switch.
 
-On NX809J/API 36 at 120 Hz, the 1984 x 1139 fixture (3968 x 2278 SHM)
-delivered 120 distinct samples per run. Median client interval and
-commit-to-ImageReader latency were 8.35 and 11.45 ms for partial damage,
-16.66 and 26.34 ms for full damage.
-
 The native `wayland-clock` fixture checks coalescing, independent outputs,
-idle suppression, mixed rates, clock replacement and destruction with pending requests.
-On NX809J/API 36, three 1280x720 runs of 120 frames at 120 Hz measured
-median frame intervals of 8.33-8.34 ms and median commit-to-ImageReader
-latencies of 10.57-10.75 ms. The client received 120000 mHz and a period of
-8333333 ns. With a 60 Hz virtual display as target it received 60000 mHz
-and 16666667 ns, with a median interval of 16.71 ms. With the 2560x1440
-HDMI clock selected, the 1280x720 fixture received 144000 mHz and 6944444 ns
-with a median interval of 6.94 ms. The runs checked Android pixels, input
-and closure.
-
-On actual viewer Surfaces, a GTK 3 client reported 144, 60 and 144 Hz when
-moved from HDMI to a virtual display and back. The reported rate is not
-guaranteed throughput: at GTK scale 2, 48-frame mean intervals on HDMI
-ranged from about 7 to 31 ms. A Weston session also supported simultaneous
-phone and HDMI viewers. After HDMI removal its original toplevel reopened
-on another display without restarting Weston.
+idle suppression, mixed rates, clock replacement and destruction with pending
+requests. To check a live viewer, move it between displays with different
+refresh rates and back. Compare the advertised mode, presentation feedback
+and measured frame intervals separately. At 120 Hz the expected mode is
+120000 mHz and the period is about 8333333 ns, but a client can render
+more slowly, particularly with large scale-2 buffers and full damage.
+Disconnect one output while another viewer is active, then reopen the
+original toplevel without restarting the compositor.
 
 The shell variant drives a real layer-shell client through JNI/Binder and the
 common layout adapter, using an isolated scope rather than Desktop. It checks
@@ -824,47 +813,44 @@ am instrument --no-restart -w -e workspace_display DISPLAY_ID \
 It checks movement without redundant configure, exact input holes, unmap/remap,
 unsupported keyboard-role rejection and removal of the workspace reservation.
 An ordinary application must survive shell revocation and close independently.
-On RM11/API 36 with service UID 2000, this workflow passed on the wired display.
 Add `-e policy_task TASK_ID` for an existing managed freeform task to exercise the
 production fullscreen/restore gateways and native Start conceal/reveal. The
 fixture requires fresh output/input receipts on reveal and checks that the panel's
-mapping, reservation and the application's fullscreen plane remain stable. This
-variant also passed on RM11/API 36 with service UID 2000 on the wired display.
+mapping, reservation and the application's fullscreen plane remain stable.
 
-On API 36, both UID-2000 and Termux-UID client handoffs passed. The runtime fixture
-also passed compositor startup under the selected Termux UID, cross-UID frames
-into an Android Surface, input delivery/release, client close and server exit.
-These tests do not establish broad GTK/Qt compatibility or desktop-host UX.
-
-The API-36 Android-host workflow also passed with Termux GTK3: software pixels,
-pointer-driven tabs and menus, key input, child-process toplevels in separate
-Android tasks, protocol close, and forced client disconnect with the compositor
-retained. The X11 regression covered a GTK viewer, pointer input, retained
-sessions after viewer/manager closure, and explicit session shutdown. Selecting
-a session in the shared manager did not create a viewer. These are focused
-workflows without Desktop, not a declaration of full GTK/Qt feature parity.
-
-The shared recipe workflow on API 36 covers Termux GTK3 and Qt6 Designer launches,
-additional toplevels, Qt menu selection and dialog dismissal, protocol closure and
-application-session shutdown after the last window. GTK also covers recipe reuse
-without duplicate hosts, explicit new instances, reopening from independent
-Recent, managed placement, fullscreen/restore and cancelling a close confirmation.
-GTK clipboard text and file drag-and-drop pass in both directions with Android,
-including PRoot Ubuntu and Alpine chroot recipes with file-content hash verification.
-The chroot GTK client and guest-file helper run as UID 65534; the renderer stays
-under the MagicDesk app UID. [The GTK input fixture](../wayland-runtime/tests/gtk-guest-content.py) provides text/email/PIN
-fields, clipboard actions, file drag endpoints and a dependent dialog for these
-checks. Same-session
-drags between Android hosts insert once. The X11 regression covers clipboard and
-files in both directions through the shared adapters. GTK menus accept pointer
-input after a density change. These checks use RM11/API 36 and do not establish
+The wired workspace and chrome-host checks cover RM11/API 36 with service
+UID 2000. Check client handoff from both Shell and Termux, and the Termux
+compositor with an app-UID presenter. Verify that the first click after
+input-region acknowledgement reaches the panel. This does not establish
 API 34 device compatibility.
 
-Weston with its Wayland backend, Pixman renderer and desktop shell presents a
-nested desktop and terminal in Termux (16), PRoot Ubuntu (13) and Alpine chroot
-(14, UID 65534). Closing and reopening its Android viewer retains the guest
-session and terminal processes. This is software-compositor coverage, not validation of every
-Linux desktop environment or hardware acceleration.
+### Toolkit applications
+
+Without Desktop, open a Termux GTK3 application, operate tabs and menus by
+pointer and keyboard, and open a child-process toplevel in a separate Android
+task. Check protocol close and forced disconnect with the compositor retained.
+For X11, closing the viewer or manager must retain the session. Selecting
+a session in the manager must not create a viewer.
+
+For GTK3 and Qt6 Designer recipes check new toplevels, menu selection,
+dialog dismissal and shutdown after the last window. With GTK, also check
+recipe reuse without duplicate hosts, explicit new instances, reopening
+from Recent, managed placement, fullscreen/restore, cancelling a close and
+pointer input after a density change.
+
+[The GTK fixture](../wayland-runtime/tests/gtk-guest-content.py) provides
+text/email/PIN fields, clipboard actions, file drag endpoints and a dependent
+dialog. Check clipboard and file drops in both directions on X11 and Wayland.
+Verify file hashes with PRoot Ubuntu and Alpine chroot. The chroot GTK client
+and guest-file helper run as UID 65534; the renderer stays under the MagicDesk
+app UID. A drag between Android hosts in one session must insert exactly once.
+
+For a nested desktop, run Weston with its Wayland backend, Pixman renderer
+and desktop shell. Closing and reopening the Android viewer must retain the
+guest session and terminal processes. This is a software-compositor check,
+not a test of hardware acceleration.
+
+### Text input
 
 Native fixtures exercise text-input-v3 preedit/Unicode commit, snapshot-qualified
 range replacement, surrounding deletion with composition preservation, stale editor rejection, cursor pixels,
@@ -905,22 +891,20 @@ The Qt fixture supplies two levels of transient dialogs; moving its nested dialo
 between displays with different automatic scales verifies scale publication and input.
 
 Qt 6.8.2 and 6.11.2 text-input-v3 clients can omit the final `commit` after surrounding-text
-deletion: its reselection handling clears `needsCommit`. The strict correction
+deletion: Qt's reselection handling clears `needsCommit`. The strict correction
 stage exposes this limitation; MagicDesk does not consume uncommitted client state.
 `-e correction false` runs the other editor stages and explicitly reports correction
 as `NOT_TESTED`, not passed. See Qt's
 [text-input-v3 client](https://github.com/qt/qtbase/blob/v6.11.2/src/plugins/platforms/wayland/qwaylandtextinputv3.cpp).
-The Debian 6.8.2 guest fixture exercises real Android IME composition, Unicode,
-caret geometry, privacy and dialogs with this one omission reported separately;
-its clipboard and clean-close workflow also passes without Desktop or Termux.
+
+### Client rendering and root connections
 
 [`interaction.qml`](../wayland-runtime/tests/toolkits/interaction.qml) exercises Qt Quick through its Vulkan renderer:
-animation, pointer input, text entry, menus and separate popup windows. On RM11/API
-36, Qt 6 with Mesa Turnip submits linear DMA-BUFs successfully. Termux GTK4's
-software renderer also presents correctly; its installed build has no Vulkan
-renderer. Its GL/Zink renderer presents GPU content with the separate
-[Mesa client-loader patch](graphics.md#client-gl-loaders). These toolkit/driver
-results are not interchangeable with compositor GPU support.
+animation, pointer input, text entry, menus and separate popup windows. Check
+linear DMA-BUF submission with Qt 6 and Mesa Turnip. Test GTK4 software and
+GL/Zink rendering separately; the latter requires the
+[Mesa client-loader patch](graphics.md#client-gl-loaders). Check which renderers
+the toolkit build provides before attributing a failure to the compositor.
 
 Root-broker validation on RM11/API 36 with SELinux Enforcing covers Alpine
 Weston terminals as root and UID 65534, independently launched and child
@@ -933,14 +917,3 @@ truncation and rejected-buffer cleanup. Anonymous-buffer fixtures check label
 admission and rejection without modifying global policy. The tested root provider
 is Magisk; other root providers, chroot GPU drivers and API-34 devices are outside
 this coverage.
-
-The API-36 shell runtime fixture passed with a Termux-UID compositor and an
-app-UID Android presenter: typed catalog/configure exchange, alpha pixels,
-family geometry with precise input holes and revocation, generation-qualified
-viewport receipts and pixels after Surface replacement, pointer interaction while
-application keyboard focus is retained, on-demand keyboard transfer, remapping
-and scope release. The ordinary application runtime fixture also passed, including
-family geometry publication, an unchanged viewport's fresh frame receipt and
-cleanup. The chrome-host variant also passed on RM11/API 36 with privileged UID
-2000, including the first injected click after input-region acknowledgement.
-These checks do not establish automatic Linux panel UX or API-34 coverage.

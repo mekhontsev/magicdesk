@@ -121,10 +121,11 @@ receives:
 Options are omitted when their fields are empty. A terminal with no command
 omits `-- PROGRAM ARG...`; the script should enter the guest's login shell.
 Otherwise, run the supplied argv inside the guest without reparsing or joining
-it as shell text. MagicDesk supplies `/bin/sh -lc` and the requested guest
-command; graphical launches wrap it in `/tmp/magicdesk-guest-files --` and
-additionally own a D-Bus session and a temporary guest runtime directory,
-just as with PRoot.
+it as shell text. A terminal command uses `/bin/sh -lc`. For graphics,
+`/tmp/magicdesk-guest-files --session PROTOCOL --files --` prepares the
+login environment, temporary runtime directory and D-Bus session. The final
+command uses `/bin/sh -c` so it inherits those settings. Forward the whole
+argument vector, including any settings helper.
 
 For X11, the script inherits the dynamically allocated `DISPLAY` and private
 `XAUTHORITY`, `MAGICDESK_X11_RUNTIME` and `MAGICDESK_X11_TMPDIR`. It must expose the X socket and authorization file to the guest,
@@ -377,10 +378,9 @@ X-MagicDesk-WindowMode=windowed
 The serial in `X-MagicDesk-AppIdentity` identifies an Android profile, not a
 display or a runtime user id. The example uses serial 0; generated entries use
 the actual resolved serial. The Desktop folder itself stays shared, and file
-positions remain path-based. Two entries may launch the same package in
-different profiles once those profiles are supported. An explicit unavailable
-profile fails before launch or Exec fallback. A portable entry without this
-field is resolved in the current context.
+positions remain path-based. MagicDesk launches in the current Android profile.
+An explicit unavailable profile fails before launch or Exec fallback. A portable
+entry without this field is resolved in the current context.
 
 Unless `X-MagicDesk-Default=true` explicitly requests the package's current
 default launcher activity, `X-MagicDesk-Intent` takes priority and `Exec` is
@@ -462,13 +462,6 @@ requires managed Desktop.
 They do not alter a generic background shell process. Start's explicit mode
 selection can override the recipe's default for that launch.
 
-An entry with both `X-MagicDesk-Package` and executable `Exec`, but without
-`X-MagicDesk-Intent` or `X-MagicDesk-Default=true`, is a composite launch.
-MagicDesk first prepares the package's Android task, then delegates `Exec`.
-The command is explicit and is not rewritten according to the Android package.
-An ordinary Start application icon launches only its Android application;
-creating its default shortcut does not add a companion command.
-
 ## Launch precedence
 
 For `Type=Application`, MagicDesk resolves one launch path in this order:
@@ -478,5 +471,8 @@ For `Type=Application`, MagicDesk resolves one launch path in this order:
 3. `X-MagicDesk-Intent`, when present and valid.
 4. `Exec` through `X-MagicDesk-ExecBackend`, defaulting to `shell`.
 
-MagicDesk-generated entries use one semantic path. Generic Intent entries may
-also carry a portable `am start` fallback, but MagicDesk never invokes both.
+Only the fourth path executes a command. If it also specifies
+`X-MagicDesk-Package`, MagicDesk prepares the Android task first, then runs
+the command as written. A default launcher, app shortcut or Intent takes
+precedence over `Exec`, even when the entry includes a portable `am start`
+fallback. Failure of the selected action does not trigger a second launch.

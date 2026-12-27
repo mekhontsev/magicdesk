@@ -30,8 +30,8 @@ Android's Vulkan driver for new managed Shroot X11 sessions (User or Shell).
 Leave it off to use the distribution's current profile, including Turnip on
 Adreno or PanVK on Mali. Wayland keeps that profile: the bundled Venus client can submit a
 DMA-BUF without an explicit layout, which the compositor cannot safely import.
-The option does not change native Termux, PRoot,
-Capsules, ordinary terminal sessions or the Android compositor. Restart the
+The option does not change native Termux, PRoot, capsules, ordinary terminal
+sessions or the Android compositor. Restart the
 graphical session, not the phone, after changing it.
 
 Venus runs a per-session renderer under MagicDesk's ordinary app UID. Only
@@ -152,7 +152,7 @@ which layouts and orientations it supports.
    restored. Disconnecting just the whole-desktop viewer retains the session.
 
 The command is provided by MagicDesk, not by a distribution or by Shroot.
-Native Termux, guest desktops and [connected Linux Capsules](linux-applications.md#optional-magicdesk-connection)
+Native Termux, guest desktops and [connected Linux Capsules](capsules.md#optional-magicdesk-connection)
 use the same client. A desktop and each connected capsule have separate
 launch endpoints and approvals, independent of AT-SPI. A capsule must opt
 in to window requests; it gets the picker, not the app catalog. A single
@@ -455,7 +455,7 @@ feedback or `wl_drm`. Android KGSL plus Vulkan WSI does not supply that identity
 Consequently, installing a working Vulkan driver does not by itself make EGL's
 default Zink path work. Software GL remains independent of this limitation.
 
-The optional [Mesa 26.3.1 patch in the ShrootKit installer](https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit)
+The [ShrootKit Mesa patch](https://github.com/mekhontsev/shrootkit#graphics-profiles)
 routes explicitly selected Zink through Kopper. A non-DRM EGLDevice uses the
 Gallium driver's acceleration capability and physical-device UUID rather than
 assuming that a swrast loader means software rendering. Hardware devices do not
@@ -473,9 +473,18 @@ private Linux client stack for `--gpu turnip` (Adreno/KGSL) or `--gpu panvk`
 (Mali/Kbase). Each build uses one pinned archive for its Vulkan driver, Zink
 (OpenGL on Vulkan) and Mesa EGL/GLX. The Kbase port presents GPU-rendered
 frames through shared memory by default.
-Use `--print-mesa-source` and `--print-mesa-patch` with the driver name to
-inspect the inputs. To rebuild, use `--resume --gpu` with the driver name
-and an updated installer. Installing an APK alone does not rebuild Mesa.
+To inspect each driver's version and checksum, run these commands in the
+host console with [ShrootKit](shroot.md#linux-installer) saved as `~/shrootkit`:
+
+```sh
+sh ~/shrootkit --print-mesa-source turnip
+sh ~/shrootkit --print-mesa-source panvk
+```
+
+Use `--print-mesa-patch` with the same driver name to see its changes.
+To [update a driver](shroot.md#graphics-drivers), resume the recipe with the
+desired profile. Installing an APK alone does not rebuild Mesa.
+
 The native Mesa recipe uses a bounded 1 GB C/C++ compiler cache per Linux environment at
 `/var/cache/magicdesk/mesa/ccache`. The first build fills it; later recipes
 can reuse unchanged compilations, but still link and stage a separate driver
@@ -513,7 +522,7 @@ before sharing its pixels, which costs bandwidth. Turnip selects the transport
 per Wayland connection for Vulkan and Zink, including a nested Weston desktop.
 It does not retry a rejected DMA-BUF as SHM.
 
-If an older Turnip build cannot present Weston's first frame, try a separate
+If Turnip cannot present Weston's first frame, try a separate
 Wayland desktop entry with this command:
 
 ```ini
@@ -544,7 +553,8 @@ timestamp extension is advertised. Ordinary GPU timestamp queries remain
 available; Zink can use its queue-query fallback. This policy belongs to the
 client driver, not a KWin-specific timer override in MagicDesk.
 
-Build a separate EGL vendor library using the exact installed Mesa version and
+To test the EGL loader patch independently, build a separate EGL vendor
+library using the exact installed Mesa version and
 the environment's normal build patches (including Termux's Android-detection
 patch). Select it for the test process through a private GLVND JSON file and
 `__EGL_VENDOR_LIBRARY_FILENAMES`; do not replace the system vendor library.
@@ -556,7 +566,7 @@ that the client presented a frame.
 ### Guest Desktop Services
 
 To run a Shroot desktop as a particular Linux user or boot its system services
-alongside it, long-press its entry in **Apps → Launch options**.
+alongside it, long-press its entry in **Apps** and choose **Launch options**.
 See [service sessions](shroot.md#systemd-openrc-and-runit) for scope and shutdown.
 
 `magicdesk-desktop-session` reuses an inherited D-Bus session, or creates a
@@ -649,11 +659,10 @@ libraries, not inaccessible `/opt` paths. Existing explicit global driver choice
 per-app overrides and filesystem permissions remain intact. These unsets also
 remain useful if the selected host GPU profile later changes.
 
-SteamOS/Freedesktop 25.08 passed the actual install trigger, three ordinary
-sandboxed Chromium Zink/Turnip WebGL pixel/normal-exit cycles, and a Wayland window
-check with frames, pointer input and normal closure. Sandbox and GPU watchdog
-stayed enabled. This checks Zink/OpenGL, not Chromium's separate ANGLE/Vulkan
-Wayland output path, other runtime ABIs or document-portal support.
+Verify the install trigger with sandboxed Chromium and the GPU watchdog
+enabled. Check WebGL pixels with Zink/Turnip, pointer input in the Wayland
+window and normal exit. This checks Zink/OpenGL, not Chromium's separate
+ANGLE/Vulkan Wayland output path, other runtime ABIs or document portals.
 
 ### Snap GPU Drivers
 
@@ -699,14 +708,11 @@ rebuilding it. Remove the override with
 `sudo snap disconnect mesa-2404:kernel-gpu-2404 magicdesk-gpu-2404:kernel-gpu-2404`
 (use `2604` for both names on core26) and restart the applications.
 
-On Ubuntu 24.04 under the MagicDesk app UID, Chromium on core24 and Firefox
-on core26 pass WebGL pixel readback, keyboard/pointer input, download, file
-selection and normal exit with fresh and reused profiles on Adreno 840.
-The core24 stack also passes Vulkan enumeration and Wayland EGL OpenGL 4.6
-through Zink/Turnip. These checks do not qualify DRM-dependent video decoding
-or Firefox's separately gated native compositor.
-Other Mesa/base combinations must pass ABI admission; a newer host glibc is
-not made compatible merely by copying its driver libraries.
+Check the application inside its own snap with a fresh and a reused profile.
+Verify WebGL pixels, keyboard and pointer input, downloads, file selection and
+normal exit. Vulkan enumeration alone does not verify presentation, video
+decoding or Firefox's native compositor. Each Mesa/base combination must pass
+ABI admission; copying libraries does not resolve a glibc version mismatch.
 
 ### Server Composition
 
@@ -754,8 +760,9 @@ row-stride publication and CPU cache synchronization; the shared renderer still
 borrows buffers through its existing interfaces. Export does not inspect private
 Android hardware-buffer handles or require a DRM render node.
 
-Wayland implements wlroots' renderer and allocator interfaces without modifying
-wlroots. SHM clients are uploaded into textures; composition targets retained
+Wayland implements wlroots' renderer and allocator interfaces. The
+[Android build patches](wayland.md#build) do not replace those interfaces.
+SHM clients are uploaded into textures; composition targets retained
 HardwareBuffers. Linear DMA-BUF clients use the optional GPU transfer importer.
 Client GL/Vulkan acceleration and compositor acceleration are separate
 capabilities; an advertised layout still requires a compatible client allocation.
@@ -791,46 +798,46 @@ assert that reading startup metadata makes no further Vulkan calls and that expl
 software mode never loads Vulkan. Android 16 checks cover X11 and Wayland startup
 records in both modes, including retention after session closure.
 
-On Android 16 without Desktop, virtual-display checks cover Termux X11 (GTK)
-and Wayland (nested Weston): disconnect and reopen, two viewers of one session,
-deliberate moves to another display or the phone, offscreen handoff, and loss of
-a separate output while the virtual source stays live. Individual clients follow Android
-to the phone. These checks do not exercise physical HDMI hotplug.
+### Desktop viewers
 
-Android windows inside Linux have Android 16 coverage with an authorized
-UID 2000 service, native Termux (Xfwm and Weston) and Ubuntu (X11 and Plasma
-Wayland). Checks include concurrent windows, input and resizing, minimizing
-and reactivating a window, and returning a borrowed task with its state intact.
-The session menu was exercised through GTK on X11 and KRunner on Plasma
-Wayland, including lookup by name and matching artwork. Fullscreen checks
-cover explicit startup, F11 round trips and reuse of a single task. The
-3840×2160 X11 resize used an oversized window, not a physical 4K monitor.
-On Termux, Xfwm and nested Weston both passed plain-text clipboard round
-trips with Android Calculator and file drops into QuickEdit without changing
-the clipboard. Cancelling an X11 drop returned failure to its source.
-In the other direction, a separate Android app offered a private file to
-a GTK target on X11 and inside Weston. Both targets received an exact copy.
-Checks also covered denial without a read grant, cancellation, release
-inside the Android window and a plain-text drop inside Weston.
-Resizing the X11 window from 520×530 to 1060×1250 changed the Android task
-bounds to match while keeping the same task, document and text size.
-Immersive request handling has fixture coverage; reporting those changes
-depends on the Android release and firmware.
-Reopening the Termux X11 viewer on the phone after detaching it from a wired
-2560x1440 output retained the Android task without a managed Desktop.
-These checks use injected input, not a physical mouse. The API 30-33
-`Messenger` handshake was also exercised between real Termux and MagicDesk
-processes on Android 16; this is not device coverage of those releases.
+With managed Desktop off, check Termux X11 (GTK) and Wayland (nested
+Weston) on a virtual display. Open two viewers for the same session,
+disconnect and reconnect, move a viewer to the phone and switch to
+offscreen rendering and back. Removing a separate output must leave the
+virtual source live. Test physical HDMI disconnection separately.
 
-Offscreen checks on RM11 / Android 16 cover Termux X11 and Wayland, Alpine/Shroot
-and Ubuntu/PRoot clients, captured frames, pointer/keyboard input, client close
-confirmation and cancellation, and Wayland handoff to a virtual-display viewer
-and back without restarting the client. Unit fixtures cover pixel strides,
-size limits, session closure and input release after errors. SteamOS Shell also
-has an approximately 20-minute offscreen Plasma session covering browser, editor,
-portal and process-tree shutdown.
-This is lifecycle coverage, not a video-latency or sustained-performance result.
-API 34 offscreen graphics still need device coverage.
+### Android windows inside Linux
+
+Use the privileged service with a full X11 or Wayland desktop. Android 16
+coverage includes native Termux (Xfwm and Weston) and Ubuntu (X11 and Plasma
+Wayland) under UID 2000. Check:
+
+- Launch by name and icon from the session menu. Open concurrent windows,
+  minimize and reactivate one, and return a borrowed task with its state intact.
+- Start in fullscreen, toggle with F11 and confirm reuse of the same task.
+  Resizing must change task bounds without replacing the document or changing
+  text size. Reopen the viewer on the phone after detaching a wired output.
+- Copy plain text both ways. Drop a file into Android without changing the
+  clipboard and verify the contents of a file dropped back into Linux. Check
+  cancellation, missing read grants and release inside the Android window.
+
+The X11 3840x2160 case uses an oversized window, not a physical 4K monitor.
+Injected input does not establish physical mouse behavior. Immersive requests
+depend on firmware. Testing the API 30-33 `Messenger` handshake on Android 16
+does not qualify those Android releases.
+
+### Offscreen rendering
+
+Offscreen checks on RM11 / Android 16 cover Termux X11 and Wayland,
+Alpine/Shroot and Ubuntu/PRoot clients, captured frames, pointer and keyboard
+input, client close confirmation and cancellation, and Wayland handoff to a
+virtual-display viewer and back without restarting the client. Unit fixtures
+cover pixel strides, size limits, session closure and input release after
+errors. A SteamOS Shell Plasma session exercises browser, editor, portal
+and process-tree shutdown, not sustained performance. API 34 offscreen
+graphics still need device coverage.
+
+### Rendering and transport
 
 Native fixtures compare GPU/software colors, partial updates, RGBA/BGRA imports,
 clipping, blending, lifetime and transforms. The Wayland renderer fixture compares
@@ -870,14 +877,13 @@ without requiring Android surface extensions from the Linux-oriented loader.
 Set `VK_DRIVER_FILES` for that loader as usual; these variables have no effect
 outside this fixture. The native-device variant supports `--required` as above.
 
-NX809J/API 36/kernel 6.12.23 passes Android/Android, Turnip/Android,
-Android/Turnip and Turnip/Turnip with Mesa 26.2.3 and the ioctls denied. This
-does not certify a physical 5.15 device, cross-UID permissions, Flatpak or a
-Wayland protocol. An explicit transport needs per-commit acquire fences and consumer
-completion/reuse ownership across every participating client and compositor.
-Chromium 156 and Mesa 26.2.3 use `linux-drm-syncobj-v1` for Wayland explicit
-synchronization; adding only the older sync-file protocol would not supply
-that path. Chromium also has a
+Exercise both directions between Android and Turnip as well as matching
+drivers. Denying ioctls does not validate a physical device on another
+kernel, cross-UID permissions, Flatpak or a Wayland protocol. An explicit
+transport needs per-commit acquire fences and consumer completion/reuse
+ownership across every participating client and compositor. The sync-file
+protocol alone does not serve clients expecting `linux-drm-syncobj-v1`.
+Chromium also has a
 [worker-fence-wait fallback](https://github.com/chromium/chromium/blob/156.0.8078.47/ui/ozone/platform/wayland/gpu/gbm_surfaceless_wayland.cc#L174),
 but that alone does not establish the receiver's completion contract or remove
 Zink's shared-buffer implicit-fence dependency.
@@ -887,9 +893,9 @@ missing-ioctl errors and permission denial. It covers exact pixels, cancellation
 GPU-gated submission, readback cancellation and balanced ownership. Native
 imports invoke no lease/completion notification callbacks. The Mesa helper test
 checks the native single-ioctl path, interrupted waits, actual completion,
-invalid descriptors and failure propagation. On Alpine and Debian, sandboxed
-Chromium passed cold start, animation and video playback, reload and normal
-exit with the bridge denied in both client and compositor.
+invalid descriptors and failure propagation. For end-to-end coverage, deny the
+bridge in both client and compositor. Check cold start, animation, video
+playback, reload and normal exit in sandboxed Chromium on Alpine and Debian.
 
 `wayland-dmabuf-test` exercises protocol advertisement, asynchronous/immediate
 creation, invalid requests, all four GPU-produced formats, scene retention,

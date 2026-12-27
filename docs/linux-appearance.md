@@ -12,6 +12,11 @@ theme, unsupported toolkit or startup-only setting can take precedence. Whole
 Linux desktop sessions keep their own settings manager and receive no appearance
 helper. Display density remains a separate contract.
 
+GTK3 must have the requested theme installed. Termux supplies `Adwaita-dark`
+through `gnome-themes-extra`; otherwise GTK3 can report the dark theme name
+while falling back to light styling. MagicDesk does not install themes or
+modify the user's GTK configuration.
+
 ## Application Notifications
 
 On the application session bus, the helper can also serve
@@ -20,10 +25,9 @@ button or dismissing the notification reports the action to the originating
 helper. Closing that helper removes its notifications. MagicDesk forwards
 bounded text and actions, not guest-supplied artwork or markup.
 
-The Settings portal and the notification service claim their D-Bus names
-independently. Neither replaces an existing provider. If the Linux environment
-takes over either name, the other service remains available. This does not
-install an `xdg-open` handler or a status notifier watcher.
+The desktop portal, notification service and [tray watcher](#application-tray)
+claim their D-Bus names independently. None replaces an existing provider.
+Losing one name does not stop the other services.
 
 ## Opening Addresses
 
@@ -52,10 +56,7 @@ receive them, fail with `org.freedesktop.portal.Error.Failed`. The parent
 window argument is ignored; Android places the handler on the display of the
 session's focused or most recent window.
 
-GTK3 must have the named theme installed in its Linux environment. Termux supplies
-`Adwaita-dark` through `gnome-themes-extra`; without it, GTK3 can report the dark
-theme name while falling back to light styling. MagicDesk does not install themes
-or modify the user's GTK configuration.
+The portal does not install an `xdg-open` handler.
 
 ## Application Tray
 

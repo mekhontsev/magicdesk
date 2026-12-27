@@ -48,6 +48,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   Activity and marshals snapshots and semantic actions onto the UI thread.
   Invoking an element delegates to its existing click or long-click listener;
   automation therefore cannot grow a second Start, taskbar, or menu policy.
+
 ### Android UI And Input
 
 - `AndroidUiAutomation` provides independent Android UI automation on API 30+.
@@ -135,7 +136,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   `McpRemoteAccess` owns the optional outbound SSH child and a separate
   loopback listener on a system-assigned port. It reports readiness on the
   server's forwarding acknowledgement. Network changes replace the tunnel;
-  MCP never replays requests. TLS terminates inside `MagicDeskMcpHttpServer`
+  MCP never replays requests. For this tunnel, TLS terminates inside `MagicDeskMcpHttpServer`
   and every request checks the live pairing, including on reused connections.
   Stopping MCP closes its listeners, tunnels, client sockets and HTTP workers.
   A closed transport cannot be restarted; enabling it again creates a new one.
@@ -183,6 +184,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   existing lifetime contracts. The bridge adds no Desktop or shell startup
   prerequisite: each command still checks its own capabilities. Guest client
   mappings and shortcut flags carry no persisted authority.
+
 ### Prompts And Notifications
 
 - `UserInteractions` owns script prompts and actionable notifications, lazily
@@ -198,6 +200,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   commands require MCP content access, rechecked after a wait. Replies are not
   published in diagnostic events. CLI `--field` projects one returned JSON field
   without introducing a second command schema or a JSON-parser dependency.
+
 ### Device Checks, Transfers And Updates
 
 - `AutomationDeviceState` shares on-demand awake/lock prerequisites between MCP
@@ -248,6 +251,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   Client reconnect logic is outside the Android process. Reconnect expiration
   or a missing installer callback remains an unknown outcome, not permission
   to repeat installation. No update worker runs during ordinary operation.
+
 ### Android Launch And Content Delivery
 
 - `AndroidIntegrationGateway` is the single application boundary for typed and raw
@@ -281,8 +285,9 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   authorization, URI grants, chooser/resolver policy and Activity-result relay
   ownership are shared with managed launches. Ordinary dispatch returns
   acceptance without an invented observed task; MCP clients confirm their
-  requested UI with accessibility events. Only managed placement accepts
-  relative window bounds or exact-task presentation parameters.
+  requested UI with accessibility events. Both managed and independent
+  windowed launches accept relative bounds. Delivery to an exact task via
+  `preferredTaskId` requires managed placement.
   `AndroidActivityResolution` distinguishes a real handler from Android's
   synthetic resolver without relying on an internal class name. Shared query
   flags include MAIN+LAUNCHER/LEANBACK_LAUNCHER entries without requiring DEFAULT;
@@ -343,6 +348,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   task without moving or resizing it. Initial bounds are invalid with an exact
   task. A missing or mismatched exact task is a failure and never falls back to
   creating another window.
+
 ### Activity Results And Grants
 
 - `AndroidActivityResultStore` owns the bounded lifecycle of document picker
@@ -382,6 +388,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   Nested diagnostic fields are copied when recorded; later edits to an
   operation response cannot modify the saved evidence. Result and event
   snapshots likewise never expose the registries' internal JSON objects.
+
 ### Files And Terminals
 
 - Direct file reads, file writes and shell execution have separate permissions.
@@ -404,8 +411,8 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   dimensions, foreground-process, title, directory, viewport, and transcript
   state without retaining Activities. Reattachment replaces the presentation,
   not the shell. Detached ordinary PTYs continue accepting input and collecting
-  output. Detaching a managed tmux window releases only its client PTY; the
-  tmux server owns the session and its programs.
+  output, including for tmux inside Shroot. Detaching a managed Termux tmux
+  window releases only its client PTY; the server owns the session and its programs.
   Detach releases the old View's input and resize ownership before Activity
   destruction. Its expired IME connection cannot write into a retained session.
   `DesktopAutomationTerminalWindows` maps the gated MCP
@@ -413,6 +420,7 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   path. Terminal input therefore reaches the real PTY directly instead of
   synthesizing pointer coordinates. Closing the MCP server does not terminate
   headless or user-owned terminal sessions.
+
 ### Capture And App Functions
 
 - `CaptureRequest` describes an explicit display or task and an optional immutable pixel
@@ -454,9 +462,12 @@ repetitions, including interleaved events. An evicted signature can be recorded
 again. Exact
 duplicates left by earlier process runs are also collapsed when the report is
 built. The issue report includes firmware identity, displays, external input,
-desktop settings, service UID/domain/capability probes, and MagicDesk-only
-logcat. It excludes user files, accounts, notification content, clipboard, and
-the installed-app catalog.
+desktop settings, service UID/domain/capability probes and MagicDesk log tags.
+It can also include bounded application crash details and, on HOME assignment
+or restoration failure, a time-correlated excerpt from Android's role services.
+It does not collect user files, accounts, notification content, clipboard
+contents or the installed-app catalog. Review logs and exception text for
+sensitive values before sharing.
 
 Input diagnostics are event-driven lifecycle counters: startup attempts,
 ready sessions, refresh failures and the last routing display. The virtual mouse
@@ -465,8 +476,8 @@ connection state, routed device IDs and command counts. Neither records key
 codes or typed text. At the start of explicit compatibility-report
 generation, MagicDesk requests one native statistics frame and one bounded
 `FrameworkInputSnapshotSource` snapshot. The resulting report compares owned
-MagicDesk ports with current InputManager associations and records the observed
-cursor observation with its source-supplied display identity (unknown when not
+MagicDesk ports with current InputManager associations and records the cursor
+position with its source-supplied display identity (unknown when not
 provided), without refreshing the viewport or attempting pointer recovery.
 No diagnostic input polling runs during normal desktop use. The
 report also states whether the optional desktop-session wake policy is enabled
@@ -538,7 +549,7 @@ interactive PTY, terminal emulator, current-directory state, and selectable
 scrollback; an Activity attaches only its view. User, Shell and Termux transports share this UI and
 session layer. Input is a byte stream rather than discrete command jobs, so shell
 editing, signals, ANSI output, alternate-screen applications, and terminal
-mouse protocols retain their normal semantics. Closing the Activity detaches
+mouse protocols retain their normal semantics. Closing an ordinary terminal Activity detaches
 its view; running `exit` or explicitly ending the session closes the shell.
 Commands supplied by explicit Files and Desktop
 actions are safely quoted and sent after the PTY becomes ready.
@@ -634,8 +645,8 @@ Fail-fast, cancellation and failed cleanup still unwind to the global finalizer.
 The phone-to-desktop transfer probe captures its reference after the source
 task has left the desktop and the production Show Desktop command has committed.
 It compares the transfer against that settled destination, not a previous
-workspace with the source window's shadow. Pixel tolerances and first-visible
-freeform mode/bounds assertions remain the same.
+workspace with the source window's shadow. It checks both the rendered pixels
+and the mode and bounds of the first visible freeform frame.
 
 The simulated self-test owns its fixture display through a Binder-owned shell stream;
 closing the stream or losing its owner closes stdin, runs a shell `trap`, and

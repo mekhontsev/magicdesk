@@ -199,12 +199,11 @@ through the already-authorized shell command service. It does not use direct
 `setprop`, grant permissions to the APK, start another privilege transport or
 retry under root.
 
-The originally inspected firmware allowed this Binder call from the app UID.
-The reporter of [issue #18](https://github.com/mekhontsev/magicdesk/issues/18)
-found that REDMAGICOS11.5.8MR1_GB checks `WRITE_SECURE_SETTINGS` before clearing
-Binder identity, and confirmed the setter works from UID 2000 while direct
-`setprop` is denied. This is community evidence, not maintainer verification of
-that firmware. AOSP's SELinux policy grants shell writes to `persist.wm.debug.*`
+App-UID access is firmware-dependent. On REDMAGICOS11.5.8MR1_GB the service
+checks `WRITE_SECURE_SETTINGS` before clearing Binder identity. The setter
+works from UID 2000 while direct `setprop` is denied
+([community report](https://github.com/mekhontsev/magicdesk/issues/18)).
+AOSP's SELinux policy grants shell writes to `persist.wm.debug.*`
 only in `userdebug`/`eng` builds; a standard property does not imply a portable
 shell writer. The vendor service supplies the additional access on supported
 Nubia firmware. See the [AOSP shell property policy](https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/android16-qpr2-release/private/shell.te).
@@ -357,16 +356,16 @@ UID. The phone-power guard releases its claim after restoring power; independent
 automation work has its own bounded deadline and does not require Desktop/HOME.
 The firmware expires unrefreshed working state if explicit cleanup cannot run.
 
-The 2026-09-08 inspection of NX809J build `20260204.221845`
+On NX809J build `20260204.221845`
 (`/system/framework/services.jar` SHA-256
 `e80906b720ecc8d117c640ad916706217e08ed4853ae9879c7b4f904e89d95a8`)
-found selected-HOME exemptions in `CpuFreezerManagerServiceV2`.
+`CpuFreezerManagerServiceV2` exempts the selected HOME application.
 `CpuFreezerUtils.getLauncherPackageName` and `AppInfoUtils.isCurrentLauncher`
 resolve MAIN/HOME; the cached identity refreshes on preferred-activity changes
 and screen-off. MagicDesk uses scoped working-state claims independently of
-HOME. In a secure-lock experiment, the MCP host froze without HOME, whereas explicitly
-retained transient working state allowed sustained access to an always-unlocked
-virtual display under UID 2000. Keyguard exemption alone does not prevent freezing.
+HOME. Retaining the transient working state protects the MCP host while an
+always-unlocked virtual display is in use under UID 2000. Keyguard exemption
+alone does not prevent freezing.
 HOME does not protect other desktop application UIDs. The ordinary screen-state
 check uses display 0; top/float-window exemptions in `CommonScreenChecker`
 depend on the screen-on branch. External visibility alone therefore does not

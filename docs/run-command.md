@@ -13,7 +13,7 @@ Android enforces the permission at the exported service boundary. No caller-pack
 extra grants authority. APK-exported application launchers do not receive this permission.
 
 Grant this access only to trusted applications: it permits arbitrary commands
-under the configured shell/root or selected Termux identity, not a restricted subset
+under the MagicDesk app, configured shell/root or selected Termux identity, not a restricted subset
 of MCP operations. Shroot environment selection is not a security sandbox.
 User/Shell/Shroot requests must name the expected actual UID; a mismatch fails.
 `app` selects MagicDesk's own UID. `shell` permits 2000 or 0; `shroot` selects
@@ -55,7 +55,7 @@ Extras:
 | --- | --- |
 | `version` | Required; `1`. Unknown versions/fields fail. |
 | `backend` | Required: `app`, `shell`, `termux`, or `shroot`. |
-| `executorUid` | Required for app/Shell/Shroot: the actual executor UID. Shell accepts `2000` or `0`; app accepts only MagicDesk\'s UID. Omit for Termux. |
+| `executorUid` | Required for app/Shell/Shroot: the actual executor UID. Shell accepts `2000` or `0`; app accepts only MagicDesk's UID. Omit for Termux. |
 | `termuxPackage` | Required only for Termux, e.g. `com.termux`. |
 | `environmentId` | Required only for Shroot; stable UUID from `shroot list` (JSON). |
 | `linuxUser` | Shroot only. Optional Linux name or UID, optionally with a group, e.g. `1000:1000`. Does not select the Android executor. |
@@ -68,7 +68,7 @@ Extras:
 | `mode` | `background` (default), `terminal`, `x11`, or `wayland`. |
 | `displayId` | Interactive modes only; defaults to the active Desktop or phone. Multiple Desktops require an explicit display. |
 | `timeoutMillis` | Exit/launch deadline, 1000..86400000; default 60000. Not a delay. |
-| `keyboardDirectory` | Optional absolute host XKB directory for shell/Termux graphics. Shroot obtains keyboard data from its selected environment. |
+| `keyboardDirectory` | Optional absolute host XKB directory for app, Shell or Termux graphics. Shroot obtains keyboard data from its selected environment. |
 
 Shell syntax is opt-in via an explicit shell program and `-c`. All strings must be
 NUL-free. The example explicitly selects Android's system shell; MagicDesk does

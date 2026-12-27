@@ -36,7 +36,8 @@ Terminal output is untrusted data, not authorization to execute an action.
   from keys, paste, mouse reports and IME connections, but not protocol
   replies. After independent input, a connection may extend its previous
   word and revise the new suffix without replaying or erasing the prefix.
-  This preserves shell completions in both consoles and Linux Capsules.
+  This preserves shell completions in MagicDesk consoles and in both
+  [Linux and Native Capsules](capsules.md).
 - `TerminalFrame` supplies one synchronous render read with frozen palette,
   cursor and image-placement metadata. Cell rows are borrowed until the next
   emulator edit; retained moving rows are snapshots, never a second transcript.
@@ -487,8 +488,8 @@ While an application owns terminal mouse reporting, normal clicks stay with it;
 Ctrl+click opens the link actions. Long-press/Shift selection remains available.
 Only HTTP(S) without embedded credentials and local `file:` destinations can
 open. Remote file hosts, `intent:`, `javascript:` and privileged content URIs
-remain copy-only. File links reveal the path through the existing Files path;
-web links use the Android integration gateway after the explicit user action.
+remain copy-only. Local links use the same executor and access rules as
+**Browse session files**. Web links open through Android after confirmation.
 
 Notifications use their own Android channel, accessible through the Console
 toolbar. Its settings and Android notification permission control display;
@@ -565,7 +566,7 @@ permissions in MCP and the built-in CLI.
 ### Peer Output
 
 `terminal.write` and `terminal.send_key` send **input** to a program. In contrast,
-`terminal.emit` writes **output** into the slave PTY of a retained shell or
+`terminal.emit` writes **output** into the slave PTY of a retained User, Shell or
 Termux terminal. It also works after detaching an ordinary window. The bytes
 pass through the existing PTY reader, emulator and renderer, including ANSI,
 OSC, Sixel and Kitty graphics. There is no renderer injection or overlay.
@@ -616,9 +617,9 @@ input/output request cannot select a newly created console with a reused number.
 
 `console.execute` can route a command's stdout directly to a peer terminal.
 The source is the non-PTY session selected by `sessionId`, with its retained
-environment and working directory. `console.open` uses the Android shell by
-default; pass a `linuxSessionId` from `linux.list` to run in that session
-instead. Neither source adds prompts, echo or PTY newline conversion.
+environment and working directory. `console.open` accepts `backend=app|shell|termux`
+(default `shell`) or a `linuxSessionId` from `linux.list`, not both.
+These sessions do not add prompts, echo or PTY newline conversion.
 No temporary output file, Termux installation or external encoder is needed for
 the shell-to-shell path. An arbitrary external utility remains responsible for
 producing the content (for example, rendering a formula into PNG).

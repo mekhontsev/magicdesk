@@ -35,10 +35,11 @@ focused adapters rather than one broad compatibility utility.
 - `FrameworkInputSnapshotSource` is the only runtime owner of the bounded
   InputDispatcher dump used when no typed focus/cursor API exists.
 - `FrameworkInputWindowObservationSource` is the shell-side owner of hidden
-  `WindowInfosListener`. It exposes only commit generations: policy cannot
-  inspect or reinterpret raw `InputWindowHandle` objects. Workspace focus
-  waits on this SurfaceFlinger callback before taking its one-shot
-  InputDispatcher snapshot.
+  `WindowInfosListener`. It exposes commit generations and typed input-window
+  snapshots, not raw `InputWindowHandle` objects. Workspace focus waits on
+  this callback before its one-shot InputDispatcher check. A keyboard request
+  can resolve the focused editor window, and a hosted surface can request
+  confirmation of its exact touchable region without a Desktop task observer.
 - `FrameworkInputMethodCatalogApi` owns IME Binder discovery, current/enabled
   methods and subtypes, SafeList decoding and explicit subtype switching.
   `FrameworkKeyboardLayoutApi` owns hidden device identifiers, layout candidates,
@@ -212,8 +213,8 @@ isolated behind these boundaries.
   vendor implementation. A stock Nubia or REDMAGIC fingerprint or the
   `redmagic.app.manager` service selects the complete Nubia extension. On an
   AOSP-derived ROM for Nubia hardware, passive probes select only independently
-  present projection, pointer, internal-audio, diagnostics,
-  and hardware-control components; all others remain on the Standard Android
+  present projection, pointer, background-work, internal-audio, hardware-control
+  and runtime components; all others remain on the Standard Android
   baseline. The probes run under the ordinary application UID, do not require
   privileged access, and do not invoke the detected operations. In particular, absence
   of `redmagic.app.manager` keeps the vendor property writer out of Device
@@ -273,8 +274,10 @@ isolated behind these boundaries.
   by command helpers. Standard Android's unscaled resize path is unchanged.
   Firmware evidence and unresolved animation constraints are maintained in the
   [Honor vendor audit](honor-vendor-audit.md).
-- Exact tested fingerprints and their confirmed scope live in the declarative
-  `assets/compatibility/firmware-profiles.json` catalog, not in driver code.
+- The [firmware catalog](../app/src/main/assets/compatibility/firmware-profiles.json)
+  contains the fingerprints and scope recognized in the APK. The
+  [device table](compatibility.md#tested-firmware) also covers builds for
+  which fingerprint matching is insufficient.
   Updating confidence therefore cannot change runtime selection or behavior.
   `PlatformCapabilitySnapshot` records stable capability IDs, observed state,
   component provider, provider evidence, and bounded detail. A failed optional
@@ -289,11 +292,12 @@ isolated behind these boundaries.
   and hardware runtime. Common projection, input, phone-UI, setup, and
   diagnostics code does not select Nubia services or settings through feature
   booleans. Hardware controls remain an explicit optional platform capability.
-  `GenericAndroidPlatformDriver` provides the Android 15 baseline: phone,
-  simulated, and direct sessions on already connected secondary displays,
-  using the two shared required freeform/resizable settings. It does not own the
-  system projection transport, and its phone-UI, cursor-observation, output-mode,
-  and hardware integrations fail closed. Its diagnostics omit vendor probes.
+  `GenericAndroidPlatformDriver` supports managed Desktop on Android 15+ on
+  the phone, simulated displays and connected secondary displays. Setup can
+  keep current settings or apply the two global window overrides. Android owns
+  projection. The driver can open Cast settings and use `PhoneDisplayGuard`
+  without a vendor extension; it supplies no vendor cursor query, output-mode
+  writer or hardware controls. Its diagnostics omit vendor probes.
 - Platform and display are independent axes. A platform declares which
   display kinds it supports, while the display driver owns the lifecycle of
   one session type. Do not create platform-by-display combination classes.
@@ -392,8 +396,10 @@ inventory and the report's touchscreen count; no per-event forwarding or new
 polling is involved. Hardware/firmware detection and usable input viewports
 remain prerequisites, and firmware-static routes are not overwritten.
 
-`DesktopShortcutService` consumes only MagicDesk shortcuts; each physical
-keyboard has its own `KeyboardShortcutStateMachine`. Consumed key-down/up
+`DesktopShortcutService` uses a separate `KeyboardShortcutStateMachine` for
+each physical keyboard. Outside Desktop, a focused whole Linux desktop can
+receive [non-reserved chords](architecture-guardrails.md#route-devices-through-android).
+Consumed key-down/up
 pairs remain balanced across modifier release and repeated keys. Unplugging a
 keyboard cancels its pending Alt+Tab selection.
 
@@ -449,14 +455,15 @@ While display 0 is off, RedMagic's independent `cfreezer` applies a separate
 screen-off policy. The inspected firmware exempts the selected HOME package;
 that exemption does not extend to other desktop applications and ends when
 Close returns HOME, before restoring phone power. See
-`docs/nubia-vendor-audit.md` for the firmware evidence and verification scope.
+[the Nubia audit](nubia-vendor-audit.md#phone-screen-power) for the firmware
+evidence and verification scope.
 The phone-power guard acquires shared background-work protection before turning
 the phone display off, and releases it after restoration. `ShellBackgroundWork`
 owns task observation and freezer sessions for MagicDesk and
 application UIDs, so HOME release does not remove host protection prematurely.
 Overlapping automation work retains its own claims. No persistent freezer whitelist
-is installed. The optional Nubia phone-UI and background-work components are
-detected from the existing service/method; diagnostics remain read-only.
+is installed. The Nubia background-work component is optional and independent
+of panel power. Diagnostics remain read-only.
 
 `MagicDeskTouchpadActivity` is the common phone-side input panel for external
 desktops. It remains an ordinary display-0 Activity and can be opened from the
@@ -566,11 +573,10 @@ Diagnostics preserves the raw values and does not equate an empty value with
 `false` or with unavailable window support. The desktop self-test verifies
 actual window behavior.
 
-Normal first-run UI exposes only the next required user action: connect and
-authorize the selected privilege backend, prepare the device, restart, or start
-MagicDesk. Display selection, individual setting values, firmware identity,
-Diagnostics, and restoration remain in the manually opened **Device setup**
-screen.
+Phone Control Panel exposes display selection and independent tools before
+Desktop setup. Its status controls identify missing access, incomplete window
+setup or a pending restart. **Device setup** provides the individual settings,
+firmware identity, Diagnostics and restoration.
 
 Desktop panels and dialogs use ordinary application windows and require no
 display-over-other-apps permission. Their session-owned chrome host is excluded

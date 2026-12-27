@@ -276,7 +276,8 @@ until display removal; ordinary phone and physical-display hosts are unchanged.
 `Ctrl+Alt+Tab` opens a display switcher on the output currently showing the input
 source, or on that display itself when there is no visible output attachment.
 Repeated Tab cycles valid live sources, Shift reverses, releasing Alt confirms,
-and Escape cancels. Selection does not change presentation, focus or input.
+and Escape cancels. Highlighting a source does not change presentation, focus
+or input until confirmation.
 The non-focusable picker uses the existing Accessibility service's display-local
 overlay, or a child popup in an ordinary Viewer. It requests neither window
 content nor accessibility events. No Desktop host or task plane is created.
@@ -423,8 +424,9 @@ session, after all current workspaces close.
 Without HOME, `IndependentDesktopActivity` supplies the same `DesktopShellActivity`
 UI in an explicit standard fullscreen task on either the phone or another display.
 The common launcher verifies its type and destination, and the same workspace,
-focus, input and close owners remain responsible. System Home/Recents and
-secondary-HOME selection are untouched. There is no role to restore. When the
+focus, input and close owners remain responsible. MagicDesk does not redirect
+system Recents or change preferred HOME handlers. The external workspace
+still guards against unaddressed secondary-HOME starts. When the
 last workspace closes to HOME, an ordinary unscoped HOME intent presents the
 phone's launcher without changing that selection.
 
@@ -477,7 +479,8 @@ presentation do not start sessions. Home never activates a Viewer on another dis
 If Android also instantiates the regular launcher in an auxiliary task area, it
 uses the same transparent, non-interactive HOME delegate as a leased host.
 The launcher in the default task area retains its ordinary Start window and input.
-Closing one workspace retains HOME for the others. Closing the last workspace
+When HOME is borrowed, closing one workspace retains it for the others.
+Closing the last workspace
 quiesces its HOME entry points, restores both launcher selections, and retains existing
 HOME surfaces through workspace teardown. It disables those components before
 presenting the restored launcher; later cleanup failure never reclaims HOME.
@@ -499,10 +502,10 @@ close operation; transport-specific code stops at target preparation.
 
 ## Display Drivers And Preparation
 
-- An already connected wired or wireless secondary display enters
-  `DesktopSessionController` directly on every platform. Closing the desktop
-  releases its application tasks as independent fullscreen tasks on that output;
-  it does not disconnect or reconfigure the system-owned transport.
+- A trusted, eligible secondary display can host Desktop directly. A public
+  untrusted output instead uses a [portable workspace](#display-presentations).
+  Closing Desktop releases applications on the display that owns the tasks,
+  not necessarily the output showing them. It does not disconnect the transport.
 - The Nubia projection extension may configure physical HDMI timing and
   native caption visibility. These are independent capabilities and
   do not create or own a second logical display.
@@ -512,14 +515,11 @@ close operation; transport-specific code stops at target preparation.
   Android resolves `Settings.ACTION_CAST_SETTINGS` through PackageManager and
   opens it with ordinary application permissions; the manifest declares that
   query. The Nubia implementation opens SmartCast. Both return to Phone Control
-  Panel after Android reports a newly connected Wi-Fi display, without starting
-  the desktop implicitly. **Wireless** remains available for an existing
+  Panel after Android reports a newly connected Wi-Fi display. The separate
+  connection action, if configured, can start Desktop. **Wireless** remains available for an existing
   connection; reopening its settings does not request an automatic return to
   the panel. Cast-settings availability does not guarantee Miracast support;
   a real secondary display must still appear in the shared display catalog.
-- Once Android reports a Wi-Fi display, MagicDesk passes that display ID to the
-  common desktop session. It does not implement a second discovery or streaming
-  stack.
 - Display preparation and session ownership are separate. The phone panel
   selects a live `DesktopDisplayInfo` from `DesktopDisplayCatalog`, with source,
   unique identity, dimensions, support, and removal ownership. Secondary built-in
@@ -598,9 +598,10 @@ malformed task metadata.
 
 When the shared desktop session acquired HOME, MagicDesk owns Android's HOME role.
 `PhoneHomeActivity` remains the phone navigation surface throughout the shared
-HOME lease, showing ordinary Start or the local Desktop. The task layer enforces a
-separate invariant: no application task may remain freeform in the ordinary
-phone workspace after migration or teardown. A live phone Desktop is excluded.
+HOME lease, showing ordinary Start or the local Desktop. Phone task isolation
+and recovery are separate [compatibility options](compatibility.md#platform-and-firmware).
+When enabled they normalize freeform applications in the ordinary phone
+workspace during migration or teardown. A live phone Desktop is excluded.
 `ShellExternalTaskMigrationGuard` normalizes system-driven moves while an external
 observer owns that policy, and
 `PhoneDesktopTaskRecovery` reconciles live tasks with WMShell's retained desktop
@@ -610,7 +611,7 @@ checks all repository groups against the live display-0 task snapshot. It does
 not move tasks that remain on another display or revive unrelated external
 entries. External Close runs this reconciliation before presenting restored
 HOME, including when the physical monitor remains connected.
-External task observers with HOME attach `ShellSecondaryHomeStartPolicy` to the shared
+External task observers with either host attach `ShellSecondaryHomeStartPolicy` to the shared
 activity-start controller while configured. It rejects unaddressed secondary
 HOME selection before any Activity or HOME root is brought forward, including
 selectors resolved to MagicDesk itself. Android's package-addressed per-area
@@ -737,15 +738,18 @@ report collected after HOME release still explains the failed launch. It adds
 no retry, wait or task polling to a successful startup or an active session.
 
 Secondary sessions share one display-default policy on every platform:
-`SecondaryDisplayWindowing` prepares freeform before HOME activation through
-`FrameworkRuntime.displayWindowing()` and the shared privileged Binder service.
+`SecondaryDisplayWindowing` selects freeform for a native WMShell desktop
+provider and fullscreen otherwise. The latter avoids decorating the chrome
+host; applications can still explicitly request freeform. Preparation runs
+before HOME activation through `FrameworkRuntime.displayWindowing()` and the
+shared privileged service.
 Display 0 is untouched; explicit fullscreen task modes remain independent.
 An unavailable or rejected display-default request fails preparation.
 
 `DisplayWindowingSession` captures and durably records the previous effective
 mode only when it changes. Close restores it after desktop teardown, and failed
 startup releases the same ownership, including a lost write acknowledgement.
-An already-freeform display requires neither a write nor a restoration entry.
+A display already in the selected mode needs neither a write nor a restoration entry.
 Android 15+'s getter resolves effective framework policy, so restoration
 preserves the previous effective mode, not the absence of a raw override.
 A different mode selected by another owner is left intact. An already running secondary
@@ -891,8 +895,8 @@ Physical display removal, **Close desktop**, and **Exit MagicDesk** share the
 common cleanup path:
 
 - hand HOME back to the package saved by a HOME-owning lease only for the last workspace;
-- restore an active phone-display power guard before releasing input, even when
-  the external display stays connected and the foreground runtime stays alive;
+- restore the phone-display power guard attached to the closing workspace
+  before releasing input, without cancelling a separate phone-only guard;
 - release shortcut filtering, display associations, and the virtual phone pointer
   only if the closing workspace owns the selected input;
 - keep HOME components enabled while parking tasks and removing the desktop host
@@ -914,7 +918,7 @@ common cleanup path:
 A `DisplayManager.DisplayListener` validates actual display lifecycle instead
 of trusting only Nubia's global state values.
 
-Explicit Close owns both task parking and the subsequent phone-task
+Explicit Close owns both task parking and any enabled phone-task
 reconciliation; an expected display-removal callback does not enqueue a second
 recovery. If the display was removed, Close also reconciles its retained
 SystemUI entries within the existing bounded recovery, before returning its

@@ -75,11 +75,14 @@ after each callback so Android continues publishing generation changes. The
 privileged routing adapter reads devices directly from InputManager's Binder:
 the app callback can precede invalidation of the privileged process's separate
 device cache. Shortcut eligibility must not retain that stale association.
-This adds no polling or per-key Binder query. Outside a prepared Desktop it handles display
-switching only; Android retains application shortcuts, including Alt+Tab and
-Meta. With Desktop it also consumes MagicDesk combinations through the same
-`DesktopOperations` and task-controller gateways as the UI. Ordinary key
-events continue through Android unchanged. Service enablement has its own
+With Desktop the filter routes MagicDesk combinations through the same
+`DesktopOperations` and task-controller gateways as the UI. Without Desktop,
+a focused whole-Linux-desktop viewer can receive modifier chords and system
+keys, including Alt+Tab and Super. `HostedKeyboardShortcuts` selects the
+recipient at the start of a chord and balances consumed key releases even
+if the route changes. It does not sample tasks or query focus on each key.
+Ctrl+Alt+Tab remains the host display switcher. Ordinary typing, power and
+volume keys stay with Android. Service enablement has its own
 shell-owned journal and preserves other Accessibility services.
 
 Host registration alone does not start input. Preparation is published after

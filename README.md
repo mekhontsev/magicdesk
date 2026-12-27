@@ -14,9 +14,8 @@ MagicDesk runs on **ARM64 devices with Android 11 or later**.
   approve each app on Android.
 - **[Start a managed Android Desktop](docs/getting-started.md#prepare-and-start-desktop)**
   on Android 15+ to arrange Android and Linux windows across displays.
-- **[Create a Linux Capsule](#a-linux-distribution-as-its-own-android-app)** to
-  give a distribution its own Android UID, files and terminal. The installed
-  app runs independently of MagicDesk.
+- **[Create a capsule](#linux-and-native-capsules)** to give a Linux distribution
+  or a native terminal its own Android app, UID and private files.
 
 Managed Desktop and Android windows inside Linux need the
 [privileged service](#shizuku-or-direct-root). Linux sessions under **User**
@@ -172,6 +171,8 @@ renderer, controls and automation API.
 - Built-in [SSH client and key generator](docs/automation.md#ssh-client) in User and Shell.
 - Touch scrolling, selection handles, Android keyboard resizing and paragraph copy.
 - One picker for retained User/Shell/Termux PTYs and discovered tmux sessions.
+- Optional [auto-replies](docs/terminal-integration.md#auto-replies) for trusted
+  prompts in a terminal or a specific tmux pane.
 - Session files and folders from Android Share, the picker, camera or clipboard, with
   quoted paths for shell and supported guest sessions. Delete copies individually
   or end their session to remove them together.
@@ -219,7 +220,7 @@ User mode can run more than command-line tools: Alpine under an ordinary app
 UID runs k3s and Chromium with its sandbox enabled and software rendering.
 Environments under one Android UID are not a security boundary for untrusted
 code. To give a distribution its own Android UID, create a
-[Linux Capsule](#a-linux-distribution-as-its-own-android-app).
+[Linux Capsule](#linux-and-native-capsules).
 
 #### Install Linux
 
@@ -245,13 +246,14 @@ in Termux or on ARM64 Linux. There it uses the host's `curl` and Shroot library,
 not MagicDesk's User or Shell library.
 
 **First launch:** once installation finishes, open your program or desktop from
-**Apps**. For a login shell, choose **New session > Shroot environments** in the
-console and select the environment.
+**Apps**. For a login shell, open **Terminal sessions > New session > Shroot
+environments**, select the environment and choose **New session**.
 
 To choose a **Linux user** or **Start system services** (systemd, OpenRC or
-runit), long-press the Apps entry and choose **Launch options**. For a terminal,
-select the environment first, then **Launch options**. These choices apply to
-new sessions. See [services and containers](docs/shroot.md#services-and-containers).
+runit), select the environment and open **Environment defaults**. For a
+terminal override, choose **Terminal launch options**. For an app or desktop,
+long-press its entry in **Apps** and choose **Launch options**. These choices
+apply to new sessions. See [services and containers](docs/shroot.md#services-and-containers).
 
 If Linux processes unexpectedly disappear, tap **Process limit** in Phone
 Control Panel to check whether Android restricts child processes.
@@ -383,21 +385,23 @@ Removing the shortcut or uninstalling the launcher APK leaves the Linux
 application installed. If its source entry is removed, neither can open it.
 See [Android launcher exports](docs/desktop-entries.md#android-launcher-exports).
 
-### A Linux Distribution As Its Own Android App
+### Linux And Native Capsules
 
 A **Linux Capsule** is a distribution you can install, launch and uninstall
 like any other Android app. Its APK provides the Shroot runtime and terminal;
 on first launch it imports the distribution into the app's private storage. It uses the
 phone's kernel and runs without MagicDesk, Shizuku or Android root.
 
-To create one, open **Console > New session > Shroot environments**, select the
-distribution and choose **Install Linux as an application**. MagicDesk supplies
-the initial backup.
+Open **Terminal sessions > New session > Shroot environments**:
 
-For a private terminal without a Linux distribution, choose **Capsules >
-New Native capsule**. It includes mksh, curl and ssh, and runs compatible
-ARM64 programs with `./tool`. Native Full is an optional launch mode, not a
-second environment. Either type can [move to another device](docs/linux-applications.md#data-and-updates)
+- For a [Linux Capsule](docs/capsules.md#create-a-linux-capsule), select a
+  **User** or **Shell** environment and choose **Install Linux as an application**. MagicDesk
+  supplies the initial backup. The original environment stays independent.
+- For a [Native Capsule](docs/capsules.md#create-a-native-capsule), choose
+  **Capsules > New Native capsule**. It includes mksh, curl and ssh, and runs
+  compatible Android ARM64 programs without a distribution.
+
+Either type can [move to another device](docs/capsules.md#data-and-updates)
 with its signed APK, settings and data.
 
 Android's UID, SELinux and seccomp protections apply to the Linux processes.
@@ -407,10 +411,10 @@ not merely Shroot's emulated guest permissions. Files and optional audio/graphic
 connections require explicit grants; clients sharing an X11 server still share
 its display authority.
 
-Choose a terminal, [Linux desktop or graphical application](docs/linux-applications.md#startup)
+In a Linux Capsule, choose a terminal, [desktop or graphical application](docs/capsules.md#startup)
 on startup. Graphics use an approved MagicDesk connection. Open the viewer
 from the capsule and return to the same terminal without ending Linux.
-You can also [request Android apps](docs/linux-applications.md#optional-magicdesk-connection)
+You can also [request Android apps](docs/capsules.md#optional-magicdesk-connection)
 from a capsule's Linux desktop. Approve each app in the viewer.
 
 For example, give a Linux image converter read-only access to a folder of photos
@@ -418,7 +422,7 @@ and write access to a separate output folder. It can read the originals and
 write thumbnails that you can open directly in Android. The originals stay
 read-only in Linux; there is nothing to import or export.
 
-Use [**Shared folders**](docs/linux-applications.md#shared-folders) in a Linux
+Use [**Shared folders**](docs/capsules.md#shared-folders) in a Linux
 Capsule or a MagicDesk **User** or **Shell** environment. Connect Android
 folders under `/mnt/android`, or make a Linux folder available in Android's
 file picker. Two capsules can share a project this way without MagicDesk
@@ -431,17 +435,17 @@ Linux applications can talk directly to **USB hardware** through standard
 could run tools for microcontroller programmers, software-defined radios,
 lab instruments or specialized game controllers, depending on device support.
 
-Open **USB devices** in a [capsule](docs/linux-applications.md#usb-devices) or
+Open **USB devices** in a [Linux Capsule](docs/capsules.md#usb-devices) or
 [Shroot environment](docs/shroot.md#usb-devices) to share selected models or
 all devices authorized by Android. Each capsule needs its own permission.
 The selection applies to new terminal and graphical sessions. You can plug
 and unplug devices while Linux is running.
 
 An APK for offline work can be built **without Android network permissions**.
-For a network-enabled environment, [network settings](docs/linux-applications.md#network-access)
+For a network-enabled environment, [network settings](docs/capsules.md#network-access)
 can publish a Linux service on the phone or explicitly allow other devices to connect.
 
-See the [Linux Capsules guide](docs/linux-applications.md) for installation, backup and
+See the [capsule guide](docs/capsules.md) for installation, backup and
 updates, temporary web access, and optional MCP automation using the guest's AT-SPI2 bus.
 
 ### Linux Graphics Acceleration
@@ -664,9 +668,11 @@ its own. MagicDesk does not patch SystemUI or install a kernel module.
 Shell and input automation grants allow broad control, not a category-isolated
 sandbox. Accepted work may continue after a grant is revoked.
 
-Network MCP uses HTTP, not TLS: use a trusted network or a protected tunnel,
-never direct Internet exposure. External command access has its own disabled-by-
-default opt-in and Android permission. Grant it only to trusted applications.
+The direct LAN listener uses HTTP without TLS. Keep it on a trusted network
+or VPN. For off-site access use [remote MCP over SSH](docs/remote-mcp.md),
+which verifies the paired phone's TLS certificate. Do not expose the LAN
+listener to the Internet. External command access has its own opt-in and
+Android permission. Grant it only to trusted applications.
 
 See [Security](SECURITY.md) and [Privilege boundaries](docs/privilege-modes.md).
 
@@ -707,6 +713,7 @@ architecture and verification. Start with:
 
 - [Getting started](docs/getting-started.md) and [workstation tools](docs/workstation-tools.md)
 - [Linux installation and Shroot](docs/shroot.md)
+- [Linux and Native Capsules](docs/capsules.md)
 - [Terminal integration](docs/terminal-integration.md)
 - [X11](docs/x11.md), [Wayland](docs/wayland.md) and [graphics](docs/graphics.md)
 - [Automation](docs/automation.md) and [desktop entries](docs/desktop-entries.md)

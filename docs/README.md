@@ -12,10 +12,13 @@ running inside them.
 | Set up the Android desktop | [Prepare and start Desktop](getting-started.md#prepare-and-start-desktop) |
 | Files, content, task management and independent tools | [Workstation tools](workstation-tools.md) |
 | Consoles, retained sessions and tmux | [Terminal integration](terminal-integration.md) |
+| Respond to terminal prompts automatically | [Auto-replies](terminal-integration.md#auto-replies) |
 | Install Linux, run applications and containers | [Install Linux](getting-started.md#install-linux-with-shroot) and [Shroot in MagicDesk](shroot.md) |
 | Run a Linux desktop or individual Linux apps | [Installed distributions](getting-started.md#launch-installed-linux) or [Termux](getting-started.md#open-linux-applications) |
 | Open an Android app in a Linux desktop | [Android Apps](getting-started.md#open-android-apps-in-linux) |
-| Install a distro as its own Android app; grant folders, web access or automation | [Linux Capsules](linux-applications.md) |
+| Give a distribution or native terminal its own Android app | [Linux and Native Capsules](capsules.md) |
+| Exchange files with Android or between capsules | [Shared folders](capsules.md#shared-folders) |
+| Connect USB hardware to Linux | [USB devices](shroot.md#usb-devices) |
 | Compare Shroot, PRoot and native execution | [Shroot benchmarks and measurement scope](https://github.com/mekhontsev/shroot/blob/develop/tests/performance.md) |
 | Launch recipes and shortcuts | [Desktop entries](desktop-entries.md) |
 | Themes, panels, wallpapers and customization | [Native appearance](appearance.md) |
@@ -26,6 +29,7 @@ running inside them.
 | Interface | Guide |
 | --- | --- |
 | MCP, CLI, permissions, observations and self-tests | [Automation](automation.md) |
+| Connect to a phone outside the local network | [Remote MCP over SSH](remote-mcp.md) |
 | Android applications invoking User, Shell or Termux commands | [External command API](run-command.md) |
 | X11 applications and desktops | [X11](x11.md) |
 | Wayland applications, desktops and panels | [Wayland](wayland.md) |
@@ -74,9 +78,8 @@ Version-specific notes live in [`docs/releases/`](releases/). Maintain the next
 version's file on `develop` with concise, implemented changes. CI includes it
 from the verified source archive in the rolling prerelease, marked as preliminary;
 the same file becomes the numbered release notes. `scripts/start-next-version.sh`
-creates the next file without overwriting existing notes. Published notes retain
-their historical scope and do not replace the current feature or compatibility
-contract.
+creates the next file without overwriting existing notes. Use the guides above
+for current behavior and compatibility.
 
 Keep reproducible fixture instructions, current evidence and the reasons for
 safety constraints in their owning guides. Fixed-bug stories, retired mechanisms

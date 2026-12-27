@@ -27,8 +27,8 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   does not undo a command already in Shell. External-task protection is applied
   with the configuration; the background
   close owner supersedes queued configuration before disabling protection.
-- `ShellTaskObserverManager` owns one Binder-scoped observer session inside the
-  shell UserService. `ShellTaskObserver` registers the framework listener, and
+- `ShellTaskObserverManager` owns one Binder-scoped observer session per
+  active display in the privileged service. `ShellTaskObserver` registers the framework listener, and
   `FrameworkTaskObservationSource` centralizes the supplemental task snapshot
   and its typed observations.
 - `ShellTaskLauncher` owns fresh windowed launches, independent of display
@@ -54,9 +54,10 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   allowlist, additional observer or guessed startup delay.
 - `ShellProcessFailureTracker` passively correlates framework crash and
   ANR callbacks with the latest typed task snapshot for the active desktop
-  display. It preserves Android's normal crash/ANR response and reports only a
-  bounded process summary, task/display context, and top activity; third-party
-  stack traces and ANR process dumps do not cross into application diagnostics.
+  display. It preserves Android's normal crash/ANR response. The bounded event
+  includes process and task context and can include an app's crash message
+  and stack trace. An ANR can include the early annotation, not a process dump.
+  See [report contents](compatibility.md#creating-a-report) before sharing.
 - `ShellDesktopFocusController` verifies task and input commits on every
   platform. A missing task sample, inactive controller, or unconfirmed input
   target cannot acknowledge command success. The independent session option
@@ -82,7 +83,7 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   Show/Restore, and session workspace restoration, without a separate thread.
   Ordinary and mixed-workspace freeform selection submit one native `TO_FRONT`
   through `ShellWindowTransitionExecutor`, so WM assigns task surface layers
-  together with the hierarchy. A plain WCT sync callback did not guarantee that
+  together with the hierarchy. A plain WCT sync callback does not guarantee that
   layer assignment. Fullscreen-plane selection retains its atomic WCT and
   explicit organizer-surface composition; no second focus or raise is appended.
   Before the final plane composition, the native freeform phase passes
@@ -277,7 +278,7 @@ new bounded attempt. When a task leaves the desktop or the session closes,
 MagicDesk clears its task and plane overrides to Android's inherited density.
 
 Workspaces share one residency record. They borrow Android's HOME role only
-when role acquisition is enabled and succeeds. Otherwise they use
+when the regular launcher is not registered and acquisition is enabled and succeeds. Otherwise they use
 `IndependentDesktopActivity` without changing the user's launcher.
 See [Workspace boundaries](fullscreen-transitions.md#workspace-boundaries).
 The primary `PhoneHomeActivity` keeps the same identity across workspace changes;
@@ -306,11 +307,12 @@ fullscreen tasks retain separate organizer areas under that same ordering
 parent. `ShellDesktopSurfaceOrder` composes fullscreen planes; native DisplayArea
 priority keeps the separate chrome area above the workspace across relayout.
 
-Task order around this host is the desktop visibility boundary. Freeform tasks
-above it are visible windows; tasks below it are minimized and follow Android's
-normal background lifecycle. Minimizing reorders the active task below the
-host and then focuses the next visible task, or the host when no window
-remains. This requires no timer, lifecycle spoofing, or custom window layer.
+The desktop host in the standard workspace, not the always-on-top chrome
+host, separates presented and concealed tasks. A freeform task above the
+desktop can still be covered by a fullscreen application. Concealing a task
+places it behind the desktop without changing its windowing mode. This differs
+from [demotion](fullscreen-transitions.md#activate-and-demote), which selects
+an eligible peer when one exists.
 
 Application-requested immersive mode is reported by the task watcher. MagicDesk
 hides its shell and lets the same Activity enter true fullscreen. Leaving

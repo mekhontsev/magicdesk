@@ -157,8 +157,7 @@ protocol. The last two phases verify write visibility, denial of old IDs on
 republication and loss of the recipient's persisted permission. The grant
 handoff is automated; the picker consent UI is a separate manual check.
 
-Device coverage: both APKs passed these phases on Android 16 (API 36,
-NX809J, ARM64 Linux 6.12.23, 4 KiB pages) with Shroot `140d033ce59d`.
-The shared file session also passed create, write, read and delete under
-UID 2000. This does not qualify the MagicDesk User/Shell menu and service
-handoff end to end, or establish behavior on Android 14.
+Check create, write, read and delete under the intended executor. The two
+test APKs exercise the provider and mount, not the MagicDesk User/Shell
+menu or service handoff. Verify those through the
+[shared folder controls](../../docs/capsules.md#shared-folders) on the target device.

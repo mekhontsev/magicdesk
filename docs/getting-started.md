@@ -1,7 +1,7 @@
 # Getting Started
 
-These instructions describe the current development build for ARM64 phones
-and tablets running Android 11 or later. **Desktop** means the Android
+MagicDesk runs on ARM64 phones and tablets with Android 11 or later.
+**Desktop** means the Android
 workspace managed by MagicDesk. A **Linux desktop** such as Xfce or Plasma
 runs in its own viewer and does not require Desktop.
 
@@ -11,6 +11,7 @@ runs in its own viewer and does not require Desktop.
 | Use a terminal | [Open a console](#open-the-android-shell-console) and [see the bundled commands](#user-and-shell-console-commands) |
 | Run Linux | [Install Linux](#install-linux-with-shroot), [launch an installed environment](#launch-installed-linux) or [connect Termux](#open-linux-applications) |
 | Manage an installation | [Use the console](#install-from-the-console) or [resume or refresh an installation](#resume-or-refresh-an-installation) |
+| Give a distribution or native shell its own Android app | [Create a capsule](capsules.md) |
 | Run an Android app in a Linux desktop | [Open Android Apps](#open-android-apps-in-linux) |
 | Manage Android windows on Android 15+ | [Set up the privileged service](#privileged-service) and [start Desktop](#prepare-and-start-desktop) |
 | Use another screen | [Choose a display](#choose-or-create-a-display), [control input](#control-display-input) and [adjust scale](#scale-and-output) |
@@ -108,8 +109,8 @@ Closing an ordinary terminal window detaches it. **Terminal sessions** can reope
 the same retained session; **End session** terminates it. Retention lasts only
 while the MagicDesk process and transport survive. Optional tmux sessions
 inside Termux provide a separate lifetime for longer-running programs. Closing
-a managed tmux window releases only its client PTY; opening the session again
-attaches a new client without restarting its programs.
+a managed Termux tmux window releases only its client PTY. A tmux client
+inside Shroot keeps its terminal when hidden. See [Session lifetimes](terminal-integration.md#sessions).
 
 User and Shell sessions use MagicDesk's bundled mksh. Up/Down recalls commands
 from earlier sessions; `fc -l` lists the shell history. Each actual executor
@@ -156,7 +157,7 @@ the Android identity and what it can access, not which tools the APK supplies.
 | `curl` | Make HTTP and HTTPS requests. Run `curl -V` to see the features in this build. [Examples and certificates](automation.md#http-requests) |
 | `ssh`, `dropbearkey` | Connect to an SSH server or create a key in the current console. [SSH client](automation.md#ssh-client) |
 | `shroot` | Manage Linux environments or enter one with `shroot login NAME`. Run `shroot --help` for its commands. |
-| `./tool` | Run a trusted [native ARM64 program](shroot.md#native-programs). User supervises private executable programs and their children; Shell runs them directly. |
+| `./tool` | Run a trusted [native ARM64 program](shroot.md#native-programs). By default, User supervises private executables and their children; Shell runs them directly. |
 | `shroot exec --host=direct ./probe` | Load a single ARM64 ELF without Shroot syscall interception. |
 | `shroot exec --host ./tool` | Follow program launches with direct host file IO in either console. |
 | `shroot exec --host=full ./tool` | Use [full supervision](shroot.md#native-programs) for nested Shroot or a projected process image. |
@@ -167,7 +168,7 @@ the Android identity and what it can access, not which tools the APK supplies.
 list its commands on this device, or `command -v NAME` to check what the
 current shell would run.
 
-**ShrootKit** is a separate [download](#install-linux-with-shroot): run
+**ShrootKit** is a separate [download](#install-from-the-console): run
 `sh ~/shrootkit` in the host console. Its `shrootkit-init` command runs
 **inside the installed Linux environment** to [boot system services](shroot.md#systemd-openrc-and-runit).
 Termux sessions and Linux guests use their own tools, including their own `curl` if installed.
@@ -228,7 +229,7 @@ See [Embedded X11](x11.md), [Embedded Wayland](wayland.md) and
 Shroot runs ARM64 distributions on the phone's [Linux kernel](shroot.md#requirements).
 You do not need Termux or Android root. Use trusted images: distributions
 under the same Android UID are not isolated from each other. For a separate
-Android UID, install the distribution as a [Linux Capsule](linux-applications.md).
+Android UID, install the distribution as a [Linux Capsule](capsules.md).
 
 1. In Phone Control Panel, tap **Install Linux**.
 2. Under **Run as**, choose **MagicDesk user** for an app-owned installation
@@ -259,7 +260,7 @@ installer reads your answers from the terminal. Use the same
 Choose a distribution, environment name, GUI profile, graphics driver,
 compiler job count, language and optional user. Installation and
 package-manager output stay in the console.
-The compiler job count applies to Mesa, KWin and Weston.
+The compiler job count applies to Mesa, KWin, Weston and Nix builds.
 **Current network** copies the selected Android executor's DNS addresses once.
 It does not lock the guest to that network or follow later DNS changes; see
 [network choices](shroot.md#linux-installer).
@@ -330,7 +331,7 @@ Start again. Existing environment names are never silently replaced;
 ## Open Android Apps in Linux
 
 Use a full X11 or Wayland desktop hosted by MagicDesk, including a native
-Termux desktop. In a [Linux Capsule](linux-applications.md#optional-magicdesk-connection),
+Termux desktop. In a [Linux Capsule](capsules.md#optional-magicdesk-connection),
 select **Request Android windows** when connecting the desktop. Opening
 Android apps needs the [privileged service](#privileged-service), but not
 managed Desktop or a change of Android launcher.
@@ -346,13 +347,13 @@ managed Desktop or a change of Android launcher.
    app allows only one task, MagicDesk can ask to move the existing task
    instead of opening a second copy. Press **F11** to enter or leave fullscreen.
 
-For individual launchers (**Applications → Android** in Xfce), enable sharing
-Android app names and icons under **Settings → Linux graphics** before starting
-the desktop.
-This shares the current profile's app list with programs in the session,
-not permission to open windows. If the desktop is already running, log out
-of Linux and start a new session. Reopening the viewer is not enough.
-You can also run `magicdesk-android --list` in that session.
+For individual launchers (**Applications → Android** in Xfce), enable
+**Settings → Linux graphics → Share Android app names and icons with new Linux desktops**.
+This shares the current profile's app list with programs in new sessions,
+not permission to open windows. If the desktop is running, log out of Linux
+and start a new session. Reopening the viewer is not enough. Use
+`magicdesk-android --list` to check the shared list. A Linux Capsule does
+not inherit that catalog.
 
 A known package works without sharing the list, including in a capsule:
 
@@ -421,7 +422,7 @@ virtual display with matching resolution and the fewest managed applications,
 or creates one. Its existing scale and applications are preserved. The table
 shows Desktop on the virtual source and the Viewer connection on the output.
 
-**Connect wireless display** opens the available Android Cast settings or
+**Wireless** opens the available Android Cast settings or
 platform connection UI. Complete the connection there and return to MagicDesk.
 A mirroring image is not itself an active MagicDesk session: Android must first
 publish a usable secondary display, which can then be selected.
@@ -547,9 +548,9 @@ notification center and popups are wanted.
 ## Customize Appearance
 
 Open **Settings > Appearance**, choose **Global defaults** or **Current
-workspace** when available, then **Choose theme**. Workbench, Material, Cupertino,
-Glass Dock, Two Panels and Contours preview complete native layouts; **Keep changes** saves
-the result, while cancellation restores the previous appearance.
+workspace** when available, then **Choose theme**. Preview a
+[built-in layout](appearance.md#native-appearance) and select **Keep changes**,
+or cancel to restore the previous appearance.
 
 Adjust panel edges, dimensions and components, Start's layout, colors, background
 opacity and optional system blur. Use **Edit configuration** for the full JSON
@@ -679,14 +680,14 @@ manufacturer battery restrictions. MagicDesk does not change it automatically.
 
 ## Automation
 
-
-Enable loopback MCP in Settings for a local client. Network access is a separate
-opt-in with its own interface, port, token and permission set. Copy connection
-data through the UI and treat it as a secret.
+Enable loopback MCP in Settings for a local client. For another machine, choose
+direct LAN access or [pair over SSH](remote-mcp.md). Each transport has its own
+credentials and permissions. Keep the connection details private.
 
 MCP does not require Desktop to be active. Its state reports missing service
 prerequisites, and its entire command catalog remains visible when grants
-change. Network HTTP is unencrypted: use only a trusted LAN or protected tunnel.
+change. Direct LAN access uses unencrypted HTTP: use only a trusted network
+or a protected tunnel.
 
 For remote file transfer, recoverable APK updates, exact self-test run tracking
 and client reconnection, follow [Automation](automation.md).
@@ -707,8 +708,9 @@ Before uninstalling, close Desktop and remove owned displays. If Device Setup
 changed system configuration, use **Device setup > Restore defaults** and
 follow its reboot guidance before uninstalling.
 
-Restore defaults removes desktop-windowing overrides and resets primary-display
-size, density and scaling overrides. It restores system defaults, not an
+Restore defaults removes desktop-windowing overrides, including the Android
+external desktop-mode override, and resets primary-display size, density and
+scaling overrides. It restores system defaults, not an
 arbitrary earlier installation's values. Android cannot run that cleanup after
 removing the package; reinstall and authorize MagicDesk if it is needed.
 Tools-only use does not require Desktop provisioning or its reset procedure.
@@ -718,8 +720,9 @@ Tools-only use does not require Desktop provisioning or its reset procedure.
 After reproducing a problem, [create a Diagnostics report](compatibility.md#creating-a-report)
 and attach it to a [GitHub issue](https://github.com/mekhontsev/magicdesk/issues)
 with the exact steps. Reports omit user files, account data, notification
-contents and the installed-app catalog, but logs can contain filenames and
-package names. Review the report before posting.
+contents and the installed-app catalog. Logs can contain filenames and package
+names, and app crash messages and stacks can include paths, URLs or other
+sensitive details. Review the report before posting.
 
 Desktop self-tests require an awake, unlocked Android 15+ phone, no other
 Desktop session, and no user interaction during the run. Their guard/report

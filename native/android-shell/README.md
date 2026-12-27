@@ -30,7 +30,7 @@ atomically published symlinks to that executable, not additional builds. New
 processes receive its path as `SHELL`; generated CLI scripts carry an absolute
 shebang and an explicit `MAGICDESK_ANDROID_SHELL` for their own child scripts.
 
-For User consoles and Native capsules, `NativeShell` supplies the canonical private
+For User consoles and Native Capsules, `NativeShell` supplies the canonical private
 data root in `MAGICDESK_EXEC_ROOT`. Only this mksh executable links the
 `execve` adapter in `host_exec.c`. It acts after shell expansion, command
 lookup and redirection. For an app-owned executable ELF or shebang script
@@ -40,7 +40,7 @@ vector separately. Automatic launch and both explicit supervised modes
 (`--host` and `--host=full`) consume the root setting so a nested mksh
 does not start a second supervisor. The APK's own tools under `$MAGICDESK_TOOLS`
 are launched directly. In MagicDesk the explicit Shroot wrapper itself
-clears the root setting for a host launch. Native capsules do not publish
+clears the root setting for a host launch. Native Capsules do not publish
 that wrapper.
 Shell defaults to direct execution.
 See [native profiles and interpreter mappings](../../docs/shroot.md#native-programs).

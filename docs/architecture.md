@@ -94,7 +94,8 @@ Command execution selects **User**, **Shell** or **Termux** independently of
 terminal/graphics presentation and Linux storage. `CommandExecution` captures
 the actual UID, home and endpoint authority; retained sessions never switch
 executor on reconnect or failure. User and Shell share the native PTY/pipe
-protocol and managed Shroot storage. Shell remains named Shell when running
+protocol and Shroot management code, but have separate environment libraries.
+Shell remains named Shell when running
 with UID 0; root authority is not a request for a native-root guest engine.
 
 MagicDesk follows these constraints:
@@ -218,10 +219,10 @@ belong in dedicated `platform/` or `soc/` packages; the broad root package is
 split only when a new independently owned subsystem provides a real boundary.
 Large shell, input, and Activity orchestration classes are divided by resource
 ownership rather than file size. Private Android APIs remain isolated behind
-capability-checked adapters and fail closed. Changes to task-display-area
-launching, shell task observation, input bridges, or the UserService require
-phone, simulated, and relevant physical-display self-tests because host-only
-tests cannot prove firmware behavior.
+capability-checked adapters and fail closed. Select
+[device checks by behavior](../CONTRIBUTING.md#verification). Verify independent
+services without Desktop, and window management and focus through Desktop
+self-tests. Host-only tests cannot prove firmware behavior.
 
 ## Build And Release Boundaries
 
@@ -238,7 +239,8 @@ PTY transport, one-shot privileged service launcher and identity-checked process
 signal helper, and the static guest-file bridge for Linux environments. It also
 builds the [command client and bridge](../native/command-client/README.md),
 the Linux settings adapter with pinned libdbus, the X11 and Wayland clients
-for Android windows, and Shroot's runner, supervisor, bootstrap, filesystem
+for Android windows, mksh, curl, the SSH client and key generator, and
+Shroot's CLI, native loader, runner, supervisor, bootstrap, filesystem
 service and image tool.
 These executables are packaged through `gradle/native-helpers.gradle`; they
 are not downloaded at runtime or loaded into ART. The settings adapter does

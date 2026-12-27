@@ -17,9 +17,9 @@ It is not a device certification or an experiment log.
 ## Evidence Scope
 
 The supplied Honor framework/SystemUI inspection and resize reports concern
-Android 17 / API 37, firmware `11.0.0.117`. The unresolved animation is visible
-in feedback for MagicDesk `2.3-dev.252.194afed`. This scope does not establish
-behavior on other Honor firmware or every configuration of that build.
+Android 17 / API 37, firmware `11.0.0.117`. The reported animation overshoot
+requires verification on the target firmware; it is not established for all
+Honor devices.
 
 Local remote-transition and passive input-window probes ran as UID 2000 on
 Nubia NX809J, Android 16 / API 36, with unscaled fixtures. They establish
@@ -136,15 +136,11 @@ neither is a per-task native resize subscription.
 
 `WindowInfosListener`, already owned by
 `FrameworkInputWindowObservationSource`, can observe committed input regions
-without intercepting motion events. A disposable local fixture on an offscreen
-1280x900 display confirms that the native `TaskInputSink` expands on corner
-press, remains expanded while held, and returns to its normal region after
-release. The logical task changes from 640x550 to 720x598. A press/release
-without movement also restores the region. Injected `ACTION_CANCEL` produces
-the same region lifecycle and commits the resized bounds in this fixture; the
-region alone cannot distinguish release from cancellation. The attempted edge
-gesture did not engage native resizing, so edge coverage remains unverified.
-Every fixture removes its task and display; it does not acquire HOME or Desktop.
+without intercepting motion events. In the unscaled Nubia fixture, the native
+`TaskInputSink` expands during a corner press. Release with or without movement
+and injected `ACTION_CANCEL` all restore the region. Even cancellation can
+commit resized bounds. The region cannot distinguish those outcomes, and the
+fixture does not establish edge-resize behavior.
 
 This is not a portable gesture detector. In the supplied Honor implementation,
 the sink surface is cropped to task bounds, its region is reset by ordinary
@@ -361,32 +357,19 @@ defaults. `resizeStack` requires the separate legacy
 geometry-only submission. The inspected `requestToWmShellDesktop` handler
 delegates to volume control, not arbitrary Shell operations.
 
-### Local Prototype Coverage
+### Why launch transitions cannot resize a background task
 
-An immediate `IRemoteTransition` handler can receive an existing-task transition
-through `ActivityOptions.makeRemoteTransition` plus launch bounds, submitted by
-`moveTaskToFront` or `startActivityFromRecents`. The local transition is
-`TO_FRONT` with a `CHANGE` participant. Remote options nested in `WCT.startTask`
-alongside `WCT.setBounds`, submitted through `startNewTransition`, did not select
-that callback.
+`moveTaskToFront` with `ActivityOptions.makeRemoteTransition` activates the
+background task even with `setAvoidMoveToFront()`. The transition is
+`TO_FRONT`, the task carries `MOVE_TO_TOP` and its peer loses focus.
+A focus check before submission cannot make the operation geometry-only.
+A launch remote can also receive unrelated phone-task participants.
 
-The scale-1 fixture on private offscreen displays at 1280x900/160 DPI covers final
-bounds, rendered pixels, acknowledged pointer/key input, coalesced no-op
-cancellation, rapid resize and task removal during resize. Surface work must
-reuse `ShellWindowTransitionExecutor.prepareSurfaceTransactions()` and WM's
-shared transaction queue. These checks are not managed-Desktop self-tests.
-
-The two-window fixture demonstrates the blocker: `moveTaskToFront` with remote
-options activates a background task despite `setAvoidMoveToFront()`. Its
-participant carries `MOVE_TO_TOP` and the peer loses focus. A pre-submission
-focus check cannot make that operation geometry-only. Native `resizeTask`
-creates a system `CHANGE` without a remote-handler argument.
-
-An explicit launch remote can also receive unrelated phone-task participants;
-task-specific submission does not guarantee task-exclusive transition contents.
-The prototype does not establish live-owner death recovery, managed fullscreen
-plane preservation or Honor scale handling. Its identity matrix is valid only
-for the local unscaled fixture.
+Native `resizeTask` creates a system `CHANGE` without a remote-handler
+argument. Supplying remote options through `WCT.startTask` alongside
+`WCT.setBounds` does not select the callback in the unscaled fixture.
+Any surface work must use `ShellWindowTransitionExecutor.prepareSurfaceTransactions()`
+and WM's shared transaction queue.
 
 ## Verification Requirements
 
@@ -400,8 +383,7 @@ Adapter fixtures are in `HonorWindowingDriverTest`, `TaskWindowGeometryTest` and
 transaction-local writes, coordinate conversion and placement ownership, not
 remote firmware behavior. `NativeWindowScaleCorrectionTest` and
 `TaskScaleSynchronizationTest` cover release admission and the two-owner commit.
-Simulated and phone Desktop completed cleanup on the unscaled NX809J / Android 16.
-These are regression checks, not Honor gesture acceptance. Further device
+Unscaled Desktop cleanup checks cannot qualify Honor gestures. Device
 acceptance must include:
 
 - Half/quarter placement, fullscreen/restore and phone/external transfer, with

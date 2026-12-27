@@ -59,14 +59,9 @@ On Samsung SM-A528B, the verified workflows run without Desktop or a HOME lease:
 - Debian Xfce on X11 under User with Xfwm compositing disabled. Smart View
   hid Android navigation and the desktop used all 1920 by 1080 pixels,
   including the bottom dock.
-- With Android menu sharing enabled, the Calculator launcher prompted for
-  approval and opened a window with its own icon. Two Android windows were
-  visible together in Xfce. A protected page went black; navigating back
-  restored the unprotected contents.
-- Without managed Desktop, the phone application menu offered per-app scale.
-  Pinterest opened at 210 DPI with a saved 80% profile. Switching between
-  System (262 DPI) and 80% changed its layout while preserving the Android
-  task, private display and 1440 by 810 X11 window.
+- Android apps in Xfce: shared menu entries, approval, app icons, concurrent
+  windows and per-app scale changes without replacing the task, display or
+  X11 window. Protected content can appear black even in a working window.
 
 These checks do not cover Termux, PTY, individual X11 hosts, Wayland, physical keyboard/mouse
 hotplug, or the complete virtual-display and ordinary task-operation lifecycle.
@@ -108,7 +103,8 @@ included sandboxed Chromium and Alpine k3s. Record the executor, distribution,
 kernel and APK for each result. A pass in one configuration does not qualify
 another, and neither replaces Desktop self-tests.
 
-Remaining Linux device checks include Android 14, older kernels, Android
+Remaining Linux device checks include [additional Android 14 workflows](#android-14-shared-services),
+older kernels, Android
 with 16 KiB pages and execution under the optional root service. Standalone
 [Shroot host results](https://github.com/mekhontsev/shroot/blob/develop/tests/README.md#qualified-hosts)
 do not establish Android firmware compatibility. Check desktop startup and

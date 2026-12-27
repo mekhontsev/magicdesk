@@ -45,8 +45,7 @@ configuration and DPI belong to each display's profile, independently of which
 output currently shows it.
 
 Application identities and saved app state include an Android profile serial.
-This is a foundation for future profile support, not a work-profile or Private
-Space launcher. Only the current profile is supported. The Desktop folder is
+Only the current profile is supported. The Desktop folder is
 one shared workspace, not a directory per application profile.
 
 The desktop supports:
@@ -176,8 +175,9 @@ without restarting a PTY. Moving an attachment between windows leaves the former
 window ready for another selection.
 **End session**, shell exit, transport failure or runtime exit terminates it.
 Sessions survive Close Desktop but not MagicDesk process death or APK replacement.
-Managed tmux connections have a different close contract: only the client PTY
-ends, while tmux retains its session and programs.
+Closing a managed Termux tmux window ends only its client PTY, while tmux
+retains its session and programs. A [Shroot tmux client](terminal-integration.md#sessions)
+retains its PTY when hidden.
 User and Shell run the bundled mksh under their selected identities;
 Termux runs the user's configured Termux shell and installed tools. All provide:
 
@@ -188,8 +188,9 @@ Termux runs the user's configured Termux shell and installed tools. All provide:
 - text selection, copy, and paste;
 - live terminal resize;
 - `Tab`, `Ctrl+C`, and other normal terminal keys;
-- current-directory tracking and an action to open it in Files when the
-  privileged filesystem service can access that path.
+- [session file browsing](terminal-integration.md#interaction) under the
+  terminal's executor. Shell uses Files; User, Termux and explicitly selected
+  Shroot environments use a read-only browser.
 
 The paperclip opens **Session files**: import copies of files, folders, camera
 photos or clipboard files, then insert their shell-quoted paths without executing
@@ -248,8 +249,8 @@ Console starts with its toolbar visible. `Ctrl+Shift+M` toggles the same toolbar
 following the Konsole menu-bar convention.
 
 Files and Desktop items can be dropped onto Console to insert safely quoted
-paths at the command cursor. A selected absolute output path can be revealed
-in Files after shell-side validation.
+paths at the command cursor. A selected output path opens in the terminal's
+own file browser.
 
 User and Shell PTYs, background Desktop Entries and MCP commands share one
 sanitized execution profile, with `HOME`, `PATH`, temporary and XDG directories
@@ -296,9 +297,9 @@ program, such as `mc` or `nvim`, and uses a sanitized OSC terminal title as
 additional context. The same shell PID, foreground PID/process group,
 executable, title, and derived task label are available to MCP terminal status.
 
-MagicDesk installs its small versioned PTY relay atomically inside Termux's
-private home through the documented `RUN_COMMAND` stdin channel. The relay
-connects back only over an authenticated loopback socket. MagicDesk neither
+MagicDesk asks Termux's `RUN_COMMAND` service to launch the PTY relay directly
+from the installed MagicDesk APK's native library directory. The relay runs
+under the Termux UID and connects back over authenticated loopback. MagicDesk neither
 copies Termux executables into the APK nor reads the Termux application's PTY
 registry. Session pickers, Task Manager and automation query tmux's own registry
 on demand.
@@ -447,7 +448,7 @@ The Settings window controls persistent MagicDesk behavior, including:
 - fullscreen defaults for new phone Desktop windows;
 - remembered application launch mode;
 - application-specific interface scale;
-- loopback and optional network MCP, with separate tokens and permission sets;
+- local, LAN and [remote MCP](remote-mcp.md), with separate credentials and grants;
 - common compatibility policies and the optional Android system desktop-mode
   setting.
 

@@ -55,11 +55,12 @@ projection, optional cursor observation, external-display input routing,
 WMShell desktop commands, and several task transitions can still depend on
 firmware behavior.
 
-Apps can request **Windowed** on the selected display without starting Desktop.
+In **Apps**, choose **Window** to request freeform on the selected display
+without starting Desktop.
 This requires Shell access and working firmware freeform support; it does not
 claim HOME or change system setup. Stock Nubia/REDMAGIC windowing requires
 managed Desktop because its task/Recents state needs session cleanup, so the
-independent Windowed choice is unavailable there. The diagnostic freeform probe
+independent **Window** choice is unavailable there. The diagnostic freeform probe
 remains available independently of this production policy.
 
 **Settings > Android system > List MagicDesk as a Home app** registers a
@@ -77,8 +78,10 @@ startup rolls back any partial selection and continues with an ordinary
 fullscreen Desktop host. A failed rollback remains an explicit error, not a
 successful fallback. The shared session retains its chosen mode until its last
 workspace closes. Without HOME, system Home/Recents remain with the stock
-launcher; MagicDesk does not intercept secondary-HOME selection or redirect
-Recents. Window management still requires the firmware capabilities described
+launcher. MagicDesk does not change the preferred secondary launcher or
+redirect Recents. The [secondary-HOME guard](fullscreen-transitions.md#system-home-instances)
+still rejects unaddressed selectors while an external workspace is active.
+Window management still requires the firmware capabilities described
 above; avoiding HOME does not repair broken native captions.
 
 The no-HOME path is verified on NX809J/API 36 with a simulated display: Desktop
@@ -163,7 +166,7 @@ It requires privileged service access and a closed Desktop. The selected platfor
 the compatibility defaults again; application DPI profiles and other settings
 are unchanged. This is separate from Device Setup's provisioning reset.
 
-Reports distinguish defaults, saved overrides, next-session selection, active
+Reports distinguish defaults, saved overrides, next-session selection and active
 selection. Physical input uses shared Android location-to-display associations,
 not a compatibility preference. Diagnostics report actual routing and key-filter
 readiness. The phone touchpad uses its own relative virtual mouse; neither it
@@ -209,19 +212,11 @@ the framework's standard display-0 desktop path on some ROMs, while vendor or
 shell windowing paths can remain usable. The phone self-test is the behavioral
 source of truth; simulated and secondary-display support is unaffected.
 
-- [Support levels](#support-levels)
-- [Tested firmware](#tested-firmware)
-- [Known Limitations](#known-limitations)
-- [Error behavior](#error-behavior)
-- [Creating a report](#creating-a-report)
-- [Onboarding a new firmware](#onboarding-a-new-firmware)
-- [Useful issue boundaries](#useful-issue-boundaries)
-
 ## Support levels
 
-- **Maintainer-verified** means the complete build fingerprint is in the tested
-  profile list and the core desktop, window, input, and external-display paths were
-  tested directly by the maintainer.
+- **Maintainer-verified** means the maintainer directly tested the workflows
+  listed for that firmware. **Maintainer-verified shared services** covers
+  independent tools only, not managed Desktop.
 - **Community-tested** means a user supplied a complete diagnostics report and
   confirmed the relevant fixes and desktop workflows on that exact firmware.
   It is known compatible, but has not received the complete maintainer test
@@ -240,9 +235,10 @@ source of truth; simulated and secondary-display support is unaffected.
   platform-specific properties. An unsupported Desktop does not mean the APK's
   independent tools or automation are unavailable.
 
-An OTA changes the fingerprint. A previously tested model therefore becomes
-unverified until that firmware has been tested. This is intentional: private
-Binder methods, component names, shell commands, and framework behavior can
+The [in-app catalog](../app/src/main/assets/compatibility/firmware-profiles.json)
+recognizes a subset of the builds listed below. A missing match does not undo
+device testing. Conversely, a matching model or reused fingerprint does not
+qualify another ROM or OTA: Binder methods, components and shell commands can
 change without an Android API-level change.
 
 Android 15 is the managed-Desktop compatibility baseline, not by itself a verified
@@ -521,7 +517,7 @@ the handoff format without requiring the agent to inherit prior chat history.
 2. Open **Tools > Diagnostics**, refresh the normal report, then explicitly run
    **Extended vendor probe** if the standard driver lacks a firmware feature.
 3. On Android 15+, run the self-test for each available phone, simulated, wired,
-   and wireless target while the device is awake and unlocked. On Android 14,
+   and wireless target while the device is awake and unlocked. On Android 11-14,
    use the independent-service matrix instead.
 4. Open **Compatibility checklist** and record manual results for startup,
    window geometry, fullscreen restore, physical input, capture, task restore,

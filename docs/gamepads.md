@@ -6,6 +6,11 @@ Desktop or access to Android's physical `/dev/input` nodes. X11 and Wayland use
 the same Android host binding. Termux, PRoot and chroot do not consume this
 bridge.
 
+For a controller with a vendor-specific USB protocol, see
+[USB device sharing](shroot.md#usb-devices). That grants a Linux program
+access to authorized USB interfaces. It is separate from focused Android
+gamepad input and is not required for ordinary SDL games.
+
 The GUI recipes in ShrootKit install SDL2 and libudev, along with
 Wayland decorations and the distribution's graphics loaders. No gamepad toggle,
 Android device bind, udev daemon or SDL backend override is needed. Environments
@@ -102,7 +107,7 @@ cover the guest side:
   neutralization, hotplug, grab/revoke, overflow and rumble.
 - `test_input_uinput`: virtual-device lifetime, feedback acknowledgement/error,
   cancellation, erase, recreate and session teardown.
-- `fs_dispatch --input`: actual shell-owned mounts, discovery, typed opens,
+- `fs_dispatch --input`: provider mounts, discovery, typed opens,
   retained shared memory, lower host devices, sysfs isolation and udev removal.
 - `test_input_guest`: real guest syscalls, sysfs discovery, poll/epoll, EFAULT
   rollback and cross-thread force feedback, including owner-close cancellation.
@@ -110,8 +115,8 @@ cover the guest side:
   guest device model.
 
 For an end-to-end check, open an SDL2 gamepad tester in the guest and verify
-axes, buttons, the hat and button-triggered vibration. The Debian Wayland
-setup used `libegl1`, `libgl1`, `libgles2`, `libegl-mesa0`, `libgl1-mesa-dri`
+axes, buttons, the hat and button-triggered vibration. For a Debian Wayland
+software setup, check `libegl1`, `libgl1`, `libgles2`, `libegl-mesa0`, `libgl1-mesa-dri`
 and a libdecor plugin. SDL's software renderer can still use EGL for window
 presentation; Mesa's vendor library alone does not supply the GLVND loaders.
 

@@ -4,7 +4,7 @@
 
 The Android build uses Google's [desugar_jdk_libs](https://github.com/google/desugar_jdk_libs)
 (`desugar_jdk_libs_nio` 2.1.5) to provide Java library APIs on earlier Android
-versions. MagicDesk and exported Linux Capsules include the corresponding
+versions. MagicDesk and both Linux and Native Capsules include the corresponding
 [GPL v2 with Classpath Exception](LICENSES/desugar_jdk_libs.txt).
 
 ## Shroot system Vulkan
@@ -53,8 +53,9 @@ selection, and rendering; it does not package Termux's native `libtermux.so`.
 
 ## Android Shell
 
-MagicDesk's Android shell commands use upstream mksh R59c, built from hash-verified,
-unmodified sources with persistent history enabled. The executable is packaged
+MagicDesk builds mksh R59c from a hash-verified upstream archive and applies
+its [persistent history patch](native/android-shell/history.patch) to a
+private build copy. The executable is packaged
 in the APK; it does not replace Android's system shell or Termux/guest shells.
 Copyright and license notices, including embedded Unicode notices, are collected
 from the source files into `assets/licenses/mksh/NOTICE.txt`.
@@ -62,6 +63,14 @@ from the source files into `assets/licenses/mksh/NOTICE.txt`.
 - Upstream: https://github.com/mirabilos/mksh-cvs2git
 - Original release archive mirror: https://deb.debian.org/debian/pool/main/m/mksh/mksh_59c.orig.tar.gz
 - Build adapter: [`native/android-shell`](native/android-shell).
+
+## SSH Client
+
+MagicDesk and Native Capsules include the Dropbear 2026.95 client
+(`dbclient`, exposed as `ssh`) and `dropbearkey`, not the SSH server.
+The [Android build](native/android-ssh/CMakeLists.txt) pins the source archive
+and applies the terminal and forwarding patches. The APK includes the
+Dropbear, LibTomCrypt and LibTomMath notices under `assets/licenses/dropbear/`.
 
 ## D-Bus Client Library
 
@@ -125,14 +134,17 @@ into ART or the freestanding syscall bootstrap.
 ## Guest Image Import
 
 The native guest image utility links libarchive 3.8.9 (BSD-style licenses),
-zlib 1.3.2 (zlib license), Zstandard 1.5.7 (BSD license), liblzma 5.8.4
-(0BSD, XZ decoding only), and Mbed TLS 3.6.7 (Apache-2.0) for SHA-256.
-HTTPS installation uses libcurl 8.23.0 with Mbed TLS. User and Shell consoles
-also include the curl HTTP(S) command built from the same sources.
+zlib 1.3.2 (zlib license), Zstandard 1.5.7 (BSD license) and liblzma 5.8.4
+(0BSD, XZ decoding only). HTTPS installation uses libcurl 8.23.0 with Mbed
+TLS 3.6.7 (Apache-2.0). The image utility, supervisor and filesystem service
+also use a [SHA-256/HMAC subset](https://github.com/mekhontsev/shroot/blob/develop/digest-dependencies.cmake)
+from the same Mbed TLS sources. User and Shell consoles and Native Capsules
+include the curl HTTP(S) command.
 See Shroot's [archive dependencies](https://github.com/mekhontsev/shroot/blob/develop/image-dependencies.cmake)
 and [HTTP/TLS dependencies](https://github.com/mekhontsev/shroot/blob/develop/cmake/ImageHttp.cmake)
 for the pinned sources. Their notices are packaged under `assets/licenses/guest-images`,
-including `curl.txt` and `mbedtls.txt`. These libraries are not linked into the guest syscall adapter.
+including `curl.txt` and `mbedtls.txt`. The guest syscall adapter does not link
+the archive codecs or HTTP/TLS stack.
 
 ## Embedded Wayland
 

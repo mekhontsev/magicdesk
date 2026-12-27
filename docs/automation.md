@@ -14,7 +14,7 @@ availability, service prerequisites and client grants are independent checks.
 See [Runtime API levels](runtime-api-levels.md) for the validation boundary.
 
 The separate Android [RUN_COMMAND API](run-command.md) allows authorized apps
-to launch shell, Termux and Shroot commands through the same execution, terminal
+to launch User, Shell, Termux and Shroot commands through the same execution, terminal
 and graphics services. It has its own Android permission and local opt-in;
 it does not consume MCP grants or expose the automation tool catalog.
 
@@ -228,6 +228,7 @@ Each listener independently grants:
 - `files_read`: filesystem listing and downloads;
 - `files_write`: uploads, creation and replacement;
 - `shell`: shell/terminal/tmux, Linux session inspection/launch, raw D-Bus access
+  guest management, graphical session startup, command execution and stop,
   and background Intent/desktop-entry commands;
 - `update`: replacement of the MagicDesk APK.
 
@@ -1030,7 +1031,8 @@ Normal commands include:
 
 Use `tools/list` as the authoritative command and argument catalog.
 
-`guest.list` and `guest.inspect` read the named environment catalog of the
+All `guest.*` commands require the MCP `shell` grant, including when they
+run under the app UID. `guest.list` and `guest.inspect` read the named environment catalog of the
 explicit `backend=app|shell` (default `shell`). `app` is the UI's **User**
 executor; `shell` is **Shell**, including when its actual UID is 0.
 The same selector applies to `guest.start`, `guest.launches` and `guest.stop`.
@@ -1213,7 +1215,7 @@ File commands use the separate read/write grants:
 - `magicdesk.files.list`, `magicdesk.files.stat` and downloads require file read.
 - `magicdesk.files.create`, `magicdesk.files.rename` and uploads require file write.
 
-Shell-granted commands are:
+Console and terminal commands requiring the `shell` grant include:
 
 - `magicdesk.console.open`, `magicdesk.console.execute`,
   `magicdesk.console.status`, `magicdesk.console.list`,
@@ -1222,8 +1224,9 @@ Shell-granted commands are:
   `magicdesk.terminal.status`, `magicdesk.terminal.read`,
   `magicdesk.terminal.write`, `magicdesk.terminal.send_key`,
   `magicdesk.terminal.attach`, `magicdesk.terminal.detach`, and
-  `magicdesk.terminal.close`;
-- `magicdesk.tmux.list` and `magicdesk.tmux.open`.
+  `magicdesk.terminal.close` and `magicdesk.terminal.emit`;
+- `magicdesk.tmux.list`, `magicdesk.tmux.open`, `magicdesk.tmux.panes`
+  and `magicdesk.tmux.emit`.
 
 `console.*` addresses headless command sessions. Each session is persistent,
 has its own current directory and environment, and is owned by the shared
@@ -1287,7 +1290,7 @@ external-command setting, and the `RUN_COMMAND` permission; after launch all
 other `terminal.*` operations are backend-independent.
 
 `terminal.emit` is slave-side output, unlike the keyboard input of
-`terminal.write`. It works for retained shell and Termux PTYs. `tmux.panes`
+`terminal.write`. It works for retained User, Shell and Termux PTYs. `tmux.panes`
 discovers live pane targets, and `tmux.emit` writes output before tmux parses it,
 including for detached sessions. Both emit commands take exactly one of `text`
 or `dataBase64` (up to 65,536 decoded bytes), return `bytesWritten`, and must not
@@ -1315,8 +1318,9 @@ Reusing a Desktop-owned task explicitly releases its membership and fullscreen
 plane before ordinary placement. These launches never start Desktop implicitly.
 
 `terminal.detach` retains ordinary PTYs; repeating it on an already detached
-ordinary session succeeds. For a managed tmux connection it releases the client
-PTY instead, reporting `ptyRetained=false`; reconnect through `tmux.open`.
+ordinary session succeeds. This includes a tmux client inside Shroot. For a
+managed Termux tmux connection it releases the client PTY instead, reporting
+`ptyRetained=false`; reconnect through `tmux.open`.
 `terminal.attach` presents an existing window on the requested display or attaches
 a window to the same PTY and emulator. `observed` requires a registered window
 after successful presentation/launch. `terminal.close` ends the PTY and releases its
@@ -1340,8 +1344,8 @@ self-tests require Android 15+. On Android 11-14, `readiness.selfTestReady` is f
 with `selfTestUnavailableReason`, even when the phone is awake and unlocked.
 This does not block independent automation, shell, Files or terminal operations.
 `capture_screenshot` and `sample_pixels` also work without Desktop. An explicit
-display id selects that display; omission selects Desktop when active, otherwise
-display 0. Existing MCP authorization applies to both paths.
+display id selects that display. Without a target they select the sole Desktop
+or display 0 if none is active. Multiple workspaces require an explicit target.
 
 `capture_screenshot` accepts mutually exclusive `displayId` and `taskId`.
 `{"taskId":123}` captures only that task's surface, without activating it or
@@ -1654,7 +1658,7 @@ startup may need an explicit new launch, for example:
 independent `shell` grant. It runs in the guest session, not inside an existing
 application's sandbox. For containers supply their normal launcher, such as
 `["flatpak","run","org.chromium.Chromium","--force-renderer-accessibility"]`.
-[Linux capsules](linux-applications.md#optional-magicdesk-connection) can opt
+[Linux Capsules](capsules.md#optional-magicdesk-connection) can opt
 in from **Connect to MagicDesk**. Select the session with the capsule's Android
 package name in `linux.list`. No network or display grant is required.
 
@@ -1882,8 +1886,9 @@ Task rows include the actual Android `userId` (`-1` when unavailable).
 `profileSerialNumber`, and the durable `appIdentity` key on each row. These
 are explicit identities, not a claim that cross-profile launches are supported.
 Application-specific tools (`launch_app`, `list_app_actions`,
-`invoke_app_action`, presentation get/set/reset, and `force_stop_app`) require
-`appIdentity`, not a bare package. The `app-details` action and Android
+`invoke_app_action` and presentation get/set/reset) require
+`appIdentity`, not a bare package. For `force_stop_app`, select exactly one of
+`appIdentity` and `taskId`. The `app-details` action and Android
 App Function `launchApp` use the same parameter. A component, when supplied,
 must belong to that application. Unknown profiles fail before dispatch.
 Package filters and generic Intent routing retain their separate semantics.
@@ -1908,7 +1913,7 @@ Discovered guest recipes use their own Linux Exec arguments, without mapping
 optional Android `files` into the guest. Start caches guest entries and icons
 until explicit refresh. Start and automation share the recipe coordinator and destination
 policy. Ordinary placement does not acquire HOME or start Desktop. An accepted
-recipe is not proof of application readiness: observe `list_tasks` and, for X11,
+recipe is not proof of application readiness: observe `list_tasks` and, for X11 and Wayland,
 the session/window catalog in `get_state`. A callback timeout is an uncertain
 launch outcome and must not trigger an automatic duplicate launch.
 

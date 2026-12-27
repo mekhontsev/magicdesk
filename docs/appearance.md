@@ -36,7 +36,7 @@ its presentation is expressed entirely through the shared theme schema.
 Horizon is based on [springkill's panel design](https://github.com/mekhontsev/magicdesk/pull/48).
 Cupertino's dock uses translucency without blur so icons can extend beyond its
 background during magnification; its top bar and popups request system blur.
-Neither theme installs a separate shell or a global application menu.
+All themes use the same shell. They do not install a global application menu.
 
 **Common background** sets background opacity (15-100%) and blur radius (0-64 dp)
 for native shell panels, popup backgrounds and appearance-bound dialogs in the
@@ -78,8 +78,8 @@ describes color queries and mode-change notifications.
 
 Appearance does not restyle third-party applications, their captions or arbitrary
 Android dialogs. Widget bindings, Android
-application identities and permissions are independent. The **Android** section's
-**System theme during Desktop** is a separate, temporary system-wide preference.
+application identities and permissions are independent. **Settings > Appearance >
+Android > System theme during Desktop** is a separate, temporary system-wide preference.
 It is shared by all Desktop workspaces, independently of the appearance scope,
 and is not part of theme JSON or bundles.
 The phone touchpad keeps a black input surface and high-contrast toolbar,
@@ -313,7 +313,7 @@ workspace. These reservations do not alter Android task-area ownership.
 Components are `start`, `tasks`, `show_desktop`, `open_tasks`, `notifications`,
 `keyboard_layout`, `phone_screen`, `quick_controls`, `network`, `volume`, `battery`, `clock`, `spacer`.
 The optional network indicator identifies Android's default network transport, not
-internet reachability. Clicking either indicator opens Quick Controls. Scrolling
+internet reachability. Both network and volume indicators open Quick controls. Scrolling
 over volume adjusts the media stream. The clock uses the device locale and 12/24-hour setting.
 They retain production action controllers and semantic automation identities.
 Each accepts `widthDp` (0 for automatic, otherwise 32-240), `minViewportDp`
