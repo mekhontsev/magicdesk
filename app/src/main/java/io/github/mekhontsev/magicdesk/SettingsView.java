@@ -138,6 +138,7 @@ final class SettingsView {
     private TextView mGraphicsRenderer;
     private TextView mConnectionAction;
     private android.widget.Switch mShrootVenus;
+    private Switch mVideoDecoding;
     private TextView mShellBackend;
     private TextView mMaximumAccess;
     private TextView mLimitsStatus;
@@ -215,6 +216,11 @@ final class SettingsView {
         mShrootVenus = addSwitch(content, R.string.shroot_venus);
         mShrootVenus.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setShrootVenus(checked);
+        });
+
+        mVideoDecoding = addSwitch(content, io.github.mekhontsev.magicdesk.connections.R.string.linux_video_decoding);
+        mVideoDecoding.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) VideoDecoding.setEnabled(mActivity, checked);
         });
 
         mAndroidMenu = addSwitch(content, R.string.linux_window_menu);
@@ -479,6 +485,7 @@ final class SettingsView {
         mAndroidMenu.setChecked(GraphicalPreferences.androidMenu(mActivity));
         mGraphicsRenderer.setText(GraphicalPreferences.rendererLabel(GraphicalPreferences.renderer(mActivity)));
         mShrootVenus.setChecked(GraphicalPreferences.venus(mActivity));
+        mVideoDecoding.setChecked(VideoDecoding.enabled(mActivity));
         for (final IntegrationPackage integration : IntegrationPackage.values()) {
             final String saved = integration.configured(mActivity);
             mIntegrationPackages.get(integration).setText(integration.restartRequired(mActivity)

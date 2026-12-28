@@ -49,7 +49,7 @@ final class GuestFixtureRunner {
             result.put("selinux", new String(Files.readAllBytes(Path.of("/proc/self/attr/current")), StandardCharsets.UTF_8))
                     .put("status", new String(Files.readAllBytes(Path.of("/proc/self/status")), StandardCharsets.UTF_8))
                     .put("kernel", android.system.Os.uname().release);
-            CommandShellEnvironment.configureLocal(context, request.getStringExtra("endpoint"));
+            CommandShellEnvironment.configureLocal(context, request.getStringExtra("endpoint"), null);
             JSONObject record = new JSONObject().put("name", "shell").put("argv",
                     new JSONArray(new String[]{AndroidShell.path(context), "-c", command}));
             commands.put(record);

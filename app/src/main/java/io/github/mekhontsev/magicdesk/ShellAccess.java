@@ -799,7 +799,7 @@ public final class ShellAccess {
     static IUnixEndpoint openExecutorEndpoint(String name, int executorUid, int ioTimeoutMillis, IUnixConnectionReceiver receiver) throws IOException {
         try {
             var endpoint = SERVICE_CONNECTION.requireConnectedUid(executorUid)
-                    .openUnixEndpoint(name, executorUid, ioTimeoutMillis, receiver);
+                    .openUnixEndpoint(name, executorUid, ioTimeoutMillis, false, receiver);
             if (endpoint == null) throw new IOException("Shell service returned no Unix endpoint");
             return endpoint;
         } catch (RemoteException error) {

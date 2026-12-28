@@ -108,6 +108,14 @@ def guestFilesTask = registerNativeHelper(
         'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', staticExecutable, [guestSessionInclude])
 def descriptorsTask = registerNativeHelper('buildMagicDeskDescriptors', 'magicdesk_descriptors.c',
         'libmagicdesk_descriptors.so', jniLibrary, jniHeaders)
+def videoTask = registerNativeHelper('buildMagicDeskVideo', 'video/decoder.c',
+        'libmagicdesk_video.so', jniLibrary + ['-lmediandk', '-llog'], jniHeaders + [rootProject.file('native/shroot/include')])
+videoTask.configure {
+    inputs.files rootProject.file('native/video/protocol.h'), rootProject.file('native/video/samples.h'),
+            rootProject.file('native/video/planes.h'),
+            rootProject.file('native/shroot/include/shroot_render.h'),
+            rootProject.file('native/magicdesk_fd_message.h')
+}
 [guestFilesTask, descriptorsTask].each { task ->
     task.configure { inputs.file(rootProject.file('native/magicdesk_fd_message.h')) }
 }
@@ -400,6 +408,6 @@ def packageVenus = tasks.register('packageVenus', Copy) {
     into new File(nativeOutputRoot, 'arm64-v8a')
 }
 tasks.named('preBuild').configure {
-    dependsOn packageVenus, descriptorsTask, windowFrames, packageWindow, packageWindowLicenses
+    dependsOn packageVenus, descriptorsTask, videoTask, windowFrames, packageWindow, packageWindowLicenses
     dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
 }

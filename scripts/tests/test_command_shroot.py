@@ -37,10 +37,13 @@ class ShrootAdapter(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def run_adapter(self, args, endpoint=None, binary=None):
+    def run_adapter(self, args, endpoint=None, binary=None, render=None):
         env = dict(os.environ, MAGICDESK_COMMAND_BUILD='fixture',
                    MAGICDESK_X11_AUTHORITY='/run/fixture/authority')
         env.pop('MAGICDESK_COMMAND_ENDPOINT', None)
+        env.pop('MAGICDESK_COMMAND_RENDER', None)
+        if render:
+            env['MAGICDESK_COMMAND_RENDER'] = render
         if endpoint:
             env['MAGICDESK_COMMAND_ENDPOINT'] = endpoint
         return subprocess.run([str(self.bridge), '--shroot', str(self.root),
@@ -195,6 +198,21 @@ class ShrootAdapter(unittest.TestCase):
         for options in (marker[:1], marker[:2], marker * 2, [marker[0], '--env', '/sdcard'],
                         [marker[0], marker[1], '/other']):
             self.assertEqual(self.run_adapter(['login', '/store', *options]).returncode, 2)
+
+    def test_render_provider_is_an_optional_launch_default(self):
+        guest = ['--', '/bin/echo', '--render-provider', 'argument']
+        for action in ('run', 'login', 'exec'):
+            for prefix, options, render, expected in (
+                    ([], [], None, []),
+                    ([], [], 'auto', ['--render-provider', 'auto']),
+                    ([], ['--render-provider', 'explicit'], 'auto', ['--render-provider', 'explicit']),
+                    (['--runtime', '/other'], [], 'auto', [])):
+                args = [*prefix, action, 'work', *options, *guest]
+                result = self.run_adapter(args, render=render)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['args'],
+                                 [*prefix, action, 'work', *expected, '--env',
+                                  'MAGICDESK_X11_AUTHORITY=/run/fixture/authority', *guest])
 
     def test_guest_argument_is_not_an_integration_option(self):
         result = self.run_adapter(['--store', '/store', '--', '/bin/echo', '--magicdesk'])

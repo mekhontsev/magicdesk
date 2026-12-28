@@ -78,9 +78,13 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
     @Override public String sourceId() { return BuildConfig.SOURCE_ID; }
 
-    @Override public IUnixEndpoint openUnixEndpoint(String name, int expectedUid, int ioTimeoutMillis, IUnixConnectionReceiver receiver) {
-        try { return new UnixSocketEndpoint(name, expectedUid, ioTimeoutMillis, receiver,
-                RuntimeDataPaths.privileged(Os.getuid()).temporary()); }
+    @Override public IUnixEndpoint openUnixEndpoint(String name, int expectedUid, int ioTimeoutMillis,
+            boolean packets, IUnixConnectionReceiver receiver) {
+        try {
+            if (packets) return UnixSocketEndpoint.packets(name, expectedUid, ioTimeoutMillis, receiver);
+            return new UnixSocketEndpoint(name, expectedUid, ioTimeoutMillis, receiver,
+                    RuntimeDataPaths.privileged(Os.getuid()).temporary());
+        }
         catch (IOException error) { throw FailureDiagnostics.binderFailure("Cannot create Unix endpoint", error); }
     }
 
@@ -136,8 +140,8 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         } finally { Binder.restoreCallingIdentity(identity); }
     }
 
-    @Override public void configureCommandEnvironment(String endpoint, String apk) {
-        try { CommandShellEnvironment.configure(endpoint, apk, mContext.getApplicationInfo()); }
+    @Override public void configureCommandEnvironment(String endpoint, String apk, String renderProvider) {
+        try { CommandShellEnvironment.configure(endpoint, apk, mContext.getApplicationInfo(), renderProvider); }
         catch (IOException error) { throw FailureDiagnostics.binderFailure("Cannot prepare shell commands", error); }
     }
 

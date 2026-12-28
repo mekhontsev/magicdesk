@@ -229,6 +229,12 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, android.os.Process.myUid(),endpoints());
         resources.reserve().attach(attachments);
         bindings.addAll(attachments.arguments());
+        var video = io.github.mekhontsev.magicdesk.VideoDecoding.enabled(this)
+                ? io.github.mekhontsev.magicdesk.VideoProvider.local() : null;
+        if (video != null) {
+            resources.reserve().attach(video);
+            bindings.addAll(java.util.List.of("--render-provider", video.name()));
+        }
         var profile=io.github.mekhontsev.magicdesk.StandaloneNetwork.read(this);
         if (grant.internet() && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)
             throw new IOException("Temporary web access requires the private network profile. Reconnect using the new settings.");

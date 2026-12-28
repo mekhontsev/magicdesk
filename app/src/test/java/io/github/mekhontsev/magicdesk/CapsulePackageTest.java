@@ -28,6 +28,8 @@ public class CapsulePackageTest {
         assertTrue(linux.containsAll(GuestRuntimeArtifacts.LINUX));
         assertTrue(java.util.Collections.disjoint(host,GuestRuntimeArtifacts.LINUX));
         assertFalse(host.contains("libmagicdesk_guest_files.so"));
+        assertTrue(linux.contains("libmagicdesk_video.so"));
+        assertFalse(host.contains("libmagicdesk_video.so"));
     }
 
     @Test public void runtimeUpdateNeedsOnlyInstalledMetadataAndRetainsIdentity() throws Exception {

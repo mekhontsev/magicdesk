@@ -471,7 +471,7 @@ interface IShellCommandService {
 
     void launchShortcutOnDisplay(String packageName, String shortcutId, int displayId, in Rect bounds) = 132;
 
-    void configureCommandEnvironment(String endpoint, String apk) = 133;
+    void configureCommandEnvironment(String endpoint, String apk, String renderProvider) = 133;
     void moveOrdinaryTask(int taskId, int sourceDisplayId, int targetDisplayId, int userId, in Rect bounds) = 134;
     String captureSecondaryHome(int userId) = 135;
     void claimSecondaryHome(int userId) = 136;
@@ -498,7 +498,7 @@ interface IShellCommandService {
     String getSystemNightMode(int userId) = 151;
     void setSystemNightMode(int userId, String mode) = 152;
     io.github.mekhontsev.magicdesk.SystemCpuSnapshot readSystemCpuSnapshot() = 153;
-    io.github.mekhontsev.magicdesk.IUnixEndpoint openUnixEndpoint(String name, int expectedUid, int ioTimeoutMillis,
+    io.github.mekhontsev.magicdesk.IUnixEndpoint openUnixEndpoint(String name, int expectedUid, int ioTimeoutMillis, boolean packets,
         io.github.mekhontsev.magicdesk.IUnixConnectionReceiver receiver) = 155;
     boolean getChildProcessMonitoringDefault() = 156;
     String readWindowGeometryDiagnostics(in FrameworkTaskSnapshot[] tasks) = 157;

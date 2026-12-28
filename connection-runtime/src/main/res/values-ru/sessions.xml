@@ -6,4 +6,5 @@
     <string name="session_direct">Не запускать службы</string>
     <string name="session_invalid_user">Неверное имя пользователя или группы Linux</string>
     <string name="session_defaults">Настройки окружения по умолчанию</string>
+    <string name="linux_video_decoding">Аппаратное декодирование видео в Shroot</string>
 </resources>

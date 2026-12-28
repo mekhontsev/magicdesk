@@ -1,6 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
@@ -12,6 +14,7 @@ import java.io.IOException;
 /** Executor-owned admission only: accepted sockets leave this process before protocol IO. */
 public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
     private final LocalServerSocket listener;
+    private final LocalSocket packetSocket;
     private final IUnixConnectionReceiver receiver;
     private final int ownerUid = Binder.getCallingUid();
     private final int clientUid;
@@ -35,6 +38,17 @@ public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
 
     UnixSocketEndpoint(String name, int uid, int ioTimeoutMillis, IUnixConnectionReceiver receiver,
             java.nio.file.Path temporaryDirectory, java.util.function.Consumer<UnixSocketEndpoint> retired) throws IOException {
+        this(name, uid, ioTimeoutMillis, receiver, java.util.Objects.requireNonNull(temporaryDirectory), retired, false);
+    }
+
+    public static UnixSocketEndpoint packets(String name, int uid, int ioTimeoutMillis,
+            IUnixConnectionReceiver receiver) throws IOException {
+        return new UnixSocketEndpoint(name, uid, ioTimeoutMillis, receiver, null, endpoint -> { }, true);
+    }
+
+    private UnixSocketEndpoint(String name, int uid, int ioTimeoutMillis, IUnixConnectionReceiver receiver,
+            java.nio.file.Path temporaryDirectory, java.util.function.Consumer<UnixSocketEndpoint> retired,
+            boolean packets) throws IOException {
         this.retired = retired;
         this.temporaryDirectory = temporaryDirectory;
         if (ioTimeoutMillis < 0 || ioTimeoutMillis > 60000) throw new IllegalArgumentException("Invalid socket IO bound");
@@ -44,15 +58,26 @@ public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
             throw new IllegalArgumentException("Invalid Unix endpoint name");
         this.receiver = java.util.Objects.requireNonNull(receiver);
         clientUid = uid;
-        listener = new LocalServerSocket(name);
+        packetSocket = packets ? new LocalSocket(LocalSocket.SOCKET_SEQPACKET) : null;
+        if (packets) {
+            try {
+                packetSocket.bind(new LocalSocketAddress(name));
+                listener = new LocalServerSocket(packetSocket.getFileDescriptor());
+            } catch (IOException | RuntimeException | Error error) {
+                packetSocket.close();
+                throw error;
+            }
+        } else listener = new LocalServerSocket(name);
         try { receiver.asBinder().linkToDeath(died, 0); }
-        catch (RemoteException error) { listener.close(); throw new IOException("Endpoint owner is gone", error); }
+        catch (RemoteException error) { closeAbstract(); throw new IOException("Endpoint owner is gone", error); }
+        catch (RuntimeException | Error error) { closeAbstract(); throw error; }
         try { new Thread(() -> accept(listener, false), "MagicDeskUnixAdmission").start(); }
         catch (RuntimeException | Error error) { release(); throw error; }
     }
 
     @Override public String filesystemPath() {
         checkOwner();
+        if (packetSocket != null) throw new UnsupportedOperationException("Packet endpoints are abstract");
         synchronized (state) {
             if (closed) throw new IllegalStateException("Unix endpoint closed");
             if (fileDirectory != null) return fileDirectory.resolve("socket").toString();
@@ -135,10 +160,15 @@ public final class UnixSocketEndpoint extends IUnixEndpoint.Stub {
         }
         try { receiver.asBinder().unlinkToDeath(died, 0); }
         finally {
-            closeListener(listener);
+            closeAbstract();
             closeFilesystem();
             retired.accept(this);
         }
+    }
+
+    private void closeAbstract() {
+        closeListener(listener);
+        if (packetSocket != null) try { packetSocket.close(); } catch (IOException ignored) { }
     }
 
     private static void closeListener(LocalServerSocket socket) {

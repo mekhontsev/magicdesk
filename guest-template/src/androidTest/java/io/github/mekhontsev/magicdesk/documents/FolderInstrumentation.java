@@ -24,6 +24,7 @@ public final class FolderInstrumentation extends Instrumentation {
         try {
             String outcome=options.containsKey("devices") ? io.github.mekhontsev.magicdesk.DeviceProviderQualification.verify(
                     getTargetContext().getCacheDir().toPath())
+                    : options.containsKey("video") ? video(options.getString("video"))
                     : options.containsKey("storage") ? storage(options.getString("storage"))
                     : options.containsKey("publication") ? publication(options.getString("publication"))
                     : options.containsKey("online") ? io.github.mekhontsev.magicdesk.guestapp.NetworkQualification.verify(
@@ -33,6 +34,27 @@ public final class FolderInstrumentation extends Instrumentation {
         catch (Throwable e) { report.putString("stream",android.util.Log.getStackTraceString(e)); finish(Activity.RESULT_CANCELED,report); }
     }
     private static void check(boolean ok,String message) { if (!ok) throw new AssertionError(message); }
+
+    private String video(String node) throws Exception {
+        var app = getTargetContext();
+        var home = app.getDataDir().toPath();
+        provision(app);
+        try (var provider = io.github.mekhontsev.magicdesk.VideoProvider.local();
+             var idle = new LocalSocket(LocalSocket.SOCKET_SEQPACKET)) {
+            check(provider != null, "local admission");
+            idle.connect(new LocalSocketAddress(provider.name()));
+            idle.setSoTimeout(5000);
+            String cli = app.getApplicationInfo().nativeLibraryDir + "/libshroot_cli.so";
+            run(app, home, java.util.List.of(cli, "exec", home.resolve("linux").toString(),
+                    "--render-provider", provider.name(), "--", "/md-ivf-test", node, "/md-video-1080.ivf"));
+            String output = java.nio.file.Files.readString(home.resolve("output"));
+            check(output.contains("frames=240 changes=239"), output);
+            provider.close();
+            // EVENT_WAIT: closing the owner must wake the idle queue without another request.
+            check(idle.getInputStream().read() == -1, "retained packet connection");
+            return "video uid=" + android.os.Process.myUid() + " " + output;
+        }
+    }
 
     private String storage(String expected) throws Exception {
         var app=getTargetContext();

@@ -500,6 +500,8 @@ public final class CompatibilityDiagnostics {
         report.append("Linux audio: ").append(LinuxAudio.diagnostics()).append('\n');
         report.append("Linux graphics renderer (new sessions): ")
                 .append(GraphicalPreferences.renderer(context).id).append('\n');
+        report.append("Shroot video decoding (new sessions): ")
+                .append(VideoDecoding.enabled(context) ? "automatic" : "Android hardware disabled").append('\n');
         report.append("Shroot GPU (new X11 sessions): ")
                 .append(GraphicalPreferences.venus(context) ? "System Vulkan (Venus)" : "distribution profile")
                 .append("\nLast Venus observation: ").append(VenusSession.observation(context)).append('\n');

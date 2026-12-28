@@ -81,6 +81,7 @@ final class GuestApplicationExports {
             files.add("libmagicdesk_linux_settings.so");
             files.add("libmagicdesk_guest_files.so");
             files.add("libmagicdesk_descriptors.so");
+            files.add("libmagicdesk_video.so");
             for (var protocol : GraphicalProtocol.values()) files.add(AndroidWindowEnvironment.helper(protocol));
         }
         var libraries=new LinkedHashMap<String,Path>();

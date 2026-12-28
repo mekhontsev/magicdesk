@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
 import io.github.mekhontsev.magicdesk.NotificationPermission;
+import io.github.mekhontsev.magicdesk.VideoDecoding;
 
 import io.github.mekhontsev.magicdesk.TypedExtras;
 
@@ -29,7 +30,7 @@ public final class EnvironmentActivity extends Activity {
     private boolean resumed;
     private static final int IMPORT=1, NEW=2, END=3, LOCAL=4, CONNECT=5, DISCONNECT=6,
             BACKUP=7, FOLDERS=8, NETWORK=9, EXPORT=10, DEFAULTS=11, VIEWER=12, STARTUP=13,
-            START_DEFAULT=14, USB_SETTINGS=15, RESTORE=16, LINUX_SETTINGS=17, TRANSFER=18;
+            START_DEFAULT=14, USB_SETTINGS=15, RESTORE=16, LINUX_SETTINGS=17, TRANSFER=18, VIDEO=19;
     private Uri pending;
     private EnvironmentService.Archive pendingAction=EnvironmentService.Archive.IMPORT;
     private boolean waitingForArchive;
@@ -220,6 +221,8 @@ public final class EnvironmentActivity extends Activity {
         if (internet) linux.add(0,NETWORK,2,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
         if (io.github.mekhontsev.magicdesk.UsbSettings.supported(this))
             linux.add(0,USB_SETTINGS,3,io.github.mekhontsev.magicdesk.connections.R.string.usb_title);
+        linux.add(0,VIDEO,4,io.github.mekhontsev.magicdesk.connections.R.string.linux_video_decoding)
+                .setCheckable(true).setChecked(VideoDecoding.enabled(this));
         var files=menu.addSubMenu(0,TRANSFER,7,R.string.capsule_data);
         files.add(0,EXPORT,0,R.string.capsule_export);
         files.add(0,BACKUP,2,R.string.capsule_backup);
@@ -254,6 +257,10 @@ public final class EnvironmentActivity extends Activity {
         else if (id==STARTUP) {
             if (service.linux()) confirmation=CapsuleLaunchDialog.show(this); else chooseNative(true);
         } else if (id==NEW) chooseTerminal();
+        else if (id==VIDEO) {
+            item.setChecked(!item.isChecked());
+            VideoDecoding.setEnabled(this,item.isChecked());
+        }
         else if (id==USB_SETTINGS) io.github.mekhontsev.magicdesk.UsbSettings.show(new AlertDialog.Builder(this),
                 io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, () -> { });
         else if (id==END && service.archiving()) service.endTerminal();

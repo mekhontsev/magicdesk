@@ -37,10 +37,9 @@ final class AutomationCommandRuntime implements AutoCloseable {
 
     private ServerSocket mServer;
     private String mKey;
-    private volatile IBinder mConfiguredShell;
     private final AutomationCommandLeases<DesktopAutomationConsoleSessions> mLeases;
     private volatile boolean mClosed;
-    private boolean mLocalPrepared;
+    private PreparedCommands mLocal, mShell;
 
     private static ThreadPoolExecutor pool(int limit, String name) {
         return new ThreadPoolExecutor(0, limit, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
@@ -67,18 +66,47 @@ final class AutomationCommandRuntime implements AutoCloseable {
         if (runtime != null) runtime.close();
     }
 
-    synchronized void prepareShell(IShellCommandService service) throws IOException, RemoteException {
-        if (mConfiguredShell == service.asBinder()) return;
-        service.configureCommandEnvironment(endpoint(), mContext.getApplicationInfo().sourceDir);
-        mConfiguredShell = service.asBinder();
+    synchronized void prepareShell(IShellCommandService service) throws IOException {
+        mShell = prepare(mShell, java.util.Objects.requireNonNull(service));
     }
 
     synchronized void prepareLocal() throws IOException {
+        mLocal = prepare(mLocal, null);
+    }
+
+    // The executor owns admission. Each new console captures whether to advertise
+    // it; a previous console can still open its first decoder after a toggle.
+    private record PreparedCommands(IBinder owner, boolean enabled, VideoProvider video) {
+        void close() { if (video != null) video.close(); }
+    }
+
+    private PreparedCommands prepare(PreparedCommands previous, IShellCommandService service) throws IOException {
         if (mClosed) throw new IOException("MagicDesk command runtime is closed");
-        if (!mLocalPrepared) {
-            CommandShellEnvironment.configureLocal(mContext, endpoint());
-            mLocalPrepared = true;
+        IBinder owner = service == null ? null : service.asBinder();
+        boolean enabled = VideoDecoding.enabled(mContext);
+        boolean reuse = previous != null && previous.owner == owner;
+        if (reuse && previous.enabled == enabled) return previous;
+        String channel = endpoint();
+        VideoProvider retained = reuse ? previous.video : null;
+        VideoProvider video = retained;
+        boolean published = false;
+        try {
+            if (enabled && video == null) {
+                video = service == null ? VideoProvider.local() :
+                        VideoProvider.open(service.uid(), (name, uid, timeout, receiver) ->
+                                service.openUnixEndpoint(name, uid, timeout, true, receiver));
+            }
+            String name = enabled && video != null ? video.name() : null;
+            if (service == null) CommandShellEnvironment.configureLocal(mContext, channel, name);
+            else service.configureCommandEnvironment(channel, mContext.getApplicationInfo().sourceDir, name);
+            published = true;
+        } catch (RemoteException error) {
+            throw new IOException("Cannot configure Shell commands", error);
+        } finally {
+            if (!published && video != null && video != retained) video.close();
         }
+        if (!reuse && previous != null) previous.close();
+        return new PreparedCommands(owner, enabled, video);
     }
 
     String prepareTermux(TermuxIntegration.Endpoint termux) {
@@ -263,6 +291,8 @@ final class AutomationCommandRuntime implements AutoCloseable {
             }
             mClients.clear();
         }
-        ResourceCleanup.run(mWorkers::shutdownNow, mOwners::shutdownNow, mLeases::close, commands::close);
+        ResourceCleanup.run(() -> { if (mLocal != null) mLocal.close(); },
+                () -> { if (mShell != null) mShell.close(); },
+                mWorkers::shutdownNow, mOwners::shutdownNow, mLeases::close, commands::close);
     }
 }

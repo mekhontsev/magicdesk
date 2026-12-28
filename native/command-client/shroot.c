@@ -48,15 +48,18 @@ int md_command_shroot(int argc, char **argv) {
     const char *directory = argv[0];
     --argc; ++argv;
     int prefix = 1;
+    char *render = getenv("MAGICDESK_COMMAND_RENDER");
     while (prefix < argc && (!strcmp(argv[prefix],"--runtime") || !strcmp(argv[prefix],"--parent-pid")
             || !strcmp(argv[prefix],"--library"))) {
         if (prefix+1 >= argc) return 2;
+        if (!strcmp(argv[prefix], "--runtime")) render = NULL;
         prefix += 2;
     }
     if (prefix < argc && (!strcmp(argv[prefix],"run") || !strcmp(argv[prefix],"exec")
             || !strcmp(argv[prefix],"login"))) prefix += 2;
     if (argc < prefix) return 2;
-    char **command = calloc((size_t)argc + 16, sizeof(*command));
+    size_t capacity = (size_t)argc + 18;
+    char **command = calloc(capacity, sizeof(*command));
     if (!command) return 125;
     int count = 0, enabled = 0, at = prefix, explicit_network = 0, defaults = 0;
     char *fallback_network = NULL;
@@ -90,11 +93,12 @@ int md_command_shroot(int argc, char **argv) {
             if (at == argc) { free(command); return 2; }
             /* Keep defaults at the unused end until all actual options have
              * been seen. Guest arguments and option values are never scanned. */
-            command[argc+15- defaults++] = argv[at++];
-            command[argc+15- defaults++] = !strcmp(option,"--magicdesk-default-network") ? "--network" : "-p";
+            command[capacity - 1 - defaults++] = argv[at++];
+            command[capacity - 1 - defaults++] = !strcmp(option,"--magicdesk-default-network") ? "--network" : "-p";
             continue;
         }
         if (!strcmp(option,"--network")) explicit_network=1;
+        if (!strcmp(option,"--render-provider")) render = NULL;
         int values = !strcmp(option, "--statistics") || !strcmp(option, "--diagnostics")
             || !strcmp(option, "--diagnostics=signals") ? 0
             : !strncmp(option, "--bind", 6) || !strncmp(option, "--socket-", 9) ? 2 : 1;
@@ -105,7 +109,7 @@ int md_command_shroot(int argc, char **argv) {
         while (values--) command[count++] = argv[at++];
     }
     if (!explicit_network && defaults) {
-        memmove(command+count,command+argc+16-defaults,(size_t)defaults*sizeof(*command));
+        memmove(command+count,command+capacity-defaults,(size_t)defaults*sizeof(*command));
         count+=defaults;
     } else if (!explicit_network && fallback_network) {
         command[count++]="--network";
@@ -140,6 +144,7 @@ int md_command_shroot(int argc, char **argv) {
             command[count++] = "--env"; command[count++] = build;
         }
     }
+    if (render && *render) { command[count++] = "--render-provider"; command[count++] = render; }
     if (authority) { command[count++] = "--env"; command[count++] = authority; }
     while (at < argc) command[count++] = argv[at++];
     command[count]=NULL;

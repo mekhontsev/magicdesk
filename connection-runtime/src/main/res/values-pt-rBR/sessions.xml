@@ -6,4 +6,5 @@
     <string name="session_direct">Não iniciar serviços</string>
     <string name="session_invalid_user">Usuário ou grupo Linux inválido</string>
     <string name="session_defaults">Padrões do ambiente</string>
+    <string name="linux_video_decoding">Decodificação de vídeo por hardware no Shroot</string>
 </resources>
