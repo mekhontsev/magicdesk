@@ -192,6 +192,8 @@
     <string name="action_back_to_application">Zurück in der Anwendung</string>
     <string name="action_lock_device">Gerät sperren</string>
     <string name="action_show_desktop">Desktop anzeigen</string>
+    <string name="start_pin">An Start anheften</string>
+    <string name="start_unpin">Von Start lösen</string>
     <string name="window_layouts">Fensterlayouts</string>
     <string name="layout_auto_tile">Fenster automatisch anordnen</string>
     <string name="layout_float">Schwebende Fenster wiederherstellen</string>

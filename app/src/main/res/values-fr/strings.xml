@@ -193,6 +193,8 @@
     <string name="action_back_to_application">Retour dans l\'application</string>
     <string name="action_lock_device">Verrouiller l\'appareil</string>
     <string name="action_show_desktop">Afficher le bureau</string>
+    <string name="start_pin">Épingler au menu Démarrer</string>
+    <string name="start_unpin">Détacher du menu Démarrer</string>
     <string name="window_layouts">Disposition des fenêtres</string>
     <string name="layout_auto_tile">Organiser automatiquement en mosaïque</string>
     <string name="layout_float">Rétablir les fenêtres flottantes</string>

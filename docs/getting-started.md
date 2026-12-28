@@ -685,6 +685,9 @@ Applying a saved layout moves matching open windows only. It skips closed
 applications and ambiguous matches, such as two windows of the same app.
 See [window layout](window-layout.md).
 
+**Pin to Start** puts an application first within its group in Apps. This
+is independent of pinning it to the taskbar and does not change search order.
+
 The optional **Settings > Android system** desktop-mode switch changes Android's
 own external-display policy. It is not a MagicDesk session requirement and may
 add system decorations. Follow its reconnect/restart guidance; Close does not

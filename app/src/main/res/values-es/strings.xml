@@ -193,6 +193,8 @@
     <string name="action_back_to_application">Atrás en la aplicación</string>
     <string name="action_lock_device">Bloquear dispositivo</string>
     <string name="action_show_desktop">Mostrar escritorio</string>
+    <string name="start_pin">Anclar a Inicio</string>
+    <string name="start_unpin">Desanclar de Inicio</string>
     <string name="window_layouts">Distribución de ventanas</string>
     <string name="layout_auto_tile">Organizar ventanas en mosaico</string>
     <string name="layout_float">Restaurar ventanas flotantes</string>

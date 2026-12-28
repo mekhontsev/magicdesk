@@ -91,6 +91,14 @@ final class StartMenuContent {
     private ShellComposition.Start mAppearance;
     private final Runnable mAppearanceChanged = this::appearanceChanged;
     private final java.util.function.Consumer<RecentLaunchScope> mRecentChanged = this::recentChanged;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener mPinsChanged =
+            (preferences, key) -> {
+                if (mPrepared && !mReleased && mSearchQuery.trim().isEmpty() && isCatalogSection()) renderBody();
+            };
+
+    private boolean isCatalogSection() {
+        return mMode == MENU_APPS || mMode >= SOURCE_MODE;
+    }
 
     private void recentChanged(RecentLaunchScope scope) {
         if (mReleased || !mPrepared || scope != mLaunchControls.recentScope()) return;
@@ -346,6 +354,7 @@ final class StartMenuContent {
             mPrepared = true;
             mCatalog.subscribe(mCatalogListener);
             RecentApplications.subscribe(mRecentChanged);
+            StartPins.preferences(mActivity).registerOnSharedPreferenceChangeListener(mPinsChanged);
             mCatalog.refresh();
             mObservedCatalog = mCatalog.snapshot();
             RecentApplications.refresh(mActivity, () -> {
@@ -422,6 +431,7 @@ final class StartMenuContent {
         mPrepared = false;
         mCatalog.unsubscribe(mCatalogListener);
         RecentApplications.unsubscribe(mRecentChanged);
+        StartPins.preferences(mActivity).unregisterOnSharedPreferenceChangeListener(mPinsChanged);
         mLaunchControls.dismiss();
         mSources.dismiss();
         mSearch.setShowSoftInputOnFocus(false);
@@ -434,6 +444,7 @@ final class StartMenuContent {
         mPrepared = false;
         mCatalog.unsubscribe(mCatalogListener);
         RecentApplications.unsubscribe(mRecentChanged);
+        StartPins.preferences(mActivity).unregisterOnSharedPreferenceChangeListener(mPinsChanged);
         mLaunchControls.dismiss();
         mSources.dismiss();
         mSearchController.close();
@@ -469,6 +480,13 @@ final class StartMenuContent {
         mSearch.setSelection(mSearch.length());
     }
 
+    private static String scrolledEntryKey(GridView grid, List<StartMenuEntry> entries) {
+        // At the top, keep the start of the list visible, including newly pinned entries.
+        if (grid == null || grid.getChildCount() == 0 || !grid.canScrollVertically(-1)) return null;
+        int first = grid.getFirstVisiblePosition();
+        return first >= 0 && first < entries.size() ? entries.get(first).stableKey() : null;
+    }
+
     private void renderBody() {
         if (mClearRecent != null) {
             mClearRecent.setVisibility(mMode == MENU_RECENT ? View.VISIBLE : View.GONE);
@@ -479,14 +497,9 @@ final class StartMenuContent {
         if (mBody == null || isUtilityMode(mMode)) {
             return;
         }
-        String anchor = null;
-        int anchorOffset = 0;
-        if (mEntriesView != null && mEntriesMode == mMode && mEntriesView.getChildCount() > 0
-                && mAppearance.navigation() == ShellComposition.Navigation.SCROLL) {
-            int first = mEntriesView.getFirstVisiblePosition();
-            if (first < mVisibleEntries.size()) anchor = mVisibleEntries.get(first).stableKey();
-            anchorOffset = mEntriesView.getChildAt(0).getTop();
-        }
+        String anchor = mEntriesMode == mMode && mAppearance.navigation() == ShellComposition.Navigation.SCROLL
+                ? scrolledEntryKey(mEntriesView, mVisibleEntries) : null;
+        int anchorOffset = anchor == null ? 0 : mEntriesView.getChildAt(0).getTop();
         mEntriesView = null;
         mBody.removeAllViews();
 
@@ -495,7 +508,8 @@ final class StartMenuContent {
         boolean browsing = mSearchQuery.trim().isEmpty();
         boolean pendingSource = mMode == MENU_APPS && mSources.pending(snapshot);
         var listing = browsing ? entries(mMode, false) : null;
-        List<StartMenuEntry> menuApps = browsing ? listing.entries() : List.of();
+        List<StartMenuEntry> menuApps = !browsing ? List.of() : isCatalogSection()
+                ? StartPins.ordered(mActivity, listing.entries()) : listing.entries();
         var source = browsing ? listing.source() : mSearchController.source();
         if (mScope == StartMenuScope.DESKTOP && !source.equals(mVisibleSource))
             mSearch.setHint(source.equals(StartEntrySource.ALL) ? R.string.search_apps_hint : R.string.search_phone_apps_hint);
@@ -952,6 +966,7 @@ final class StartMenuContent {
             view.setOnLongClickListener(anchor -> {
                 final var menu = new ApplicationContextMenu(mActivity, anchor, entry.label, false, mHost.automation());
                 menu.add(R.string.action_open, () -> mHost.open(entry, destination(), DesktopLaunchPresentation.automatic()));
+                StartPins.addAction(mActivity, menu, entry);
                 menu.show();
                 return true;
             });
@@ -973,6 +988,7 @@ final class StartMenuContent {
                             application.shortcut.hasExecLaunch(), mHost.automation());
                     StartLaunchControls.addMenuItems(menu, destination(), presentation(),
                             (target, selected) -> mHost.open(entry, target, selected));
+                    StartPins.addAction(mActivity, menu, entry);
                     if (application.shortcut.guest != null && !application.desktopFilePath.isEmpty())
                         menu.add(R.string.guest_session_options, () -> {
                             try {
@@ -1003,6 +1019,14 @@ final class StartMenuContent {
                 });
                 view.setOnContextClickListener(View::performLongClick);
             }
+        } else if (entry.builtIn != null) {
+            view.setOnLongClickListener(anchor -> {
+                var menu = new ApplicationContextMenu(mActivity, anchor, entry.label, false, mHost.automation());
+                StartPins.addAction(mActivity, menu, entry);
+                menu.show();
+                return true;
+            });
+            view.setOnContextClickListener(View::performLongClick);
         }
     }
 

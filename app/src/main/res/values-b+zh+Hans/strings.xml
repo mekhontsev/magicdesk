@@ -191,6 +191,8 @@
     <string name="action_back_to_application">应用内返回</string>
     <string name="action_lock_device">锁定设备</string>
     <string name="action_show_desktop">显示桌面</string>
+    <string name="start_pin">固定到开始菜单</string>
+    <string name="start_unpin">从开始菜单取消固定</string>
     <string name="window_layouts">窗口布局</string>
     <string name="layout_auto_tile">自动平铺窗口</string>
     <string name="layout_float">恢复浮动窗口</string>

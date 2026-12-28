@@ -193,6 +193,8 @@
     <string name="action_back_to_application">Voltar no aplicativo</string>
     <string name="action_lock_device">Bloquear dispositivo</string>
     <string name="action_show_desktop">Mostrar área de trabalho</string>
+    <string name="start_pin">Fixar em Iniciar</string>
+    <string name="start_unpin">Desafixar de Iniciar</string>
     <string name="window_layouts">Layouts de janelas</string>
     <string name="layout_auto_tile">Organizar janelas automaticamente</string>
     <string name="layout_float">Restaurar janelas flutuantes</string>

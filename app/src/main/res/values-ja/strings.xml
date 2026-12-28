@@ -191,6 +191,8 @@
     <string name="action_back_to_application">アプリ内で戻る</string>
     <string name="action_lock_device">端末をロック</string>
     <string name="action_show_desktop">デスクトップを表示</string>
+    <string name="start_pin">スタートにピン留め</string>
+    <string name="start_unpin">スタートからピン留めを外す</string>
     <string name="window_layouts">ウィンドウの配置</string>
     <string name="layout_auto_tile">ウィンドウを自動整列</string>
     <string name="layout_float">フローティング表示に戻す</string>

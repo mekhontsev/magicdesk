@@ -734,6 +734,10 @@ final class DesktopContextMenuController {
                 view -> showWindowMenu(state));
 
         addPinAction(state.app);
+        if (state.destination != null && state.removeRecent == null) {
+            var action = StartPins.action(mActivity, StartMenuEntry.app(state.app));
+            if (action != null) addAction(action.label(), UiColor.SURFACE, true, view -> action.apply().run());
+        }
         if (state.desktopFile != null) {
             addAction(
                     R.string.action_rename,

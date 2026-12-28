@@ -3,6 +3,25 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class StartMenuAnchorTest {
+    @Test public void reorderingKeepsTopVisibleWithoutLosingAScrolledRow() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record StartMenuEntry(String stableKey) {}
+                record GridView(int first, boolean scrolled) {
+                    int getFirstVisiblePosition() { return first; }
+                    int getChildCount() { return 1; }
+                    boolean canScrollVertically(int direction) { return direction < 0 && scrolled; }
+                }
+                public static void verify() {
+                    var entries = List.of(new StartMenuEntry("a"), new StartMenuEntry("b"));
+                    check(scrolledEntryKey(new GridView(0, false), entries) == null,
+                            "previous first entry would hide the new pin");
+                    check("a".equals(scrolledEntryKey(new GridView(0, true), entries)), "partial first row");
+                    check("b".equals(scrolledEntryKey(new GridView(1, true), entries)), "scrolled past first");
+                    check(scrolledEntryKey(new GridView(2, true), entries) == null, "stale row");
+                }
+                """ + RuntimeSourceFixture.methods("StartMenuContent", "scrolledEntryKey"));
+    }
+
     @Test public void restorationWaitsForMeasuredColumnsAndDiscardsReplacedViews() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class View {

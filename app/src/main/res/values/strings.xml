@@ -194,6 +194,8 @@
     <string name="action_back_to_application">Back in application</string>
     <string name="action_lock_device">Lock device</string>
     <string name="action_show_desktop">Show desktop</string>
+    <string name="start_pin">Pin to Start</string>
+    <string name="start_unpin">Unpin from Start</string>
     <string name="window_layouts">Window layouts</string>
     <string name="layout_auto_tile">Tile windows automatically</string>
     <string name="layout_float">Restore floating windows</string>

@@ -196,6 +196,8 @@
     <string name="action_back_to_application">Назад в приложении</string>
     <string name="action_lock_device">Заблокировать устройство</string>
     <string name="action_show_desktop">Показать рабочий стол</string>
+    <string name="start_pin">Закрепить в «Пуске»</string>
+    <string name="start_unpin">Открепить от «Пуска»</string>
     <string name="window_layouts">Раскладка окон</string>
     <string name="layout_auto_tile">Распределять окна автоматически</string>
     <string name="layout_float">Вернуть свободные окна</string>
