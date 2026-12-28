@@ -231,7 +231,7 @@ final class ShellFullscreenTaskArea implements AutoCloseable {
         if (windowingMode == WINDOWING_MODE_FULLSCREEN) {
             mPlanes.adoptFullscreenTask(service, displayId, taskId, mOwnership, previousTasks);
         }
-        mPlanes.onWindowingModeChanged(displayId, taskId, windowingMode);
+        if (!mPlanes.onWindowingModeChanged(displayId, taskId, windowingMode)) return false;
         final Integer taskKey = Integer.valueOf(taskId);
         final boolean released =
                 !focused

@@ -42,7 +42,7 @@ final class FrameworkTaskObservationSource implements Closeable {
                 boolean focused,
                 List<FrameworkTaskSnapshot> previousTasks);
         void onFreeformBoundsChanged(
-                FrameworkTaskSnapshot previous, FrameworkTaskSnapshot task);
+                FrameworkTaskSnapshot previous, FrameworkTaskSnapshot task, boolean firstObservation);
         void onError(String error);
     }
 
@@ -60,9 +60,8 @@ final class FrameworkTaskObservationSource implements Closeable {
     private long mSampleSequence;
     private final Map<Integer, Integer> mLastVisibleTypes = new HashMap<>();
     private final Map<Integer, Integer> mLastProcessIds = new HashMap<>();
-    private final Map<Integer, FreeformBoundsState> mLastFreeformBounds =
-            new HashMap<>();
-    private final Map<Integer, Integer> mLastWindowingModes = new HashMap<>();
+    private Map<Integer, FreeformBoundsState> mLastFreeformBounds = Map.of();
+    private Map<Integer, Integer> mLastWindowingModes = Map.of();
     private List<FrameworkTaskSnapshot> mPreviousWindowTasks = List.of();
     // InsetsSource IDs contain an owner identity and cannot be reconstructed
     // after WindowManager removes the source during fullscreen entry.
@@ -138,8 +137,8 @@ final class FrameworkTaskObservationSource implements Closeable {
             mWorkAreaBounds = new Rect(workAreaBounds);
             mLastVisibleTypes.clear();
             mLastProcessIds.clear();
-            mLastFreeformBounds.clear();
-            mLastWindowingModes.clear();
+            mLastFreeformBounds = Map.of();
+            mLastWindowingModes = Map.of();
             mPreviousWindowTasks = List.of();
             mCaptionSourceIds.clear();
             mCaptionCaptureAttempted.clear();
@@ -161,8 +160,8 @@ final class FrameworkTaskObservationSource implements Closeable {
             mWorkAreaBounds.setEmpty();
             mLastVisibleTypes.clear();
             mLastProcessIds.clear();
-            mLastFreeformBounds.clear();
-            mLastWindowingModes.clear();
+            mLastFreeformBounds = Map.of();
+            mLastWindowingModes = Map.of();
             mPreviousWindowTasks = List.of();
             mCaptionSourceIds.clear();
             mCaptionCaptureAttempted.clear();
@@ -193,8 +192,8 @@ final class FrameworkTaskObservationSource implements Closeable {
             mDisplayId = -1;
             mLastVisibleTypes.clear();
             mLastProcessIds.clear();
-            mLastFreeformBounds.clear();
-            mLastWindowingModes.clear();
+            mLastFreeformBounds = Map.of();
+            mLastWindowingModes = Map.of();
             mPreviousWindowTasks = List.of();
             mCaptionSourceIds.clear();
             mCaptionCaptureAttempted.clear();
@@ -432,37 +431,23 @@ final class FrameworkTaskObservationSource implements Closeable {
 
     static Map<Integer, Integer> immersiveProcessIds(final List<FrameworkTaskSnapshot> tasks,
             final Supplier<List<ActivityManager.RunningAppProcessInfo>> reader) {
-        Map<ProcessIdentity, Integer> running = null;
-        Map<Integer, Integer> result = Map.of();
+        // Index only clients on this display, not every process on the device.
+        final Map<String, List<FrameworkTaskSnapshot>> clients = new HashMap<>();
         for (final FrameworkTaskSnapshot task : tasks) {
             if (!task.visible || task.requestedVisibleTypes == null || task.topUid < 0
                     || task.topProcessName == null || task.topProcessName.isEmpty()) continue;
-            if (running == null) {
-                running = indexProcesses(reader.get());
-                if (running.isEmpty()) break;
-                result = new HashMap<>();
-            }
-            final Integer pid = running.get(new ProcessIdentity(task.topUid, task.topProcessName));
-            if (pid != null) result.put(task.taskId, pid);
+            clients.computeIfAbsent(task.topProcessName, name -> new ArrayList<>(1)).add(task);
         }
-        return result;
-    }
-
-    private static Map<ProcessIdentity, Integer> indexProcesses(
-            final List<ActivityManager.RunningAppProcessInfo> processes) {
-        final Map<ProcessIdentity, Integer> result = new HashMap<>();
-        if (processes == null) {
-            return result;
-        }
-        for (final ActivityManager.RunningAppProcessInfo process : processes) {
-            if (process == null || process.pid <= 0 || process.processName == null) {
-                continue;
-            }
-            final ProcessIdentity identity =
-                    new ProcessIdentity(process.uid, process.processName);
-            final Integer previousPid = result.get(identity);
-            if (previousPid == null || process.pid > previousPid.intValue()) {
-                result.put(identity, Integer.valueOf(process.pid));
+        if (clients.isEmpty()) return Map.of();
+        final List<ActivityManager.RunningAppProcessInfo> processes = reader.get();
+        if (processes == null) return Map.of();
+        final Map<Integer, Integer> result = new HashMap<>();
+        for (final var process : processes) {
+            if (process == null || process.pid <= 0) continue;
+            final var matching = clients.get(process.processName);
+            if (matching == null) continue;
+            for (final var client : matching) {
+                if (client.topUid == process.uid) result.merge(client.taskId, process.pid, Math::max);
             }
         }
         return result;
@@ -472,7 +457,6 @@ final class FrameworkTaskObservationSource implements Closeable {
             final LatestOperationSerializer.Ticket configuration,
             final int displayId,
             final List<FrameworkTaskSnapshot> states) {
-        final Set<Integer> liveTaskIds = new HashSet<>();
         final Set<Integer> visibleTaskIds = new HashSet<>();
         final Map<Integer, Integer> windowingModes = new HashMap<>();
         final Map<Integer, FreeformBoundsState> freeformBounds =
@@ -490,7 +474,6 @@ final class FrameworkTaskObservationSource implements Closeable {
             final Integer taskKey = Integer.valueOf(state.taskId);
             // User-facing built-ins and test fixtures share the application
             // mode path; infrastructure never participates in it.
-            liveTaskIds.add(taskKey);
             windowingModes.put(
                     taskKey, Integer.valueOf(state.windowingMode));
             if (state.visible) {
@@ -544,20 +527,18 @@ final class FrameworkTaskObservationSource implements Closeable {
             }
             for (final Map.Entry<Integer, FreeformBoundsState> entry
                     : freeformBounds.entrySet()) {
-                if (!entry.getValue().equals(
-                        mLastFreeformBounds.get(entry.getKey()))) {
-                    boundsChanges.add(new FreeformBoundsEvent(
-                            mLastFreeformBounds.get(entry.getKey()), entry.getValue()));
+                final FreeformBoundsState previous = mLastFreeformBounds.get(entry.getKey());
+                if (!entry.getValue().equals(previous)) {
+                    boundsChanges.add(new FreeformBoundsEvent(previous, entry.getValue(),
+                            previous == null && !mLastWindowingModes.containsKey(entry.getKey())));
                 }
             }
-            mLastWindowingModes.clear();
-            mLastWindowingModes.putAll(windowingModes);
+            mLastWindowingModes = windowingModes;
             // Sample.snapshots is already immutable; retain one sample only.
             mPreviousWindowTasks = states;
-            mLastFreeformBounds.clear();
-            mLastFreeformBounds.putAll(freeformBounds);
-            mCaptionSourceIds.keySet().retainAll(liveTaskIds);
-            mCaptionCaptureAttempted.retainAll(liveTaskIds);
+            mLastFreeformBounds = freeformBounds;
+            mCaptionSourceIds.keySet().retainAll(windowingModes.keySet());
+            mCaptionCaptureAttempted.retainAll(windowingModes.keySet());
         }
         if (!captionCaptureCandidates.isEmpty()) {
             // The source vanishes during Nubia's native fullscreen transition.
@@ -585,7 +566,7 @@ final class FrameworkTaskObservationSource implements Closeable {
         }
         for (final FreeformBoundsEvent event : boundsChanges) {
             mPublications.executeIfCurrent(configuration, () -> mListener.onFreeformBoundsChanged(
-                    event.previous == null ? null : event.previous.task, event.state.task));
+                    event.previous == null ? null : event.previous.task, event.state.task, event.firstObservation));
         }
         for (final WindowingModeEvent event : modeChanges) {
             mPublications.executeIfCurrent(configuration, () -> mListener.onWindowingModeChanged(
@@ -681,17 +662,8 @@ final class FrameworkTaskObservationSource implements Closeable {
         }
     }
 
-    private static final class FreeformBoundsEvent {
-        final FreeformBoundsState previous;
-        final FreeformBoundsState state;
-
-        FreeformBoundsEvent(
-                final FreeformBoundsState previous,
-                final FreeformBoundsState state) {
-            this.previous = previous;
-            this.state = state;
-        }
-    }
+    private record FreeformBoundsEvent(FreeformBoundsState previous, FreeformBoundsState state,
+            boolean firstObservation) {}
 
     private static final class WindowingModeEvent {
         final int taskId;
@@ -750,34 +722,6 @@ final class FrameworkTaskObservationSource implements Closeable {
             return java.util.Objects.hash(task.userId, task.packageName,
                     task.rootComponent, task.topPackage, task.topActivityName, task.densityDpi,
                     task.windowScale, task.logicalBounds, task.bounds);
-        }
-    }
-
-    private static final class ProcessIdentity {
-        final int uid;
-        final String processName;
-
-        ProcessIdentity(final int uid, final String processName) {
-            this.uid = uid;
-            this.processName = processName;
-        }
-
-        @Override
-        public boolean equals(final Object other) {
-            if (this == other) {
-                return true;
-            }
-            if (!(other instanceof ProcessIdentity)) {
-                return false;
-            }
-            final ProcessIdentity identity = (ProcessIdentity) other;
-            return uid == identity.uid
-                    && processName.equals(identity.processName);
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * uid + processName.hashCode();
         }
     }
 }

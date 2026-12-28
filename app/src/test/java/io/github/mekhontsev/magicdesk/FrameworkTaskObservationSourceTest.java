@@ -24,8 +24,16 @@ public final class FrameworkTaskObservationSourceTest {
         process.uid = 10023;
         process.pid = 123;
         process.processName = "example.app";
+        final var previous = new RunningAppProcessInfo();
+        previous.uid = process.uid;
+        previous.pid = 57;
+        previous.processName = process.processName;
+        final var otherProfile = new RunningAppProcessInfo();
+        otherProfile.uid = 1010023;
+        otherProfile.pid = 901;
+        otherProfile.processName = process.processName;
         final Supplier<List<RunningAppProcessInfo>> reader =
-                () -> { calls.incrementAndGet(); return List.of(process); };
+                () -> { calls.incrementAndGet(); return Arrays.asList(process, null, previous, otherProfile); };
         assertEquals(Map.of(), FrameworkTaskObservationSource.immersiveProcessIds(List.of(), reader));
         assertEquals(Map.of(), FrameworkTaskObservationSource.immersiveProcessIds(List.of(
                 client(1, false, 0, 10023, "example.app"),
@@ -33,11 +41,12 @@ public final class FrameworkTaskObservationSourceTest {
                 client(3, true, 0, -1, "example.app"),
                 client(4, true, 0, 10023, null)), reader));
         assertEquals(0, calls.get());
-        assertEquals(Map.of(5, 123, 6, 123), FrameworkTaskObservationSource.immersiveProcessIds(List.of(
+        assertEquals(Map.of(5, 123, 6, 123, 9, 901), FrameworkTaskObservationSource.immersiveProcessIds(List.of(
                 client(5, true, 0, 10023, "example.app"),
                 client(6, true, 2, 10023, "example.app"),
                 client(7, true, 0, 10099, "example.app"),
-                client(8, true, 0, 10023, "example.app:other")), reader));
+                client(8, true, 0, 10023, "example.app:other"),
+                client(9, true, 0, 1010023, "example.app")), reader));
         assertEquals(1, calls.get());
     }
 

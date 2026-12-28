@@ -57,16 +57,71 @@ public final class FullscreenReservationRecoveryTest {
     @Test
     public void departureRequiresKnownDifferentArea() throws Exception {
         RuntimeSourceFixture.verify("""
-                static class FrameworkTaskSnapshot { int displayAreaFeatureId; }
                 public static void verify() {
-                    var task = new FrameworkTaskSnapshot();
-                    check(!observedOutsidePlane(null, 20), "missing task proved departure");
-                    for (int feature : new int[]{-1, 20, 0, 1}) {
-                        task.displayAreaFeatureId = feature;
-                        check(observedOutsidePlane(task, 20) == (feature == 0 || feature == 1), "area " + feature);
+                    for (Integer area : new Integer[]{null, -1, 20, 0, 1}) {
+                        boolean known = area != null && area >= 0;
+                        check(observedMembership(area, 20, false) == (known && area != 20), "outside " + area);
+                        check(observedMembership(area, 20, true) == (known && area == 20), "inside " + area);
                     }
                 }
-                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "observedOutsidePlane"));
+                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "observedMembership"));
+    }
+
+    @Test
+    public void onlyLiveFreeformInItsOwnConfirmedPlaneIsDetached() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static final int WINDOWING_MODE_FULLSCREEN = 1, WINDOWING_MODE_FREEFORM = 5;
+                final int mDisplayId = 4;
+                final Object mService = this;
+                final String TAG = "";
+                record TaskDisplayAreaHandle(int featureId) {}
+                final Map<Integer, TaskDisplayAreaHandle> mPlanes = Map.of(42, new TaskDisplayAreaHandle(20));
+                final Set<TaskDisplayAreaHandle> mUnconfirmedPlanes = new HashSet<>();
+                boolean ownsTask(int task) { return mPlanes.containsKey(task); }
+                static class HiddenTaskApi {
+                    static int reads, mode, area;
+                    static Object requireTask(Object service, int display, int task)
+                            throws ReflectiveOperationException { reads++; return service; }
+                    static int getTaskWindowingMode(Object task) { return mode; }
+                    static int getTaskDisplayAreaFeatureId(Object task) { return area; }
+                }
+                static class FrameworkWindowGeometry {
+                    static FrameworkWindowGeometry capture(Object task) { return new FrameworkWindowGeometry(); }
+                    Rect displayBounds() { return new Rect(); }
+                }
+                static class Rect { boolean isEmpty() { return false; } }
+                static class DesktopTaskDensity { static final int UNCHANGED = -1; }
+                static class Log { static void w(String tag, String message, Throwable error) {} }
+                int restores;
+                boolean restoreFreeform(Object service, int display, int task, Rect bounds, int dpi) {
+                    restores++;
+                    return true;
+                }
+                public static void verify() {
+                    var f = new Fixture();
+                    HiddenTaskApi.area = 20;
+                    HiddenTaskApi.mode = 1;
+                    f.onWindowingModeChanged(4, 42, 5);
+                    check(f.restores == 0, "stale exit detached a fullscreen task");
+                    HiddenTaskApi.mode = 5;
+                    HiddenTaskApi.reads = 0;
+                    f.onWindowingModeChanged(4, 42, 2);
+                    f.onWindowingModeChanged(4, 43, 5);
+                    f.onWindowingModeChanged(6, 42, 5);
+                    f.mUnconfirmedPlanes.add(f.mPlanes.get(42));
+                    f.onWindowingModeChanged(4, 42, 5);
+                    check(HiddenTaskApi.reads == 0, "unowned, pending or PiP task queried");
+                    f.mUnconfirmedPlanes.clear();
+                    for (int area : new int[]{-1, 30}) {
+                        HiddenTaskApi.area = area;
+                        f.onWindowingModeChanged(4, 42, 5);
+                    }
+                    check(f.restores == 0, "wrong or unknown area detached");
+                    HiddenTaskApi.area = 20;
+                    f.onWindowingModeChanged(4, 42, 5);
+                    check(f.restores == 1, "confirmed native freeform exit not detached");
+                }
+                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "onWindowingModeChanged"));
     }
 
     @Test

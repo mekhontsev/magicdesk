@@ -298,6 +298,7 @@ final class DesktopSelfTestWindowSuite {
                                     entry.bounds, windowBounds));
             waitForFrontTask(
                     targetDisplayId, targetFixtureTaskId);
+            awaitFreeformWorkspace(targetDisplayId, desktopTask.taskId, targetFixtureTaskId, windowBounds);
             return DesktopSelfTestGeometry.format(task.bounds);
         });
         DesktopSelfTestInputSuite.runInitialWindowChecks(
@@ -334,6 +335,7 @@ final class DesktopSelfTestWindowSuite {
                     entry -> "freeform".equals(entry.windowingMode)
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, windowBounds));
+            awaitFreeformWorkspace(targetDisplayId, desktopTask.taskId, targetFixtureTaskId, windowBounds);
             return DesktopSelfTestGeometry.format(task.bounds);
         });
         DesktopSelfTestInputSuite.verifyCaptionStructure(
@@ -406,6 +408,22 @@ final class DesktopSelfTestWindowSuite {
                 token,
                 settledGeometry);
         DesktopSelfTestTaskStackGuard.finish(result);
+    }
+
+    private static void awaitFreeformWorkspace(int displayId, int hostId, int taskId, Rect bounds)
+            throws IOException {
+        // A raw mode command can finish before the observer detaches the former fullscreen child.
+        // Confirm both tasks in one hierarchy sample without issuing another window command.
+        var observed = BoundedStateAwaiter.awaitIo(
+                BoundedStateAwaiter.Reason.TASK_HIERARCHY, STEP_TIMEOUT_MILLIS, POLL_MILLIS,
+                () -> ShellAccess.readTaskInventory(displayId),
+                tasks -> DesktopSelfTestNativeFullscreenCommand.inFreeformWorkspace(
+                        tasks, displayId, hostId, taskId, bounds));
+        if (!DesktopSelfTestNativeFullscreenCommand.inFreeformWorkspace(
+                observed, displayId, hostId, taskId, bounds)) {
+            throw new IOException("freeform task " + taskId + " did not rejoin desktop "
+                    + hostId + " on display " + displayId);
+        }
     }
 
     private static void verifyAppRequestedFullscreenRestore(

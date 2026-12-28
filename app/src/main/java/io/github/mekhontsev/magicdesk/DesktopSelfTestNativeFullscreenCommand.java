@@ -18,6 +18,17 @@ public final class DesktopSelfTestNativeFullscreenCommand {
                 && task.displayAreaFeatureId >= 0 && task.displayAreaFeatureId == host.displayAreaFeatureId;
     }
 
+    static boolean inFreeformWorkspace(FrameworkTaskSnapshot[] tasks, int displayId,
+            int hostId, int taskId, Rect bounds) {
+        FrameworkTaskSnapshot host = null, task = null;
+        for (var current : tasks) {
+            if (current.displayId != displayId) continue;
+            if (current.taskId == hostId) host = current;
+            if (current.taskId == taskId) task = current;
+        }
+        return isFixtureBesideDesktop(task, host) && task.visible && bounds.equals(task.bounds);
+    }
+
     public static void main(final String[] args) {
         try {
             if (args.length != 3) {

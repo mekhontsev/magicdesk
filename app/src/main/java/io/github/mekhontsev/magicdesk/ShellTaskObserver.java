@@ -279,9 +279,15 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
 
                     @Override
                     public void onFreeformBoundsChanged(final FrameworkTaskSnapshot previous,
-                            final FrameworkTaskSnapshot task) {
+                            final FrameworkTaskSnapshot task, final boolean firstObservation) {
                         if (!observesDisplay(task.displayId) || !mDesktopOwnership.isRememberedDesktopTask(task.taskId)) {
                             return;
+                        }
+                        // The observer can attach after a native exit. Reconcile ownership
+                        // without manufacturing a mode transition for the application.
+                        if (firstObservation && mFullscreenTaskArea.ownsFullscreenTask(task.taskId)) {
+                            mFullscreenTaskArea.onWindowingModeChanged(mService, task.displayId,
+                                    task.taskId, task.windowingMode, task.focused, java.util.List.of());
                         }
                         callCallback(() -> mCallback.onFreeformBoundsChanged(previous, task));
                     }

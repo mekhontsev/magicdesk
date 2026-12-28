@@ -175,6 +175,12 @@ Activity, or claim unrelated phone tasks. A stale event whose task has already
 left fullscreen releases its unused reservation. An uncertain submitted
 reparent retains its reservation until the existing recovery path verifies it.
 
+A native return to freeform is also reconciled when the first visible sample
+already shows freeform inside a retained plane. Before detaching the task the
+owner checks its live mode and area. A late exit cannot undo a newer fullscreen
+entry, move a PiP task or commit an uncertain reservation. A missing task or
+unknown area cannot confirm departure.
+
 The restore boundary chooses from actual shell ownership: an owned plane uses
 the per-plane exit, while a task without one returns to freeform in place
 through the existing WMShell `CHANGE` transaction. Both paths confirm the

@@ -714,53 +714,31 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                         == FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD;
     }
 
-    private static void waitForTaskInsidePlane(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final int planeFeatureId) throws ReflectiveOperationException {
-        final FrameworkTaskSnapshot task =
-                BoundedStateAwaiter.awaitFramework(
-                        BoundedStateAwaiter.Reason.TASK_HIERARCHY,
-                        5_000L,
-                        50L,
-                        () -> FrameworkTaskSnapshotSource.findTask(
-                                service, displayId, taskId),
-                        current -> current != null
-                                && current.displayAreaFeatureId
-                                        == planeFeatureId);
-        if (task != null
-                && task.displayAreaFeatureId == planeFeatureId) {
-            return;
-        }
-        final int observedFeatureId = task == null
-                ? Integer.MIN_VALUE : task.displayAreaFeatureId;
-        throw new IllegalStateException(
-                "task did not enter fullscreen plane feature="
-                        + planeFeatureId + ", observed=" + observedFeatureId);
+    private static void waitForTaskInsidePlane(Object service, int displayId, int taskId, int featureId)
+            throws ReflectiveOperationException {
+        awaitMembership(service, displayId, taskId, featureId, true);
     }
 
-    private static void waitForTaskOutsidePlane(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final int planeFeatureId) throws ReflectiveOperationException {
-        final FrameworkTaskSnapshot task =
-                BoundedStateAwaiter.awaitFramework(
-                        BoundedStateAwaiter.Reason.TASK_HIERARCHY,
-                        5_000L,
-                        50L,
-                        () -> FrameworkTaskSnapshotSource.findTask(
-                                service, displayId, taskId),
-                        current -> observedOutsidePlane(current, planeFeatureId));
-        if (observedOutsidePlane(task, planeFeatureId)) return;
-        throw new IllegalStateException(
-                "task " + taskId + " did not leave fullscreen plane feature=" + planeFeatureId
-                        + ", observed=" + (task == null ? "missing" : task.displayAreaFeatureId));
+    private static void waitForTaskOutsidePlane(Object service, int displayId, int taskId, int featureId)
+            throws ReflectiveOperationException {
+        awaitMembership(service, displayId, taskId, featureId, false);
     }
 
-    private static boolean observedOutsidePlane(FrameworkTaskSnapshot task, int planeFeatureId) {
-        return task != null && task.displayAreaFeatureId >= 0 && task.displayAreaFeatureId != planeFeatureId;
+    private static void awaitMembership(Object service, int displayId, int taskId, int featureId,
+            boolean inside) throws ReflectiveOperationException {
+        final Integer area = BoundedStateAwaiter.awaitFramework(
+                BoundedStateAwaiter.Reason.TASK_HIERARCHY, 5_000L, 50L,
+                () -> {
+                    final Object task = HiddenTaskApi.findTask(service, displayId, taskId);
+                    return task == null ? null : HiddenTaskApi.getTaskDisplayAreaFeatureId(task);
+                }, current -> observedMembership(current, featureId, inside));
+        if (observedMembership(area, featureId, inside)) return;
+        throw new IllegalStateException("task " + taskId + " did not " + (inside ? "enter" : "leave")
+                + " fullscreen plane feature=" + featureId + ", observed=" + area);
+    }
+
+    private static boolean observedMembership(Integer area, int featureId, boolean inside) {
+        return area != null && area >= 0 && featureId >= 0 && (area == featureId) == inside;
     }
 
     synchronized boolean closeTask(
@@ -902,30 +880,30 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
         return plane == null ? Integer.MIN_VALUE : plane.featureId();
     }
 
-    synchronized void onWindowingModeChanged(
+    synchronized boolean onWindowingModeChanged(
             final int displayId,
             final int taskId,
             final int windowingMode) {
-        if (displayId != mDisplayId
-                || windowingMode == WINDOWING_MODE_FULLSCREEN
-                || !ownsTask(taskId)) {
-            return;
-        }
+        if (displayId != mDisplayId) return false;
+        if (windowingMode != WINDOWING_MODE_FREEFORM) return true;
+        final TaskDisplayAreaHandle plane = mPlanes.get(taskId);
+        if (plane == null) return true;
+        if (mUnconfirmedPlanes.contains(plane)) return false;
         try {
             final Object task = HiddenTaskApi.requireTask(
                     mService, displayId, taskId);
+            // A queued native exit can outlive a new fullscreen entry or a move.
+            if (HiddenTaskApi.getTaskWindowingMode(task) != WINDOWING_MODE_FREEFORM) return false;
+            final int area = HiddenTaskApi.getTaskDisplayAreaFeatureId(task);
+            if (area < 0) return false;
+            if (area != plane.featureId()) return true;
             final Rect bounds = FrameworkWindowGeometry.capture(task).displayBounds();
-            if (!bounds.isEmpty()) {
-                restoreFreeform(
-                        mService,
-                        displayId,
-                        taskId,
-                        bounds,
-                        DesktopTaskDensity.UNCHANGED);
-            }
+            return !bounds.isEmpty() && restoreFreeform(
+                    mService, displayId, taskId, bounds, DesktopTaskDensity.UNCHANGED);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "could not release freeform plane task="
                     + taskId, error);
+            return false;
         }
     }
 

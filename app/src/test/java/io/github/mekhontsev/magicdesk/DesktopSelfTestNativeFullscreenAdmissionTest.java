@@ -45,10 +45,27 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
                 """);
     }
 
+    @Test public void matchingFreeformBoundsAloneDoNotProveWorkspaceReturn() throws Exception {
+        verify("""
+                host.taskId = 8;
+                var tasks = new FrameworkTaskSnapshot[]{task, host};
+                task.displayAreaFeatureId = 20;
+                check(!inFreeformWorkspace(tasks, 4, 8, 42, task.bounds), "still in fullscreen plane");
+                task.displayAreaFeatureId = 1;
+                check(inFreeformWorkspace(tasks, 4, 8, 42, task.bounds), "confirmed return rejected");
+                host.displayId = 0;
+                check(!inFreeformWorkspace(tasks, 4, 8, 42, task.bounds), "host on a different display");
+                """);
+    }
+
     private static void verify(String scenario) throws Exception {
         RuntimeSourceFixture.verify("""
                 static class BuildConfig { static final String APPLICATION_ID = "example.magicdesk"; }
+                static class Rect {}
                 static class FrameworkTaskSnapshot {
+                    final Rect bounds = new Rect();
+                    int displayId = 4;
+                    boolean visible = true;
                     static final int WINDOWING_MODE_FULLSCREEN = 1, WINDOWING_MODE_FREEFORM = 5;
                     static final int ACTIVITY_TYPE_STANDARD = 1, ACTIVITY_TYPE_HOME = 2;
                     int taskId = 42, rootTaskId = 42, activityType = 2, windowingMode = 5, displayAreaFeatureId = 1;
@@ -63,7 +80,8 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
                     static final String EXTERNAL_HOME_CLASS = PACKAGE_NAME + ".DesktopActivity";
                     static final String PHONE_HOME_CLASS = PACKAGE_NAME + ".PhoneHomeActivity";
                 """ + RuntimeSourceFixture.methods("DesktopHostComponents", "hostActivityType", "activityTypeForClass")
-                + "}\n" + RuntimeSourceFixture.methods("DesktopSelfTestNativeFullscreenCommand", "isFixtureBesideDesktop")
+                + "}\n" + RuntimeSourceFixture.methods("DesktopSelfTestNativeFullscreenCommand",
+                        "isFixtureBesideDesktop", "inFreeformWorkspace")
                 + """
                 public static void verify() {
                     var task = new FrameworkTaskSnapshot();
