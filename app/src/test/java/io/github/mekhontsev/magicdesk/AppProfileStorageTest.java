@@ -35,15 +35,15 @@ public final class AppProfileStorageTest {
         assertTrue(DesktopPreferences.setPinned(PERSONAL_APP, true));
         assertEquals(List.of(PERSONAL_APP, WORK_APP), DesktopPreferences.taskbarApps());
 
-        assertTrue(AppWindowStateStore.rememberWindowed(PERSONAL_APP,
+        assertTrue(AppWindowStateStore.rememberWindowed(AppWindowKey.forDisplay(0, PERSONAL_APP),
                 new RelativeWindowBounds(0, 0, 5000, 10000)));
-        assertTrue(AppWindowStateStore.rememberMode(WORK_APP, AppWindowState.Mode.FULLSCREEN));
+        assertTrue(AppWindowStateStore.rememberMode(AppWindowKey.forDisplay(0, WORK_APP), AppWindowState.Mode.FULLSCREEN));
         assertTrue(AppPresentationProfileStore.setScale(PERSONAL_APP.application, 100));
         assertTrue(AppPresentationProfileStore.setScale(WORK_APP.application, 150));
 
         final DesktopStateStore.State state = DesktopStateStore.decode(encoded);
-        assertEquals(AppWindowState.Mode.WINDOWED, state.appWindows.get(PERSONAL_APP).mode);
-        assertEquals(AppWindowState.Mode.FULLSCREEN, state.appWindows.get(WORK_APP).mode);
+        assertEquals(AppWindowState.Mode.WINDOWED, state.appWindows.get(AppWindowKey.forDisplay(0, PERSONAL_APP)).mode);
+        assertEquals(AppWindowState.Mode.FULLSCREEN, state.appWindows.get(AppWindowKey.forDisplay(0, WORK_APP)).mode);
         assertEquals(100, state.appPresentations.get(PERSONAL_APP.application).scalePercent);
         assertEquals(150, state.appPresentations.get(WORK_APP.application).scalePercent);
         assertTrue(AppPresentationProfileStore.reset(PERSONAL_APP.application));
@@ -52,8 +52,8 @@ public final class AppProfileStorageTest {
 
     @Test public void recycledUserIdCannotReuseWindowState() {
         final AppReference replacement = new AppProfile(WORK.userId, 27).reference(TARGET);
-        assertTrue(AppWindowStateStore.rememberMode(WORK_APP, AppWindowState.Mode.FULLSCREEN));
-        assertNull(AppWindowStateStore.load(replacement));
+        assertTrue(AppWindowStateStore.rememberMode(AppWindowKey.forDisplay(0, WORK_APP), AppWindowState.Mode.FULLSCREEN));
+        assertNull(AppWindowStateStore.load(AppWindowKey.forDisplay(0, replacement)));
     }
 
     @Test public void pinEditsCommitOneReferenceAndPropagateStorageFailure() {
@@ -128,7 +128,7 @@ public final class AppProfileStorageTest {
 
     @Test public void persistentCollectionsRequireTypedKeys() throws Exception {
         assertKeyType("taskbarApps", AppReference.class);
-        assertKeyType("appWindows", AppReference.class);
+        assertKeyType("appWindows", AppWindowKey.class);
         assertKeyType("appPresentations", AppIdentity.class);
         for (final Class<?> owner : List.of(AppWindowStateStore.class,
                 AppPresentationProfileStore.class, DesktopPreferences.class)) {
@@ -155,15 +155,15 @@ public final class AppProfileStorageTest {
         assertNotEquals(calc, otherProfile);
         var calcBounds = new RelativeWindowBounds(1000, 2000, 5000, 6000);
         var writerBounds = new RelativeWindowBounds(4000, 3000, 4500, 7000);
-        assertTrue(AppWindowStateStore.rememberWindowed(calc, calcBounds));
-        assertTrue(AppWindowStateStore.rememberWindowed(writer, writerBounds));
-        assertTrue(AppWindowStateStore.rememberMode(writer, AppWindowState.Mode.FULLSCREEN));
+        assertTrue(AppWindowStateStore.rememberWindowed(AppWindowKey.forDisplay(0, calc), calcBounds));
+        assertTrue(AppWindowStateStore.rememberWindowed(AppWindowKey.forDisplay(0, writer), writerBounds));
+        assertTrue(AppWindowStateStore.rememberMode(AppWindowKey.forDisplay(0, writer), AppWindowState.Mode.FULLSCREEN));
         var state = DesktopStateStore.decode(encoded);
-        assertEquals(calcBounds, state.appWindows.get(calc).windowBounds);
-        assertEquals(AppWindowState.Mode.WINDOWED, state.appWindows.get(calc).mode);
-        assertEquals(writerBounds, state.appWindows.get(writer).windowBounds);
-        assertEquals(AppWindowState.Mode.FULLSCREEN, state.appWindows.get(writer).mode);
-        assertNull(state.appWindows.get(otherProfile));
+        assertEquals(calcBounds, state.appWindows.get(AppWindowKey.forDisplay(0, calc)).windowBounds);
+        assertEquals(AppWindowState.Mode.WINDOWED, state.appWindows.get(AppWindowKey.forDisplay(0, calc)).mode);
+        assertEquals(writerBounds, state.appWindows.get(AppWindowKey.forDisplay(0, writer)).windowBounds);
+        assertEquals(AppWindowState.Mode.FULLSCREEN, state.appWindows.get(AppWindowKey.forDisplay(0, writer)).mode);
+        assertNull(state.appWindows.get(AppWindowKey.forDisplay(0, otherProfile)));
         assertThrows(IllegalArgumentException.class, () -> AppReference.hosted(PERSONAL_APP, calc.hostedRecipe));
         assertThrows(IllegalArgumentException.class, () -> AppReference.fromPersistentKey(host.persistentKey() + "|recipe|unknown"));
     }

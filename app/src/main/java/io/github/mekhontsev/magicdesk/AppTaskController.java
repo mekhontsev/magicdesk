@@ -573,7 +573,7 @@ final class AppTaskController {
         final AppWindowStateStore.PendingModeUpdate modeUpdate =
                 explicitWindowed && remembersWindowState(app)
                         ? AppWindowStateStore.beginModeUpdate(
-                                windowStateKey(app),
+                                windowStateKey(app, mActivity.getCurrentDisplayId()),
                                 AppWindowState.Mode.WINDOWED)
                         : null;
         final TaskRepository.TaskEntry existingTask =
@@ -872,7 +872,7 @@ final class AppTaskController {
         final AppWindowStateStore.PendingModeUpdate modeUpdate =
                 rememberMode && remembersWindowState(app)
                         ? AppWindowStateStore.beginModeUpdate(
-                                windowStateKey(app),
+                                windowStateKey(app, mActivity.getCurrentDisplayId()),
                                 AppWindowState.Mode.FULLSCREEN)
                         : null;
         mActivity.setStatus(mActivity.getString(
@@ -1365,7 +1365,7 @@ final class AppTaskController {
             if (bounds != null) {
                 AppWindowStateStore.rememberWindowBounds(
                         Collections.singletonMap(
-                                mActivity.appProfile().windowReference(task),
+                                AppWindowKey.forDisplay(task.displayId, mActivity.appProfile().windowReference(task)),
                                 bounds));
             }
         } catch (IOException ignored) {
@@ -1402,7 +1402,7 @@ final class AppTaskController {
                 task,
                 targetDisplayId,
                 null,
-                savedWindowBounds(app),
+                savedWindowBounds(app, targetDisplayId),
                 result -> mActivity.runOnUiThread(() -> {
                     if (mActivity.isActivityUnavailable()) {
                         return;
@@ -1426,21 +1426,17 @@ final class AppTaskController {
     }
 
     private static RelativeWindowBounds savedWindowBounds(
-            final AppItem app) {
-        final AppWindowState state = savedWindowState(app);
+            final AppItem app, final int displayId) {
+        final AppWindowState state = AppWindowStateStore.load(windowStateKey(app, displayId));
         return state == null ? null : state.windowBounds;
     }
 
-    private static AppWindowState savedWindowState(final AppItem app) {
-        return remembersWindowState(app)
-                ? AppWindowStateStore.load(windowStateKey(app))
-                : null;
+    private AppWindowState savedWindowState(final AppItem app) {
+        return AppWindowStateStore.load(windowStateKey(app, mActivity.getCurrentDisplayId()));
     }
 
-    private static AppReference windowStateKey(final AppItem app) {
-        return app == null
-                ? null
-                : app.reference == null ? null : app.reference.windowStateKey();
+    private static AppWindowKey windowStateKey(AppItem app, int displayId) {
+        return remembersWindowState(app) ? AppWindowKey.forDisplay(displayId, app.reference) : null;
     }
 
     private static boolean remembersWindowState(final AppItem app) {

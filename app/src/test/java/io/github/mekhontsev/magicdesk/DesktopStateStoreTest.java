@@ -59,12 +59,12 @@ public final class DesktopStateStoreTest {
                 "file:Example.desktop",
                 new GlobalDesktopPlacement(7500, 2500, 1, 2));
         source.appWindows.put(
-                app("example.application"),
+                AppWindowKey.forDisplay(0, app("example.application")),
                 new AppWindowState(
                         AppWindowState.Mode.FULLSCREEN,
                         new RelativeWindowBounds(8000, 1000, 4000, 6000)));
         source.appWindows.put(
-                app("example.bounds"),
+                AppWindowKey.forDisplay(0, app("example.bounds")),
                 new AppWindowState(
                         null,
                         new RelativeWindowBounds(1000, 2000, 3000, 4000)));
@@ -103,12 +103,12 @@ public final class DesktopStateStoreTest {
                 new AppWindowState(
                         AppWindowState.Mode.FULLSCREEN,
                         new RelativeWindowBounds(8000, 1000, 4000, 6000)),
-                decoded.appWindows.get(app("example.application")));
+                decoded.appWindows.get(AppWindowKey.forDisplay(0, app("example.application"))));
         assertEquals(
                 new AppWindowState(
                         null,
                         new RelativeWindowBounds(1000, 2000, 3000, 4000)),
-                decoded.appWindows.get(app("example.bounds")));
+                decoded.appWindows.get(AppWindowKey.forDisplay(0, app("example.bounds"))));
         assertEquals(
                 125,
                 decoded.appPresentations.get(

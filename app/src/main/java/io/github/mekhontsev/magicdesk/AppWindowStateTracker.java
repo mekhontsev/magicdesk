@@ -12,9 +12,9 @@ final class AppWindowStateTracker {
 
     private final Handler mHandler;
     private final Runnable mFlush = this::flush;
-    private final Map<AppReference, RelativeWindowBounds> mLastObserved =
+    private final Map<AppWindowKey, RelativeWindowBounds> mLastObserved =
             new LinkedHashMap<>();
-    private final Map<AppReference, RelativeWindowBounds> mPending =
+    private final Map<AppWindowKey, RelativeWindowBounds> mPending =
             new LinkedHashMap<>();
 
     AppWindowStateTracker(final Handler handler) {
@@ -22,13 +22,11 @@ final class AppWindowStateTracker {
     }
 
     void observe(
-            final AppReference stateKey,
-            final int displayId,
+            final AppWindowKey stateKey,
             final Rect bounds,
             final Rect workArea,
             final Rect fullscreenBounds) {
         if (stateKey == null
-                || displayId < 0
                 || bounds == null || bounds.isEmpty()
                 || bounds.equals(fullscreenBounds)
                 || workArea == null || workArea.isEmpty()) {
@@ -56,13 +54,13 @@ final class AppWindowStateTracker {
         if (mPending.isEmpty()) {
             return;
         }
-        final Map<AppReference, RelativeWindowBounds> pending =
+        final Map<AppWindowKey, RelativeWindowBounds> pending =
                 new LinkedHashMap<>(mPending);
         mPending.clear();
         if (AppWindowStateStore.rememberWindowBounds(pending)) {
             return;
         }
-        for (final AppReference stateKey : pending.keySet()) {
+        for (final AppWindowKey stateKey : pending.keySet()) {
             mLastObserved.remove(stateKey);
         }
     }

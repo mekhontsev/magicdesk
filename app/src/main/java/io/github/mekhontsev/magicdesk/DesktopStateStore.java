@@ -70,7 +70,13 @@ final class DesktopStateStore {
     static Map<String, GlobalDesktopPlacement> placements() {
         return read(s -> new LinkedHashMap<>(s.desktopPlacements), Map.of());
     }
-    static AppWindowState window(AppReference app) { return read(s -> s.appWindows.get(app), null); }
+    static AppWindowState window(AppWindowKey key) {
+        return read(s -> {
+            AppWindowState own = s.appWindows.get(key);
+            if (key.workspace().isEmpty() || (own != null && own.mode != null && own.windowBounds != null)) return own;
+            return AppWindowStateStore.overlay(s.appWindows.get(new AppWindowKey(key.app(), "")), own);
+        }, null);
+    }
     static AppPresentationProfile presentation(AppIdentity app) { return read(s -> s.appPresentations.get(app), null); }
     static Map<AppIdentity, AppPresentationProfile> presentations() {
         return read(s -> Collections.unmodifiableMap(new LinkedHashMap<>(s.appPresentations)), Map.of());
@@ -374,12 +380,12 @@ final class DesktopStateStore {
     }
 
     private static JSONObject appWindowsToJson(
-            final Map<AppReference, AppWindowState> appWindows)
+            final Map<AppWindowKey, AppWindowState> appWindows)
             throws JSONException {
         final JSONObject json = new JSONObject();
-        for (final Map.Entry<AppReference, AppWindowState> entry
+        for (final Map.Entry<AppWindowKey, AppWindowState> entry
                 : appWindows.entrySet()) {
-            final AppReference stateKey = entry.getKey();
+            final AppWindowKey stateKey = entry.getKey();
             final AppWindowState state = entry.getValue();
             if (stateKey == null
                     || state == null
@@ -393,12 +399,7 @@ final class DesktopStateStore {
                         ? "windowed" : "fullscreen");
             }
             if (state.windowBounds != null) {
-                final JSONArray bounds = new JSONArray();
-                bounds.put(state.windowBounds.x);
-                bounds.put(state.windowBounds.y);
-                bounds.put(state.windowBounds.width);
-                bounds.put(state.windowBounds.height);
-                value.put("bounds", bounds);
+                value.put("bounds", encodeBounds(state.windowBounds));
             }
             json.put(stateKey.persistentKey(), value);
         }
@@ -407,16 +408,16 @@ final class DesktopStateStore {
 
     private static void readAppWindows(
             final JSONObject json,
-            final Map<AppReference, AppWindowState> destination) {
+            final Map<AppWindowKey, AppWindowState> destination) {
         if (json == null) {
             return;
         }
         final java.util.Iterator<String> keys = json.keys();
         while (keys.hasNext()) {
             final String key = keys.next();
-            final AppReference stateKey;
+            final AppWindowKey stateKey;
             try {
-                stateKey = AppReference.fromPersistentKey(key).windowStateKey();
+                stateKey = AppWindowKey.parse(key);
             } catch (IllegalArgumentException ignored) {
                 continue;
             }
@@ -434,24 +435,23 @@ final class DesktopStateStore {
             } else {
                 mode = null;
             }
-            RelativeWindowBounds bounds = null;
-            final JSONArray encodedBounds = value.optJSONArray("bounds");
-            if (encodedBounds != null && encodedBounds.length() == 4
-                    && isRelativeValue(encodedBounds.optInt(0, -1), false)
-                    && isRelativeValue(encodedBounds.optInt(1, -1), false)
-                    && isRelativeValue(encodedBounds.optInt(2, -1), true)
-                    && isRelativeValue(encodedBounds.optInt(3, -1), true)) {
-                bounds = new RelativeWindowBounds(
-                        encodedBounds.optInt(0),
-                        encodedBounds.optInt(1),
-                        encodedBounds.optInt(2),
-                        encodedBounds.optInt(3));
-            }
+            final RelativeWindowBounds bounds = readBounds(value.optJSONArray("bounds"));
             if (mode == null && bounds == null) {
                 continue;
             }
             destination.put(stateKey, new AppWindowState(mode, bounds));
         }
+    }
+
+    private static JSONArray encodeBounds(RelativeWindowBounds bounds) {
+        return new JSONArray().put(bounds.x).put(bounds.y).put(bounds.width).put(bounds.height);
+    }
+
+    private static RelativeWindowBounds readBounds(JSONArray b) {
+        if (b == null || b.length() != 4 || !isRelativeValue(b.optInt(0, -1), false)
+                || !isRelativeValue(b.optInt(1, -1), false) || !isRelativeValue(b.optInt(2, -1), true)
+                || !isRelativeValue(b.optInt(3, -1), true)) return null;
+        return new RelativeWindowBounds(b.optInt(0), b.optInt(1), b.optInt(2), b.optInt(3));
     }
 
     private static JSONObject appPresentationsToJson(
@@ -525,7 +525,7 @@ final class DesktopStateStore {
         final List<AppReference> taskbarApps = new ArrayList<>();
         final Map<String, GlobalDesktopPlacement> desktopPlacements =
                 new LinkedHashMap<>();
-        final Map<AppReference, AppWindowState> appWindows =
+        final Map<AppWindowKey, AppWindowState> appWindows =
                 new LinkedHashMap<>();
         final Map<AppIdentity, AppPresentationProfile> appPresentations =
                 new LinkedHashMap<>();

@@ -11,8 +11,41 @@ import java.util.Collections;
 public final class AppWindowStateStoreTest {
     private static final DesktopWorkspaceRuntime WORKSPACE =
             new DesktopWorkspaceRuntime(DesktopDisplayTarget.wired(7));
-    private static final AppReference APP = new AppProfile(0, 0)
+    private static final AppReference APPLICATION = new AppProfile(0, 0)
             .reference(AppLaunchTarget.packageDefault("example.application"));
+
+    private static final AppWindowKey APP = AppWindowKey.forDisplay(0, APPLICATION);
+
+    @Test
+    public void outputIdentitySurvivesReconnectAndSeparatesConcurrentUpdates() {
+        var storage = memoryStorage();
+        DesktopStateStore.useStorageForTests(storage);
+        var first = DesktopDisplayTarget.wired(4).withProfile("display:wired:monitor|1920x1080");
+        var second = DesktopDisplayTarget.wired(4).withProfile("display:wired:another");
+        var monitor = AppWindowKey.forTarget(first, APPLICATION);
+        var other = AppWindowKey.forTarget(second, APPLICATION);
+        var defaults = new AppWindowKey(APPLICATION, "");
+        var oldBounds = new RelativeWindowBounds(1000, 2000, 3000, 4000);
+        var newBounds = new RelativeWindowBounds(0, 0, 8000, 9000);
+        assertTrue(AppWindowStateStore.rememberWindowed(defaults, oldBounds));
+        var external = new DesktopWorkspaceRuntime(first);
+        var phone = new DesktopWorkspaceRuntime(DesktopDisplayTarget.phone());
+        AppWindowStateStore.beginSession(external, DesktopSessionPolicy.USER);
+        AppWindowStateStore.beginSession(phone, DesktopSessionPolicy.USER);
+        var pending = AppWindowStateStore.beginModeUpdate(APP, AppWindowState.Mode.FULLSCREEN);
+        assertTrue(AppWindowStateStore.rememberWindowed(monitor, newBounds));
+        assertEquals(AppWindowState.Mode.FULLSCREEN, AppWindowStateStore.load(APP).mode);
+        assertEquals(AppWindowState.Mode.WINDOWED, AppWindowStateStore.load(monitor).mode);
+        assertTrue(AppWindowStateStore.commitModeUpdate(pending));
+        assertTrue(AppWindowStateStore.endSession(phone));
+        assertTrue(AppWindowStateStore.endSession(external));
+        DesktopStateStore.useStorageForTests(storage);
+        var reconnected = DesktopDisplayTarget.wired(12).withProfile(first.output.profileKey);
+        assertEquals(new AppWindowState(AppWindowState.Mode.WINDOWED, newBounds),
+                AppWindowStateStore.load(AppWindowKey.forTarget(reconnected, APPLICATION)));
+        assertEquals(new AppWindowState(AppWindowState.Mode.FULLSCREEN, oldBounds), AppWindowStateStore.load(APP));
+        assertEquals(new AppWindowState(AppWindowState.Mode.WINDOWED, oldBounds), AppWindowStateStore.load(other));
+    }
 
     @After
     public void restoreStorage() {
@@ -145,7 +178,7 @@ public final class AppWindowStateStoreTest {
     @Test
     public void pendingModeIsVisibleBeforePersistentCommit() {
         DesktopStateStore.useStorageForTests(memoryStorage());
-        final AppReference stateKey = APP;
+        final AppWindowKey stateKey = APP;
         assertTrue(AppWindowStateStore.rememberMode(
                 stateKey, AppWindowState.Mode.WINDOWED));
 
@@ -165,7 +198,7 @@ public final class AppWindowStateStoreTest {
     @Test
     public void olderCompletionDoesNotHideNewerPendingMode() {
         DesktopStateStore.useStorageForTests(memoryStorage());
-        final AppReference stateKey = APP;
+        final AppWindowKey stateKey = APP;
         final AppWindowStateStore.PendingModeUpdate older =
                 AppWindowStateStore.beginModeUpdate(
                         stateKey, AppWindowState.Mode.FULLSCREEN);
@@ -199,7 +232,7 @@ public final class AppWindowStateStoreTest {
         if (session) {
             AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
         }
-        final AppReference key = APP;
+        final AppWindowKey key = APP;
         final AppWindowStateStore.PendingModeUpdate older =
                 AppWindowStateStore.beginModeUpdate(
                         key, AppWindowState.Mode.FULLSCREEN);
@@ -221,7 +254,7 @@ public final class AppWindowStateStoreTest {
     @Test
     public void cancelledPendingModeRestoresPersistedChoice() {
         DesktopStateStore.useStorageForTests(memoryStorage());
-        final AppReference stateKey = APP;
+        final AppWindowKey stateKey = APP;
         assertTrue(AppWindowStateStore.rememberMode(
                 stateKey, AppWindowState.Mode.WINDOWED));
         final AppWindowStateStore.PendingModeUpdate update =
@@ -239,7 +272,7 @@ public final class AppWindowStateStoreTest {
     public void desktopSessionFlushesCombinedWindowStateOnce() {
         final RecordingStorage storage = new RecordingStorage();
         DesktopStateStore.useStorageForTests(storage);
-        final AppReference stateKey = APP;
+        final AppWindowKey stateKey = APP;
         final RelativeWindowBounds bounds =
                 new RelativeWindowBounds(2000, 1500, 6000, 7000);
         AppWindowStateStore.beginSession(WORKSPACE, DesktopSessionPolicy.USER);
@@ -276,7 +309,7 @@ public final class AppWindowStateStoreTest {
     public void isolatedSessionDiscardsOnlyItsWindowStateChanges() {
         final RecordingStorage storage = new RecordingStorage();
         DesktopStateStore.useStorageForTests(storage);
-        final AppReference stateKey = APP;
+        final AppWindowKey stateKey = APP;
         assertTrue(AppWindowStateStore.rememberMode(
                 stateKey, AppWindowState.Mode.WINDOWED));
         final int writesBeforeTest = storage.writeCount;
@@ -348,10 +381,10 @@ public final class AppWindowStateStoreTest {
                     }
                 };
         DesktopStateStore.useStorageForTests(storage);
-        final AppReference filesKey = new AppProfile(0, 0).reference(
-                BuiltInDesktopAppCatalog.filesTarget());
-        final AppReference consoleKey = new AppProfile(0, 0).reference(
-                BuiltInDesktopAppCatalog.consoleTarget());
+        final AppWindowKey filesKey = AppWindowKey.forDisplay(0, new AppProfile(0, 0).reference(
+                BuiltInDesktopAppCatalog.filesTarget()));
+        final AppWindowKey consoleKey = AppWindowKey.forDisplay(0, new AppProfile(0, 0).reference(
+                BuiltInDesktopAppCatalog.consoleTarget()));
         final RelativeWindowBounds filesBounds =
                 new RelativeWindowBounds(2000, 3000, 5000, 6000);
         final RelativeWindowBounds consoleBounds =

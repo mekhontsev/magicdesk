@@ -606,7 +606,7 @@ final class DesktopWindowTransitionController {
                     transition.finish(true);
                     if (BuiltInDesktopAppCatalog.remembersWindowState(task)) {
                         AppWindowStateStore.rememberMode(
-                                mAppProfile.windowReference(task),
+                                AppWindowKey.forDisplay(mRuntimeState.displayId(), mAppProfile.windowReference(task)),
                                 AppWindowState.Mode.FULLSCREEN);
                     }
                     completeFullscreen(state, pendingCompletion,
@@ -871,7 +871,7 @@ final class DesktopWindowTransitionController {
                 mTaskStates.state(task.taskId).persistentWindowBounds(bounds), workAreaBounds);
         if (relative != null) {
             AppWindowStateStore.rememberWindowed(
-                    mAppProfile.windowReference(task), relative);
+                    AppWindowKey.forDisplay(mRuntimeState.displayId(), mAppProfile.windowReference(task)), relative);
         }
     }
 

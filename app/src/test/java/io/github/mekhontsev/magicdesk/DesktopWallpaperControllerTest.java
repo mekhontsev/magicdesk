@@ -18,9 +18,9 @@ public final class DesktopWallpaperControllerTest {
     public final TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void systemWallpaperRequiresBothThePhoneScopeAndItsActualDisplay() {
-        assertTrue(WorkspaceWallpaperSource.supportsAndroid(WorkspaceWallpaperSource.PHONE, 0));
+        assertTrue(WorkspaceWallpaperSource.supportsAndroid(DesktopDisplayTarget.PHONE_SCOPE, 0));
         org.junit.Assert.assertFalse(WorkspaceWallpaperSource.supportsAndroid("workspace:hdmi", 0));
-        org.junit.Assert.assertFalse(WorkspaceWallpaperSource.supportsAndroid(WorkspaceWallpaperSource.PHONE, 4));
+        org.junit.Assert.assertFalse(WorkspaceWallpaperSource.supportsAndroid(DesktopDisplayTarget.PHONE_SCOPE, 4));
         org.junit.Assert.assertFalse(WorkspaceWallpaperSource.supportsAndroid(null, 0));
     }
 

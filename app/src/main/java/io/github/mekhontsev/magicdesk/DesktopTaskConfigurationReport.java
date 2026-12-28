@@ -88,7 +88,7 @@ final class DesktopTaskConfigurationReport {
             final int activeDesktopDisplayId) {
         final AppReference stateKey = AppProfile.current(
                 MagicDeskApplication.applicationContext()).windowReference(task);
-        final AppWindowState saved = AppWindowStateStore.load(stateKey);
+        final AppWindowState saved = AppWindowStateStore.load(AppWindowKey.forDisplay(task.displayId, stateKey));
         final AppPresentationProfile presentation =
                 AppPresentationProfileStore.load(stateKey == null ? null : stateKey.application);
         final DesktopTaskLaunchDiagnostics.Entry launch =

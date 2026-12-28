@@ -125,6 +125,7 @@ public final class WindowCompletionRegressionTest {
                 static class AppProfile { AppReference windowReference(Object task) { return new AppReference("0|example.app"); } }
                 final AppProfile mAppProfile = new AppProfile();
                 static class AppWindowState { enum Mode { FULLSCREEN } }
+                static class AppWindowKey { static AppReference forDisplay(int id, AppReference app) { return app; } }
                 static class AppWindowStateStore { static void rememberMode(AppReference key, AppWindowState.Mode mode) {} }
                 static class DesktopWindowTransitionRequest {
                     static DesktopWindowTransitionRequest enterAppFullscreen(int display, int task, Rect bounds, int density, String reason) { return new DesktopWindowTransitionRequest(); }

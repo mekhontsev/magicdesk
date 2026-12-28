@@ -8,19 +8,19 @@ import java.util.function.Consumer;
 
 final class AppWindowStateStore {
     private static final class Scope {
-        Map<AppReference, AppWindowState> changes = new LinkedHashMap<>();
-        final Map<AppReference, PendingModeUpdate> pending = new LinkedHashMap<>();
-        final Map<AppReference, Long> committed = new LinkedHashMap<>();
+        Map<AppWindowKey, AppWindowState> changes = new LinkedHashMap<>();
+        final Map<AppWindowKey, PendingModeUpdate> pending = new LinkedHashMap<>();
+        final Map<AppWindowKey, Long> committed = new LinkedHashMap<>();
     }
 
     static final class PendingModeUpdate {
         private final Scope scope;
-        final AppReference stateKey;
+        final AppWindowKey stateKey;
         final AppWindowState.Mode mode;
         final long sequence;
         private boolean cancelled;
 
-        private PendingModeUpdate(Scope scope, AppReference key, AppWindowState.Mode mode, long sequence) {
+        private PendingModeUpdate(Scope scope, AppWindowKey key, AppWindowState.Mode mode, long sequence) {
             this.scope = scope;
             this.stateKey = key;
             this.mode = mode;
@@ -32,21 +32,21 @@ final class AppWindowStateStore {
     private static final Object WRITE_LOCK = new Object();
     private static final Set<DesktopWorkspaceRuntime> OWNERS = new HashSet<>();
     private static final Scope USER = new Scope();
-    private static Map<AppReference, AppWindowState> flushing = Map.of();
+    private static Map<AppWindowKey, AppWindowState> flushing = Map.of();
     private static Scope active = USER;
     private static long nextSequence;
 
     private AppWindowStateStore() { }
 
     /** A null field means this edit did not change that preference. */
-    private static AppWindowState overlay(AppWindowState base, AppWindowState edit) {
+    static AppWindowState overlay(AppWindowState base, AppWindowState edit) {
         if (edit == null) return base;
         if (base == null || (edit.mode != null && edit.windowBounds != null)) return edit;
         return new AppWindowState(edit.mode != null ? edit.mode : base.mode,
                 edit.windowBounds != null ? edit.windowBounds : base.windowBounds);
     }
 
-    static AppWindowState load(AppReference key) {
+    static AppWindowState load(AppWindowKey key) {
         if (key == null) return null;
         AppWindowState edit;
         synchronized (STATE_LOCK) {
@@ -75,7 +75,7 @@ final class AppWindowStateStore {
 
     static boolean endSession(DesktopWorkspaceRuntime owner) {
         synchronized (WRITE_LOCK) {
-            final Map<AppReference, AppWindowState> snapshot;
+            final Map<AppWindowKey, AppWindowState> snapshot;
             synchronized (STATE_LOCK) {
                 if (!OWNERS.remove(owner) || !OWNERS.isEmpty()) return true;
                 if (active != USER) {
@@ -89,7 +89,7 @@ final class AppWindowStateStore {
         }
     }
 
-    static PendingModeUpdate beginModeUpdate(AppReference key, AppWindowState.Mode mode) {
+    static PendingModeUpdate beginModeUpdate(AppWindowKey key, AppWindowState.Mode mode) {
         if (key == null || mode == null) return null;
         synchronized (STATE_LOCK) {
             var update = new PendingModeUpdate(active, key, mode, ++nextSequence);
@@ -124,25 +124,25 @@ final class AppWindowStateStore {
         }
     }
 
-    static boolean rememberMode(AppReference key, AppWindowState.Mode mode) {
+    static boolean rememberMode(AppWindowKey key, AppWindowState.Mode mode) {
         if (key == null || mode == null) return false;
         return remember(null, states -> states.merge(key, new AppWindowState(mode, null), AppWindowStateStore::overlay));
     }
 
-    static boolean rememberWindowBounds(Map<AppReference, RelativeWindowBounds> boundsByApp) {
+    static boolean rememberWindowBounds(Map<AppWindowKey, RelativeWindowBounds> boundsByApp) {
         if (boundsByApp == null || boundsByApp.isEmpty()) return true;
-        Map<AppReference, RelativeWindowBounds> snapshot = new LinkedHashMap<>();
+        Map<AppWindowKey, RelativeWindowBounds> snapshot = new LinkedHashMap<>();
         boundsByApp.forEach((key, bounds) -> { if (key != null && bounds != null) snapshot.put(key, bounds); });
         return snapshot.isEmpty() || remember(null, states -> snapshot.forEach((key, bounds) ->
                 states.merge(key, new AppWindowState(null, bounds), AppWindowStateStore::overlay)));
     }
 
-    static boolean rememberWindowed(AppReference key, RelativeWindowBounds bounds) {
+    static boolean rememberWindowed(AppWindowKey key, RelativeWindowBounds bounds) {
         if (key == null || bounds == null) return false;
         return remember(null, states -> states.put(key, new AppWindowState(AppWindowState.Mode.WINDOWED, bounds)));
     }
 
-    private static boolean remember(Scope selected, Consumer<Map<AppReference, AppWindowState>> edit) {
+    private static boolean remember(Scope selected, Consumer<Map<AppWindowKey, AppWindowState>> edit) {
         synchronized (STATE_LOCK) {
             Scope scope = selected == null ? active : selected;
             if (scope == active && !OWNERS.isEmpty()) {
@@ -152,7 +152,7 @@ final class AppWindowStateStore {
             if (scope != USER) return false;
         }
         synchronized (WRITE_LOCK) {
-            final Map<AppReference, AppWindowState> snapshot;
+            final Map<AppWindowKey, AppWindowState> snapshot;
             synchronized (STATE_LOCK) {
                 if (active == USER && !OWNERS.isEmpty()) {
                     edit.accept(USER.changes);
@@ -165,15 +165,15 @@ final class AppWindowStateStore {
     }
 
     /** Both locks held. New edits must not inherit fields already being written. */
-    private static Map<AppReference, AppWindowState> detachUserChanges() {
+    private static Map<AppWindowKey, AppWindowState> detachUserChanges() {
         if (USER.changes.isEmpty()) return Map.of();
         flushing = USER.changes;
         USER.changes = new LinkedHashMap<>();
         return flushing;
     }
 
-    private static boolean persist(Map<AppReference, AppWindowState> snapshot,
-                                   Consumer<Map<AppReference, AppWindowState>> edit) {
+    private static boolean persist(Map<AppWindowKey, AppWindowState> snapshot,
+                                   Consumer<Map<AppWindowKey, AppWindowState>> edit) {
         boolean saved = false;
         try {
             saved = DesktopStateStore.update(state -> {

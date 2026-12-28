@@ -7,11 +7,10 @@ import android.view.Display;
 
 /** Local source selection, independent of portable theme documents and the shared wallpaper file. */
 record WorkspaceWallpaperSource(SharedPreferences preferences, String scope) {
-    static final String PHONE = "workspace:phone";
     private static final WorkspaceWallpaperSource MANAGED_ONLY = new WorkspaceWallpaperSource(null, null);
 
     static boolean supportsAndroid(String scope, int displayId) {
-        return PHONE.equals(scope) && displayId == Display.DEFAULT_DISPLAY;
+        return DesktopDisplayTarget.PHONE_SCOPE.equals(scope) && displayId == Display.DEFAULT_DISPLAY;
     }
 
     static WorkspaceWallpaperSource forHost(Context context) {

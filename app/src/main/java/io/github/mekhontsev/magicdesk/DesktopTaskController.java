@@ -313,11 +313,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                             final FrameworkTaskSnapshot task) {
                         final int displayId = task.displayId;
                         final Rect bounds = task.bounds;
-                        final AppReference stateKey = mAppProfile.windowReference(task);
                         if (!mRunning || displayId != mDisplayId) {
                             return;
                         }
                         mWindowTransitions.observeFreeformGeometry(previous, task);
+                        final AppWindowKey stateKey = AppWindowKey.forDisplay(displayId, mAppProfile.windowReference(task));
                         if (stateKey != null
                                 && !isLayoutOwned(task.taskId)
                                 && !mNativeWindowBounds
@@ -325,7 +325,6 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                                                 bounds)) {
                             mAppWindowStates.observe(
                                     stateKey,
-                                    displayId,
                                     bounds,
                                     mNativeWindowBounds
                                             .getTaskbarMaximizedBounds(),

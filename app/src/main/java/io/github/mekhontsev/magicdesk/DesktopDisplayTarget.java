@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 /** Immutable binding of a task workspace to its selected output. */
 final class DesktopDisplayTarget {
+    static final String PHONE_SCOPE = "workspace:phone";
     final int workspaceDisplayId;
     final DesktopDisplayOutput output;
 
@@ -60,6 +61,11 @@ final class DesktopDisplayTarget {
 
     boolean isDefaultWorkspace() {
         return workspaceDisplayId == 0;
+    }
+
+    String preferenceScope() {
+        if (isDefaultWorkspace()) return PHONE_SCOPE;
+        return output.profileKey.isEmpty() ? null : "workspace:" + output.profileKey;
     }
 
     boolean ownsWorkspace(final int displayId) {

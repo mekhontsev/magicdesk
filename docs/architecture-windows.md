@@ -257,15 +257,18 @@ the status-bar passthrough transport; phone recovery keeps the window-shell
 transport and its cancellation boundary. A failed available operation is not
 retried through another transport or privilege identity.
 
-`AppWindowStateStore` keeps one stable record per `AppReference`: the last explicit
-Windowed or Fullscreen choice and, independently, the last confirmed freeform
-bounds. Auto launch honors an explicit choice first and otherwise retains the
+`AppWindowStateStore` keys each record by `AppReference` and the target's
+stable workspace profile, independent of transient Android display IDs. It
+retains the last explicit Windowed or Fullscreen choice and, independently,
+the last confirmed freeform bounds. Auto launch honors an explicit choice
+first and otherwise retains the
 existing application-compatibility policy. The existing Shell task watcher
 emits an event when a task's observed freeform bounds or identity change;
 `AppWindowStateTracker` converts that event to relative bounds and coalesces a
 completed move or resize into one state write. This adds no polling loop.
 Bounds are resolved against the active desktop work area when a task is
-launched, restored, or moved to another display.
+launched, restored, or moved to another display. A move records the source
+position first and selects the destination's placement independently.
 
 `AppPresentationProfileStore` independently keeps an optional interface-scale
 percentage per profile-scoped `AppIdentity`. An absent profile means System: the task
