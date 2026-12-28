@@ -24,6 +24,9 @@ public interface PlatformProjectionDriver {
     /** Recovery only; must not acquire a Desktop or new projection ownership. */
     default void recoverInterruptedDesktopState() { }
 
+    /** Full process exit: release overrides and reject late acquisitions from Desktop. */
+    default boolean releaseDesktopStateForExit() { return true; }
+
     enum Transport {
         NONE,
         WIRED,

@@ -826,8 +826,11 @@ vendor casting protocols are not covered by that verification.
 The package's exact prior enabled/default state is journaled before mutation.
 An already-disabled package is not enabled on release, and later external state
 changes are not overwritten. Close restores the package before restoring caption
-privacy, before acknowledging completion. No saved firmware privacy preference
-is modified. Shared startup recovers an interrupted lease when access becomes
+privacy, before acknowledging completion. Full **Exit MagicDesk** releases
+projection overrides before disconnecting Shell even if a workspace could not
+close. Pending Desktop transitions cannot reacquire them during shutdown.
+No saved firmware privacy preference is modified. Shared startup recovers an
+interrupted lease when access becomes
 ready without initializing Desktop; an application crash can therefore leave
 the package disabled until MagicDesk next starts with privileged access.
 

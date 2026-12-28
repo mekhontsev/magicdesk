@@ -20,6 +20,7 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
     private static final String RESTORE = "package_restore_state";
     private Set<NubiaCaptionVisibilityManager.Transport> mTransports = Set.of();
     private Boolean mSessionEnabled;
+    private boolean mExiting;
     private boolean mLastSuccess = true;
     private String mError = "";
 
@@ -32,6 +33,7 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
     @Override public boolean reset() { return preferences().edit().remove(ENABLED).commit(); }
 
     synchronized boolean setTransports(final Set<NubiaCaptionVisibilityManager.Transport> targets) {
+        if (mExiting && !targets.isEmpty()) { return false; }
         if (targets.equals(mTransports) && mLastSuccess && mSessionEnabled != null) {
             return true;
         }
@@ -63,6 +65,12 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
     synchronized void recover() {
         // A reconnect in this process must not undo a live session's ownership.
         if (mTransports.isEmpty()) { setTransports(Set.of()); }
+    }
+
+    synchronized boolean releaseForExit() {
+        // A pending Desktop transition can outlive a refused close.
+        mExiting = true;
+        return setTransports(Set.of());
     }
 
     synchronized String diagnosticSummary() {

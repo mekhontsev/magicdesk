@@ -7,6 +7,7 @@ public final class NubiaProjectionDesktopStateTest {
         RuntimeSourceFixture.verify("""
                 private Set<NubiaCaptionVisibilityManager.Transport> mTransports = Set.of();
                 private Boolean mSessionEnabled;
+                private boolean mExiting;
                 private boolean mLastSuccess = true;
                 private String mError = "";
                 static final List<String> events = new ArrayList<>();
@@ -50,8 +51,24 @@ public final class NubiaProjectionDesktopStateTest {
                     check(events.equals(List.of("release", "captions")), "failed close not recovered");
                     events.clear(); new Fixture().recover();
                     check(events.equals(List.of("release", "captions")), "startup acquired a new session");
+
+                    configured = true;
+                    for (boolean unavailable : List.of(false, true)) {
+                        Fixture exiting = new Fixture();
+                        check(exiting.setTransports(wired), "failed to start before exit");
+                        events.clear(); failRelease = unavailable;
+                        check(exiting.releaseForExit() == !unavailable, "wrong exit result");
+                        check(events.equals(unavailable ? List.of("release") : List.of("release", "captions")),
+                                "exit skipped a live transport or restored captions too early");
+                        events.clear(); failRelease = false;
+                        check(!exiting.setTransports(both) && events.isEmpty(), "late start acquired a lease");
+                        if (unavailable) {
+                            exiting.recover();
+                            check(events.equals(List.of("release", "captions")), "exit blocked recovery");
+                        }
+                    }
                 }
                 """ + RuntimeSourceFixture.methods("platform/nubia/NubiaProjectionDesktopState",
-                        "setTransports", "recover"));
+                        "setTransports", "recover", "releaseForExit"));
     }
 }

@@ -16,6 +16,7 @@ final class NubiaProjectionDriver implements PlatformProjectionDriver {
 
     @Override public DesktopOption desktopOption() { return DESKTOP_STATE; }
     @Override public void recoverInterruptedDesktopState() { DESKTOP_STATE.recover(); }
+    @Override public boolean releaseDesktopStateForExit() { return DESKTOP_STATE.releaseForExit(); }
 
     @Override
     public boolean hasWirelessConnectionUi(final Context context) {

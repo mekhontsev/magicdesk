@@ -8,7 +8,8 @@ final class MagicDeskExitCoordinator {
         RESTORE_HARDWARE,
         RESTORE_PHONE_SCREEN,
         CLOSE_DESKTOP,
-        CLEAN_PHONE_TASKS
+        CLEAN_PHONE_TASKS,
+        RELEASE_PROJECTION
     }
 
     interface Callback {
@@ -27,6 +28,8 @@ final class MagicDeskExitCoordinator {
         void closeDesktop(Callback callback);
 
         void cleanPhoneTasks(Callback callback);
+
+        void releaseProjection(Callback callback);
 
         void finishExit();
     }
@@ -58,7 +61,11 @@ final class MagicDeskExitCoordinator {
                                 () -> runStep(
                                         Step.CLEAN_PHONE_TASKS,
                                         mOperations::cleanPhoneTasks,
-                                        mOperations::finishExit))));
+                                        this::releaseProjection))));
+    }
+
+    private void releaseProjection() {
+        runStep(Step.RELEASE_PROJECTION, mOperations::releaseProjection, mOperations::finishExit);
     }
 
     private void runStep(

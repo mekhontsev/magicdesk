@@ -121,6 +121,19 @@ final class MagicDeskSessionController {
                     }
 
                     @Override
+                    public void releaseProjection(final MagicDeskExitCoordinator.Callback callback) {
+                        TaskCommandQueue.execute(() -> {
+                            boolean released = false;
+                            try {
+                                released = mPlatform.projection().releaseDesktopStateForExit();
+                            } catch (RuntimeException error) {
+                                Log.w(TAG, "Projection cleanup failed", error);
+                            }
+                            callback.onComplete(released);
+                        });
+                    }
+
+                    @Override
                     public void finishExit() {
                         MagicDeskSessionController.this.finishExit();
                     }
@@ -341,6 +354,12 @@ final class MagicDeskSessionController {
                 reportExitFailure(
                         "EXIT-006",
                         "Could not fully restore phone desktop state",
+                        error);
+                break;
+            case RELEASE_PROJECTION:
+                reportExitFailure(
+                        "EXIT-012",
+                        "Could not restore projection state",
                         error);
                 break;
             default:

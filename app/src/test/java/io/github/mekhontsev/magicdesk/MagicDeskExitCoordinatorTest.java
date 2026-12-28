@@ -12,6 +12,19 @@ import java.util.Set;
 
 public final class MagicDeskExitCoordinatorTest {
     @Test
+    public void refusedDesktopCloseStillWaitsForProjectionReleaseBeforeShutdown() {
+        final var operations = new FakeOperations(false);
+        operations.deferProjection = true;
+        new MagicDeskExitCoordinator(operations, (step, error) -> {}).start();
+
+        assertEquals(List.of("close", "hardware", "screen", "phone", "projection"), operations.calls);
+        operations.pendingProjection.onComplete(true);
+        operations.pendingProjection.onComplete(false);
+        assertEquals(List.of("close", "hardware", "screen", "phone", "projection", "finish"),
+                operations.calls);
+    }
+
+    @Test
     public void everyCleanupFailureStillReachesFinish() {
         final FakeOperations operations = new FakeOperations(false);
         final Set<MagicDeskExitCoordinator.Step> failures = EnumSet.noneOf(
@@ -23,7 +36,7 @@ public final class MagicDeskExitCoordinatorTest {
                 .start();
 
         assertEquals(
-                List.of("close", "hardware", "screen", "phone", "finish"),
+                List.of("close", "hardware", "screen", "phone", "projection", "finish"),
                 operations.calls);
         assertEquals(EnumSet.allOf(MagicDeskExitCoordinator.Step.class), failures);
         assertTrue(operations.finished);
@@ -40,7 +53,7 @@ public final class MagicDeskExitCoordinatorTest {
                 .start();
 
         assertEquals(
-                List.of("close", "hardware", "screen", "phone", "finish"),
+                List.of("close", "hardware", "screen", "phone", "projection", "finish"),
                 operations.calls);
         assertEquals(
                 List.of(MagicDeskExitCoordinator.Step.RESTORE_HARDWARE),
@@ -54,7 +67,8 @@ public final class MagicDeskExitCoordinatorTest {
             new MagicDeskExitCoordinator(operations, (step, error) -> {
                 throw new IllegalStateException("status UI closed");
             }).start();
-            assertEquals(List.of("close", "hardware", "screen", "phone", "finish"), operations.calls);
+            assertEquals(List.of("close", "hardware", "screen", "phone", "projection", "finish"),
+                    operations.calls);
         }
     }
 
@@ -63,6 +77,8 @@ public final class MagicDeskExitCoordinatorTest {
         final List<String> calls = new ArrayList<>();
         final boolean throwFirst;
         boolean finished;
+        boolean deferProjection;
+        MagicDeskExitCoordinator.Callback pendingProjection;
 
         FakeOperations(final boolean throwFirst) {
             this.throwFirst = throwFirst;
@@ -93,6 +109,13 @@ public final class MagicDeskExitCoordinatorTest {
         public void cleanPhoneTasks(final MagicDeskExitCoordinator.Callback callback) {
             calls.add("phone");
             callback.onComplete(throwFirst);
+        }
+
+        @Override
+        public void releaseProjection(final MagicDeskExitCoordinator.Callback callback) {
+            calls.add("projection");
+            if (deferProjection) pendingProjection = callback;
+            else callback.onComplete(throwFirst);
         }
 
         @Override
