@@ -11,6 +11,7 @@ Termux, a DRM device, or EGL. The Android baseline is API 30.
 - [Application startup](#application-startup) and [rendering](#rendering)
 - [Viewers and offscreen sessions](#viewers-and-offscreen-sessions)
 - [Linux buffer import](#linux-buffer-import)
+- [Video decoding](#video-decoding)
 - [Protocol adapters](#protocol-adapters)
 - [Completion and failure](#completion-and-failure)
 - [Validation](#validation)
@@ -377,6 +378,70 @@ This applies to individual applications and whole-desktop viewers.
 [X11](x11.md#interface-scale) has one DPI per server;
 [Wayland](wayland.md) has a scale per application output. Integrated shell
 surfaces follow their Android layout scope instead.
+
+## Video Decoding
+
+Linux video decoding is independent of the viewer and Android display
+renderer. It requires a compatible Shroot render node, the guest VA-API
+driver and an Android hardware decoder. Installing the APK alone does not
+install the guest libraries. Select Turnip or PanVK in ShrootKit to build
+the private stack, including on resume. See the [guest probes](../native/video/tests/README.md)
+for profile checks and independent software comparisons.
+
+**Settings > Linux graphics > Hardware video decoding for Shroot** is on by
+default. Turn it off to compare playback without Android hardware decoding.
+Start a new User or Shell session after changing it. For manual commands
+open a new console; for a Linux desktop, log out and start it again. Existing
+sessions keep their original choice even if they first play video later.
+The switch does not change Mesa, the display renderer or the installed
+libraries. An application decides whether to use VA-API or fall back to
+software. Each Linux Capsule has its own switch under **Linux settings**.
+With the provider disabled, the graphics stack can still use DMA-BUF
+discovery but Shroot does not publish its queue-capable PCI adapter. A
+software decoder selected by one application does not affect other clients.
+
+The executor admits only its own UID on a private packet socket. For User,
+MagicDesk owns both admission and MediaCodec. For Shell, the command service
+hands off accepted sockets to MagicDesk; the decoder still runs as the app.
+A Linux Capsule owns both under its own UID without connecting to MagicDesk.
+Neither User nor a capsule needs Shizuku. The provider does not grant access
+to other services or require the guest command bridge.
+
+The guest queries hardware support before exposing a VA profile. On first
+use the provider checks each candidate with a single coded picture. It must
+return a readable YUV_420_888 image with the expected timestamp, crop and
+chroma values without another input or end-of-stream. VA clients own presentation order. Android
+decoders that hold pictures for reordering need a supported coded-order
+control; the low-latency feature alone does not guarantee this behavior.
+
+VA supplies pictures on demand, not at a declared playback rate. A client
+can wait for each surface before submitting the next picture. Where the
+codec publishes a measured rate range for the requested size, the provider
+uses its upper estimate as an optional `operating-rate` scheduling hint
+after startup. This does not set playback speed, advertise a frame rate
+to the guest or require the codec to honor the hint.
+
+The driver accepts eight-bit 4:2:0 video. Profile support is not a guarantee
+that every stream can be reconstructed from VA parameters:
+
+- VP9 Profile 0 includes materialization of hidden reference pictures.
+- H.264 Constrained Baseline, Main and High require progressive pictures
+  and picture order count type 0 or 2.
+- HEVC Main accepts one temporal layer with reference sets in the slices.
+  VA supplies counts but not the contents of sets indexed from the SPS.
+- AV1 Profile 0 supports key and inter pictures without film grain or
+  super-resolution. The next input map identifies the updated reference
+  slots. An early reader receives the frame immediately; if later needed,
+  the decoder updates its references without writing to the exported frame.
+
+Each VA context owns one codec queue. Submission and completion are distinct:
+the client can export a DMA-BUF while a decode is running, but must call
+`vaSyncSurface` before reading it. The provider copies planar or interleaved
+image rows to linear NV12 under DMA-BUF write synchronization. It returns
+the packet and surface together. Reusing the packet, reading the surface or
+destroying its context waits for the outstanding decode. Exported handles
+outlive the decoder. This is not zero-copy decoding. Successful decode does
+not establish GPU import, browser composition or display cadence.
 
 ## Linux Buffer Import
 

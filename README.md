@@ -152,8 +152,8 @@ identity. The default Desktop folder is the `Desktop` directory in the app's And
 
 External applications receive scoped content-URI grants for selected files,
 never the shell identity. Files, terminals, Desktop and Android sharing use the
-same content model. Full work-profile and Private Space support remain unverified
-or incomplete; profile-qualified identities alone do not establish that support.
+same content model. Support for [work profiles and Private Space](docs/compatibility.md#known-limitations)
+is limited.
 
 ### A Full Terminal, With Or Without Desktop
 
@@ -212,12 +212,14 @@ chroot. No separate Termux:X11 APK is needed.
 Use a **User** console to run Linux under MagicDesk's own Android UID, without
 Shizuku, Android root, Termux or a VM. A **Shell** console uses the authorized
 command service, normally UID 2000. Each has its own library of distributions.
-MagicDesk supplies the terminal, graphics, audio, Android file access and
-[USB device sharing](docs/shroot.md#usb-devices);
+MagicDesk supplies the terminal, graphics, audio, Android file access,
+[USB device sharing](docs/shroot.md#usb-devices) and
+[hardware video decoding](#hardware-video-decoding).
 [Shroot](https://github.com/mekhontsev/shroot) runs the Linux programs.
 
-User mode can run more than command-line tools: Alpine under an ordinary app
-UID runs k3s and Chromium with its sandbox enabled and software rendering.
+In **User** mode, you can run Chromium with its sandbox enabled or host
+Linux services such as k3s.
+
 Environments under one Android UID are not a security boundary for untrusted
 code. To give a distribution its own Android UID, create a
 [Linux Capsule](#linux-and-native-capsules).
@@ -277,8 +279,8 @@ recipe's helpers and reruns package setup without importing a new root filesyste
 Omit `--gui` to keep the installed desktop. Use the same command to
 [resume an interrupted installation](docs/shroot.md#resume-an-interrupted-installation).
 
-For a Kubernetes lab, run a Debian server and an Alpine agent on the same
-phone. Start with the [MagicDesk k3s setup](docs/shroot.md#k3s).
+For a Kubernetes lab, run a [k3s server](docs/shroot.md#k3s) and an agent
+in separate Linux environments on the same phone.
 For other workloads, see [what Shroot runs](https://github.com/mekhontsev/shroot#what-it-runs).
 
 ### Installed Apps In Start
@@ -482,6 +484,24 @@ Shroot graphical sessions also receive supported Android gamepads, including
 buttons, axes, hotplug and rumble, through a launch-scoped bridge. Input follows
 the focused host window. See [gamepad support and limits](docs/gamepads.md).
 
+### Hardware Video Decoding
+
+MagicDesk connects **VA-API** in Shroot to Android's MediaCodec so Linux
+apps such as FFmpeg can use the phone's hardware video decoders. Compatible
+builds of Firefox and Chromium can use the same driver with their sandboxes
+enabled and no special launch flags.
+
+ShrootKit installs the VA-API driver with **Turnip** or **PanVK**. To
+[update an existing environment](#install-linux), run ShrootKit with
+`--resume --gpu turnip` or `--resume --gpu panvk`. Updating the APK alone
+does not install the driver.
+
+**Settings > Linux graphics > Hardware video decoding for Shroot** is on by
+default for User and Shell. Each Linux Capsule has its own switch under
+**Linux settings**. Changes apply to new sessions. Support for VP9, H.264,
+HEVC and AV1 depends on the device, application and
+[video profile](docs/graphics.md#video-decoding).
+
 ### Linux Shell Components
 
 An explicitly bound graphical session can contribute X11 dock/desktop windows
@@ -614,9 +634,9 @@ Desktop, complete **Settings > Device setup**, then select the display and
 **Start desktop**. Reboot only if setup requests it, and restart Shizuku afterward.
 
 Follow [Getting started](docs/getting-started.md) for the complete sequence.
-Android 11-13 still need device validation. Android 14 has partial shared-service
-coverage. See [compatibility](docs/compatibility.md) and
-[API boundaries](docs/runtime-api-levels.md).
+On Android 11-14, use **Apps** to open terminals and Linux applications
+without managed Desktop. See [device compatibility](docs/compatibility.md)
+and [requirements by Android version](docs/runtime-api-levels.md#supported-contract).
 
 ## Input And Optional Features
 

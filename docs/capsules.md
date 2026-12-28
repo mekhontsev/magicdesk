@@ -90,6 +90,12 @@ capsule's notification. Closing a viewer does not end the Linux session.
 After the session ends, choose **New terminal** or **Run startup command**.
 Changing startup settings does not replace a running session.
 
+**Linux settings > Hardware video decoding for Shroot** lets new Linux
+sessions use the capsule's own Android decoders when supported. It is
+enabled by default and independent of MagicDesk's setting. The distribution
+needs the [VA-API driver](graphics.md#video-decoding); an active session
+keeps its choice until it ends.
+
 ## Receive A Share
 
 Choose **Share** in Android, select an initialized Linux Capsule and confirm the
