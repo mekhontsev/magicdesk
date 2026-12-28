@@ -330,6 +330,9 @@ final class DesktopSelfTestWindowSuite {
         check(result, "TASKBAR-EDGE-001", "Reveal a fullscreen panel by hover and hide it on exit",
                 () -> DesktopSelfTestInputSuite.verifyTaskbarEdgeReveal(targetDisplayId, captureSource,
                         DesktopSelfTestFixtureAppearance.PRIMARY));
+        // Keep the first plane occupied: an idle plane previously used for a
+        // freeform transition can mask a missing mode on a direct launch.
+        verifyDirectFullscreenSwitch(result, targetDisplayId, targetFixtureTaskId);
         require(result, "WINDOW-004", "Restore freeform window", () -> {
             ShellAccess.run(TaskRepository.createFreeformTransitionCommand(
                     targetDisplayId, targetFixtureTaskId, windowBounds));
@@ -411,6 +414,45 @@ final class DesktopSelfTestWindowSuite {
                 token,
                 settledGeometry);
         DesktopSelfTestTaskStackGuard.finish(result);
+    }
+
+    private static void verifyDirectFullscreenSwitch(DesktopSelfTestResult result, int displayId,
+            int peerId) throws AbortSelfTest {
+        final var peer = require(result, "FULLSCREEN-DIRECT-PEER", "Capture the fullscreen peer",
+                () -> DesktopSelfTestTaskHierarchy.inspect(displayId, peerId));
+        int firstArea = -1;
+        for (String stage : new String[]{"FULLSCREEN-DIRECT", "FULLSCREEN-REUSE"}) {
+            final int expectedArea = firstArea;
+            final var direct = require(result, stage + "-LAUNCH",
+                    "Launch directly into the available fullscreen plane", () -> {
+                final int taskId = DesktopSelfTestInputSuite.launchDirectFullscreenFixture(displayId);
+                final var task = DesktopSelfTestTaskHierarchy.inspect(displayId, taskId);
+                if (taskId == peerId || task.featureId == peer.featureId) {
+                    throw new IOException("Direct launch reused its peer: " + task);
+                }
+                if (expectedArea >= 0 && task.featureId != expectedArea) {
+                    throw new IOException("Closed plane " + expectedArea + " was not reused: " + task);
+                }
+                return task;
+            });
+            firstArea = direct.featureId;
+            require(result, stage + "-SWITCH", "Switch fullscreen peers without changing planes", () -> {
+                for (int target : new int[]{peerId, direct.taskId}) {
+                    DesktopSelfTestInputSuite.focusTaskThroughDesktop(displayId, target);
+                    waitForFrontTask(displayId, target);
+                    DesktopSelfTestInputSuite.waitForTaskInputFocus(displayId, target);
+                    DesktopSelfTestTasks.waitForStableFullscreenTask(displayId, direct.taskId, direct.featureId);
+                    DesktopSelfTestTasks.waitForStableFullscreenTask(displayId, peerId, peer.featureId);
+                }
+                return "peer=" + peerId + ", direct=" + direct.taskId;
+            });
+            require(result, stage + "-CLOSE", "Close fullscreen and hand input back to its peer", () -> {
+                closeTaskThroughDesktop(displayId, direct.taskId);
+                waitForFrontTask(displayId, peerId);
+                DesktopSelfTestInputSuite.waitForTaskInputFocus(displayId, peerId);
+                return DesktopSelfTestTasks.waitForStableFullscreenTask(displayId, peerId, peer.featureId);
+            });
+        }
     }
 
     private static void awaitFreeformWorkspace(int displayId, int hostId, int taskId, Rect bounds)

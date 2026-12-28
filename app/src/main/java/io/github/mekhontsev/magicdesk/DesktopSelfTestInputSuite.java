@@ -1439,30 +1439,24 @@ final class DesktopSelfTestInputSuite {
                 reason);
     }
 
+    static int launchDirectFullscreenFixture(final int displayId) throws IOException {
+        final String token = "direct-fullscreen-" + Long.toHexString(System.nanoTime());
+        final Intent intent = TaskDisplayAreaLaunchCommand.createSelfTestIntent(
+                displayId, token, false, DesktopSelfTestFixtureAppearance.TRANSITION);
+        final int taskId = MagicDeskRuntime.launchFullscreenTask(
+                displayId, intent, DesktopTaskDensity.INHERIT);
+        waitForTask(displayId, FIXTURE_CLASS, task -> task.taskId == taskId
+                && task.visible && "fullscreen".equals(task.windowingMode));
+        waitForFrontTask(displayId, taskId);
+        return taskId;
+    }
+
     private static void runDirectFullscreenBackTest(
             final DesktopSelfTestResult result,
             final int displayId) {
         final String launchCode = "FULLSCREEN-LIFECYCLE-005";
-        final Integer taskId = check(result, launchCode, "Launch a fullscreen task directly", () -> {
-            final String token = "direct-fullscreen-"
-                    + Long.toHexString(System.nanoTime());
-            final Intent intent = TaskDisplayAreaLaunchCommand
-                    .createSelfTestIntent(
-                            displayId,
-                            token,
-                            false,
-                            DesktopSelfTestFixtureAppearance.TRANSITION);
-            final int launchedId = MagicDeskRuntime.launchFullscreenTask(
-                    displayId, intent, DesktopTaskDensity.INHERIT);
-            waitForTask(
-                    displayId,
-                    FIXTURE_CLASS,
-                    task -> task.taskId == launchedId
-                            && task.visible
-                            && "fullscreen".equals(task.windowingMode));
-            waitForFrontTask(displayId, launchedId);
-            return launchedId;
-        }, id -> "task=" + id + "/fullscreen/visible");
+        final Integer taskId = check(result, launchCode, "Launch a fullscreen task directly",
+                () -> launchDirectFullscreenFixture(displayId), id -> "task=" + id + "/fullscreen/visible");
         if (taskId == null) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
                     "FULLSCREEN-LIFECYCLE-006",

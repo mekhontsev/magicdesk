@@ -101,7 +101,10 @@ where ordinary roots meet an organizer task area. It persists with an idle
 reusable plane and is removed after that plane. Removal verifies its Binder
 launch cookie, task identity and absence of children.
 The internal anchor is launched behind the foreground task before its plane
-is created, then reparented into that plane in one atomic preparation. Boundary
+is created. One atomic preparation sets the plane's own fullscreen mode and
+reparents the anchor into it. Android can clear a task's mode override when
+raising it. The task must then inherit fullscreen from its plane, even on the
+first direct launch into a freeform workspace. Boundary
 registration follows population; Activity-start callbacks never need to launch
 an anchor into an empty plane while rearranging existing roots.
 
@@ -849,7 +852,11 @@ or failed registration finishes the anchor rather than leaving an input
 blocker. Activity recreation repeats registration; plane reuse needs no new
 observer, timer, or transaction. An explicit close
 makes the source plane non-focusable, selects the successor, and confirms input
-focus before removing the now-background application task. Application-initiated
+focus before removing the now-background application task. The handoff has
+already lowered the plane. After removal, the successor's surface commit
+includes the idle plane without a second hierarchy change. Both release and
+reuse verify the anchor and absence of other children in one task snapshot.
+Application-initiated
 removal submits the same handoff from `onTaskRemovalStarted` without waiting
 inside the framework callback. If Android has already selected HOME, the
 handoff requires the closing task to own the foremost committed plane above

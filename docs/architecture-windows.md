@@ -208,6 +208,9 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   focus, single-task restore and close, direct fullscreen launches,
   system-Back removal, survivor visibility and parent continuity, structural
   task isolation, inactive-area ordering, and abrupt display removal.
+  `FULLSCREEN-DIRECT-*` and `FULLSCREEN-REUSE-*` keep one peer fullscreen
+  while a second task launches directly, switches away and back, then closes.
+  The next launch must reuse the released plane and leave the peer in its own.
   `FULLSCREEN-MIXED-001` additionally verifies the durable
   fullscreen/freeform/fullscreen visual order through the production Alt+Tab
   and task-focus routes. `FULLSCREEN-PLANE-EXIT-001` through `004` additionally

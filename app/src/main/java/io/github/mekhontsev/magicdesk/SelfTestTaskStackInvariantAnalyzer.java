@@ -361,6 +361,8 @@ final class SelfTestTaskStackInvariantAnalyzer {
 
     private static boolean isFullscreenHierarchyStage(final String stage) {
         return stage.startsWith("FULLSCREEN-LIFECYCLE-")
+                || stage.startsWith("FULLSCREEN-DIRECT-")
+                || stage.startsWith("FULLSCREEN-REUSE-")
                 || (stage.startsWith("NATIVE-FULLSCREEN-") && stage.endsWith("-ENTER"))
                 || "WINDOW-003".equals(stage)
                 || "WINDOW-020-PREPARE".equals(stage)
@@ -374,7 +376,7 @@ final class SelfTestTaskStackInvariantAnalyzer {
                 || "FULLSCREEN-LIFECYCLE-005".equals(stage)) {
             return 1;
         }
-        if (stage.startsWith("WINDOW-020")) {
+        if (stage.startsWith("WINDOW-020") || isDirectFullscreenSwitch(stage)) {
             return 2;
         }
         return 0;
@@ -382,8 +384,13 @@ final class SelfTestTaskStackInvariantAnalyzer {
 
     private static boolean isStableFullscreenSwitchStage(
             final String stage) {
-        return stage.startsWith("WINDOW-020-PEER-")
+        return isDirectFullscreenSwitch(stage)
+                || stage.startsWith("WINDOW-020-PEER-")
                 || "WINDOW-020-RETURN".equals(stage);
+    }
+
+    private static boolean isDirectFullscreenSwitch(String stage) {
+        return "FULLSCREEN-DIRECT-SWITCH".equals(stage) || "FULLSCREEN-REUSE-SWITCH".equals(stage);
     }
 
     private void observeFullscreenParents(final Snapshot snapshot) {

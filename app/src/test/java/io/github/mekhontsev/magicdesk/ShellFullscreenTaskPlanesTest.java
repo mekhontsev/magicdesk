@@ -114,15 +114,18 @@ public final class ShellFullscreenTaskPlanesTest {
     }
 
     @Test
-    public void createsAnchorBeforePublishingAnOrganizerPlane() throws Exception {
+    public void populatesFullscreenPlaneBeforePublishingItForAnyLaunch() throws Exception {
         final String source = RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "acquirePlane");
         final int launch = source.indexOf(".launchFullscreenTaskBehind(");
         final int create = source.indexOf("TaskDisplayAreaHandle.createWithSurface(");
         final int populate = source.indexOf("windowing.reparent(populate, anchorToken, plane.token()");
+        final int mode = source.indexOf("windowing.setWindowingMode(populate, plane.token(), WINDOWING_MODE_FULLSCREEN)");
         final int commit = source.indexOf("windowing.transactionClass(), populate)");
         final int publish = source.indexOf("mLaunchGuard.add(");
         org.junit.Assert.assertTrue(launch >= 0 && launch < create && create < populate
                 && populate < commit && commit < publish);
+        org.junit.Assert.assertTrue("A new plane must not inherit a freeform workspace mode",
+                create < mode && mode < commit);
     }
 
     @Test

@@ -5,7 +5,9 @@ import org.junit.Test;
 public final class FullscreenReservationRegressionTest {
     @Test public void parkedPlaneParticipatesInTheFinalSurfaceCommit() throws Exception {
         RuntimeSourceFixture.verify("""
-                static class TaskDisplayAreaHandle { Object token() { return this; } }
+                static class TaskDisplayAreaHandle { Object token() { return this; } int featureId() { return 50; } }
+                static final String TAG = "test";
+                static class Log { static void w(String tag, String message, Throwable error) {} }
                 static class FrameworkWindowingApi {
                     Object newTransaction() { return this; }
                     Class<?> transactionClass() { return Object.class; }
@@ -24,11 +26,15 @@ public final class FullscreenReservationRegressionTest {
                 final List<TaskDisplayAreaHandle> mAvailablePlanes = new ArrayList<>();
                 final Map<Integer, Integer> mCommittedPlaneLayers = Map.of(42, 1);
                 final Map<Integer, TaskDisplayAreaHandle> mPlanes = new HashMap<>();
+                final Map<Integer, Float> mRestoreScales = new HashMap<>();
+                final List<Integer> mPlaneOrder = new ArrayList<>();
                 final int mDisplayId = 7;
                 final TaskDisplayAreaHandle idle = new TaskDisplayAreaHandle();
                 int surfaceCommits;
-                void requirePlaneAnchor(Object service, int display, TaskDisplayAreaHandle plane) { }
-                void requireEmptyPlane(Object service, int display, TaskDisplayAreaHandle plane) { }
+                List<Integer> children = List.of();
+                List<Integer> unexpectedPlaneChildren(Object service, int display, TaskDisplayAreaHandle plane) {
+                    return children;
+                }
                 void applySurfaceLayers(Map<Integer, Integer> layers, Map<Integer, TaskDisplayAreaHandle> planes) {
                     check(ShellWindowTransitionExecutor.committed, "surfaces preceded hierarchy commit");
                     check(mAvailablePlanes.contains(idle), "newly idle plane omitted from final composition");
@@ -46,8 +52,23 @@ public final class FullscreenReservationRegressionTest {
                     check(f.surfaceCommits == 1 && f.mAvailablePlanes.size() == 1, "parking did not commit once");
                     f.parkPlane(f, f.idle);
                     check(f.mAvailablePlanes.size() == 1, "duplicate free slot published");
+
+                    Fixture close = new Fixture();
+                    ShellWindowTransitionExecutor.committed = false;
+                    close.mPlanes.put(9, close.idle);
+                    close.children = List.of(12);
+                    close.releasePlane(close, 9, true);
+                    check(close.mAvailablePlanes.isEmpty() && close.mPlanes.get(12) == close.idle,
+                            "a surviving child lost its plane");
+                    close.children = List.of();
+                    close.releasePlane(close, 12, true);
+                    close.releasePlane(close, 12);
+                    check(close.mAvailablePlanes.equals(List.of(close.idle)), "closed plane not released exactly once");
+                    check(!ShellWindowTransitionExecutor.committed && close.surfaceCommits == 0,
+                            "handoff already lowered the plane; successor owns final composition");
                 }
-                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "parkPlane"));
+                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes", "parkPlane", "releasePlane",
+                        "requireEmptyPlane", "retainObservedPlaneChildren", "retirePlaneRecord"));
     }
 
     @Test

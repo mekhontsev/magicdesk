@@ -236,7 +236,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final boolean belowHome = taskPosition < hostPosition;
             final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
             final Object transaction = windowing.newTransaction();
-            windowing.setWindowingMode(transaction, acquired.token(), WINDOWING_MODE_FULLSCREEN);
             windowing.setFocusable(transaction, acquired.token(), entering.focused);
             windowing.reparent(transaction,
                     HiddenTaskApi.getTaskToken(entering.task), acquired.token(), true);
@@ -611,7 +610,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
         prepareLaunch(service, displayId);
         if (!mAvailablePlanes.isEmpty()) {
             final TaskDisplayAreaHandle plane = mAvailablePlanes.remove(0);
-            requirePlaneAnchor(service, displayId, plane);
             requireEmptyPlane(service, displayId, plane);
             mLaunchGuard.protect();
             return plane;
@@ -646,6 +644,9 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             mPlaneSeparators.put(plane, separator);
             mPlaneAnchorTaskIds.put(plane, anchorTaskId);
             final Object populate = windowing.newTransaction();
+            // Android can clear a child's mode override when it is raised.
+            // Even the first direct launch must inherit fullscreen, never freeform.
+            windowing.setWindowingMode(populate, plane.token(), WINDOWING_MODE_FULLSCREEN);
             windowing.reparent(populate, anchorToken, plane.token(), false);
             windowing.setFocusable(populate, anchorToken, false);
             windowing.setIgnoreOrientationRequest(populate, plane.token(), true);
@@ -959,8 +960,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                     : acquiredPlanes.entrySet()) {
                 final Object planeToken = entry.getValue().token();
                 windowing.setFocusable(transaction, planeToken, true);
-                windowing.setWindowingMode(
-                        transaction, planeToken, WINDOWING_MODE_FULLSCREEN);
                 if (forceEnteringFullscreen
                         && entry.getKey().intValue() == enteringTaskId) {
                     DesktopTaskDensity.apply(
@@ -1703,7 +1702,9 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
         windowing.reorder(closeTransaction, focusToken, true, true);
         ShellWindowTransitionExecutor.applySynchronized(
                 service, transactionClass, closeTransaction);
-        retirePlaneRecord(closingTaskId);
+        // The handoff already lowered the plane. Repeating that transaction
+        // after removal can move focus from the successor back to HOME.
+        releasePlane(service, closingTaskId, true);
         if (focusPlane != null) {
             mPlaneOrder.remove(Integer.valueOf(focusTaskId));
             mPlaneOrder.add(Integer.valueOf(focusTaskId));
@@ -2069,14 +2070,14 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final int displayId,
             final TaskDisplayAreaHandle plane)
             throws ReflectiveOperationException {
-        final Integer anchorTaskId = mPlaneAnchorTaskIds.get(plane);
+        final var tasks = new HiddenTaskApi.DisplayTasks(service, displayId);
+        final int anchorTaskId = requirePlaneAnchor(tasks, plane);
         final List<Integer> taskIds = new ArrayList<>();
-        for (final Object task : HiddenTaskApi.getTasks(service, displayId)) {
+        for (final Object task : tasks.all()) {
             final int taskId = HiddenTaskApi.getTaskId(task);
             if (HiddenTaskApi.requireTaskDisplayAreaFeatureId(task)
                             == plane.featureId()
-                    && (anchorTaskId == null
-                            || taskId != anchorTaskId.intValue())) {
+                    && taskId != anchorTaskId) {
                 taskIds.add(Integer.valueOf(taskId));
             }
         }
@@ -2084,6 +2085,10 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
     }
 
     private void releasePlane(final Object service, final int taskId) {
+        releasePlane(service, taskId, false);
+    }
+
+    private void releasePlane(Object service, int taskId, boolean afterHandoff) {
         final TaskDisplayAreaHandle plane = retirePlaneRecord(taskId);
         if (plane == null) {
             return;
@@ -2092,7 +2097,13 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             return;
         }
         try {
-            parkPlane(service, plane);
+            if (afterHandoff) {
+                requireEmptyPlane(service, mDisplayId, plane);
+                // The successor's surface commit includes the newly idle plane.
+                mAvailablePlanes.add(plane);
+            } else {
+                parkPlane(service, plane);
+            }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "could not park fullscreen slot feature="
                     + plane.featureId(), error);
@@ -2103,10 +2114,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final Object service,
             final TaskDisplayAreaHandle plane)
             throws ReflectiveOperationException {
-        if (mUnconfirmedPlanes.contains(plane)) {
-            throw new IllegalStateException("fullscreen slot submission is unconfirmed");
-        }
-        requirePlaneAnchor(service, mDisplayId, plane);
         requireEmptyPlane(service, mDisplayId, plane);
         final FrameworkWindowingApi windowing =
                 FrameworkRuntime.current().windowing();
@@ -2129,6 +2136,9 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final Object service,
             final int displayId,
             final TaskDisplayAreaHandle plane) throws ReflectiveOperationException {
+        if (mUnconfirmedPlanes.contains(plane)) {
+            throw new IllegalStateException("fullscreen slot submission is unconfirmed");
+        }
         final List<Integer> children = unexpectedPlaneChildren(service, displayId, plane);
         if (!children.isEmpty()) {
             mAvailablePlanes.remove(plane);
