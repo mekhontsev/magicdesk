@@ -32,7 +32,7 @@
 
 static bool fixed_client_size;
 static bool minimum_client_size, bounded_client_size;
-static bool interaction, touch_interaction;
+static bool interaction, touch_interaction, initial_state;
 static bool dma_client;
 static bool dma_cursor;
 static bool pointer_lock_test, nested_lock;
@@ -324,8 +324,10 @@ static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t seria
         client->cursor_buffer = buffer;
         if (!dma_cursor)
             wl_callback_add_listener(wl_display_sync(client->display), &cursor_step_listener, client);
-        xdg_toplevel_set_fullscreen(client->toplevel, NULL);
-        xdg_toplevel_set_maximized(client->toplevel);
+        if (!initial_state) {
+            xdg_toplevel_set_fullscreen(client->toplevel, NULL);
+            xdg_toplevel_set_maximized(client->toplevel);
+        }
         xdg_toplevel_set_minimized(client->toplevel);
     }
 }
@@ -709,6 +711,7 @@ static void nested_layers(struct Client *client) {
 static void configure(void *data, struct xdg_surface *surface, uint32_t serial) {
     struct Client *client = data;
     xdg_surface_ack_configure(surface, serial);
+    if (client->closed) return;
     if (nested_lock && !client->layers[0]) nested_layers(client);
     struct wl_buffer *buffer = client_buffer(client);
     if (single_pixel || dma_client) wl_buffer_add_listener(buffer, &buffer_listener, NULL);
@@ -795,10 +798,30 @@ static void run_client(const char *socket) {
     }
     if (minimum_client_size || bounded_client_size)
         xdg_toplevel_set_min_size(client.toplevel, bounded_client_size ? 1200 : 160, 60);
+    if (initial_state) {
+        // Initial state requests can precede both metadata and the first commit.
+        xdg_toplevel_set_fullscreen(client.toplevel, NULL);
+        xdg_toplevel_set_maximized(client.toplevel);
+    }
     xdg_toplevel_set_title(client.toplevel, "MagicDesk Wayland fixture");
     xdg_toplevel_set_app_id(client.toplevel, "io.magicdesk.fixture");
+    if (initial_state) {
+        assert(wl_display_roundtrip(client.display) >= 0);
+        assert(!client.width && !client.height);
+    }
     wl_surface_commit(client.surface);
     while (!client.closed) assert(wl_display_dispatch(client.display) >= 0);
+    if (initial_state) {
+        // Retain the role, but begin a new mapping without the old requests.
+        wl_surface_attach(client.surface, NULL, 0, 0);
+        wl_surface_commit(client.surface);
+        assert(wl_display_roundtrip(client.display) >= 0);
+        client.width = client.height = 0;
+        wl_surface_commit(client.surface);
+        while (!client.width) assert(wl_display_dispatch(client.display) >= 0);
+        assert(!client.fullscreen && !client.maximized);
+        assert(client.width == 40 && client.height == 30);
+    }
     if (client.cursor) wl_surface_destroy(client.cursor);
     if (client.cursor_buffer) wl_buffer_destroy(client.cursor_buffer);
     if (client.text) zwp_text_input_v3_destroy(client.text);
@@ -851,6 +874,11 @@ struct Host {
 static void window_event(void *data, uint64_t id, const MdwWindow *window) {
     struct Host *host = data;
     if (!window) { host->destroyed = true; return; }
+    if (initial_state && !host->previous.id) {
+        assert(!window->mapped && !strcmp(window->app_id, "io.magicdesk.fixture"));
+        assert(window->fullscreen && window->request_serial == 1);
+        assert(window->maximized && window->maximize_serial == 1);
+    }
     assert(!host->previous.id || host->previous.parent != window->parent ||
         host->previous.mapped != window->mapped || host->previous.width != window->width ||
         host->previous.height != window->height || strcmp(host->title, window->title) ||
@@ -997,7 +1025,8 @@ int main(int argc, char **argv) {
     int offered_height = bounded_client_size ? 20 : minimum_client_size ? 120 : 60;
     dma_cursor = argc == 2 && !strcmp(argv[1], "--dma-cursor");
     touch_interaction = argc == 2 && !strcmp(argv[1], "--touch-interaction");
-    interaction = touch_interaction || dma_cursor || (argc == 2 && !strcmp(argv[1], "--interaction"));
+    initial_state = argc == 2 && !strcmp(argv[1], "--initial-state");
+    interaction = touch_interaction || initial_state || dma_cursor || (argc == 2 && !strcmp(argv[1], "--interaction"));
     double output_scale = interaction ? 2 : bounded_client_size ? 4 : 1;
     const char *temporary = getenv("TMPDIR");
     char directory[4096];
@@ -1041,6 +1070,11 @@ int main(int argc, char **argv) {
         // Process a ready host capture receipt before blocking on the next client event.
         assert(mdw_server_dispatch(server,
             pointer_lock_test && host.capture_serial && host.capture_serial != old_capture ? 0 : -1) >= 0);
+        if (initial_state && closing && !host.mapped && !host.destroyed) {
+            assert(!mdw_window_confirm_fullscreen(server, host.window, 1, true));
+            assert(!mdw_window_confirm_maximized(server, host.window, 1, true));
+            assert(mdw_output_resize(output, 80, 60, output_scale));
+        }
         if (host.mapped && !output) {
             assert(!mdw_output_create(server, host.window, 80, offered_height, NAN));
             output = mdw_output_create(server, host.window, 80, offered_height, output_scale);

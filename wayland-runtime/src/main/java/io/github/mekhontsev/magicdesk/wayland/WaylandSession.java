@@ -232,11 +232,21 @@ public final class WaylandSession implements AutoCloseable {
                     dependentGeometries.remove(id);
                     releaseSurfaceOutputs(id);
                 }
-                else catalog.put(id, new Window(id, parent, title, appId, mapped, width, height,
-                        new HostedWindowConstraints(minWidth, minHeight, maxWidth, maxHeight), requestSerial, fullscreen,
-                        maximizeSerial, maximized, new io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction(minimizeSerial,
-                                minimizeRequested ? io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction.Action.MINIMIZE
-                                        : io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction.Action.NONE, false)));
+                else {
+                    var window = new Window(id, parent, title, appId, mapped, width, height,
+                            new HostedWindowConstraints(minWidth, minHeight, maxWidth, maxHeight), requestSerial, fullscreen,
+                            maximizeSerial, maximized, new io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction(minimizeSerial,
+                                    minimizeRequested ? io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction.Action.MINIMIZE
+                                            : io.github.mekhontsev.magicdesk.hosted.HostedWindowInteraction.Action.NONE, false));
+                    catalog.put(id, window);
+                    if (mapped && (requestSerial != 0 || maximizeSerial != 0)) {
+                        for (int index = 0; index < outputs.size(); ++index) {
+                            Output output = outputs.valueAt(index);
+                            if (output.window == id && output.dedicated != null && !output.released.get())
+                                remote(() -> output.dedicated.apply(window, server));
+                        }
+                    }
+                }
                 ArrayList<Window> snapshot = new ArrayList<>(catalog.size());
                 for (int index = 0; index < catalog.size(); ++index) snapshot.add(catalog.valueAt(index));
                 windows = List.copyOf(snapshot);
@@ -506,6 +516,16 @@ public final class WaylandSession implements AutoCloseable {
         return openOutput(window, null, null, null, width, height, scale);
     }
 
+    /** The client occupies this entire output. There is no external window manager. */
+    public Output openDedicatedOutput(long window, int width, int height) {
+        Output output = openOutput(window, width, height, 1);
+        output.command(() -> {
+            output.dedicated = new DedicatedWindowState();
+            output.dedicated.apply(catalog.get(window), server);
+        });
+        return output;
+    }
+
     private synchronized Output openOutput(long window, ShellBinding binding, Output parent,
             java.util.function.Consumer<Throwable> failure, int width, int height, double scale) {
         if (closed.get()) throw new IllegalStateException("Wayland session is closed");
@@ -722,6 +742,7 @@ public final class WaylandSession implements AutoCloseable {
         private final AtomicBoolean released = new AtomicBoolean();
         private final HostedFramePresenter presenter;
         private final FramePresentation presentation = new FramePresentation();
+        private DedicatedWindowState dedicated;
         private java.util.function.LongConsumer captureListener;
         private long captureSerial;
 

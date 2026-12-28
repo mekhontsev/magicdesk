@@ -116,8 +116,8 @@ final class WaylandSessions {
                 if (!stopped() && current != null) current.notificationClosed(peer, id, reason);
             }
         };
-        final HostedOffscreen offscreen = new HostedOffscreen(target -> surfaceOutput(openOutput(
-                target.window(), target.size().width(), target.size().height(), 1)),
+        final HostedOffscreen offscreen = new HostedOffscreen(target -> surfaceOutput(readyRenderer().openDedicatedOutput(
+                target.window(), target.size().width(), target.size().height())),
                 () -> GraphicalSessions.changed(id(), "output_ready"));
         final HostedSessionClose shutdown = new HostedSessionClose();
         @Override public boolean backgroundOutput() { return offscreen.enabled(); }
@@ -407,9 +407,12 @@ final class WaylandSessions {
             return new WaylandSurfaceOutput(output, WaylandTouchSettings.enabled(context));
         }
 
-        WaylandSession.Output openOutput(long window, int width, int height, float scale) {
+        private WaylandSession readyRenderer() {
             if (!ready()) throw new IllegalStateException("Wayland session is not ready");
-            return renderer.openOutput(window, width, height, scale);
+            return renderer;
+        }
+        WaylandSession.Output openOutput(long window, int width, int height, float scale) {
+            return readyRenderer().openOutput(window, width, height, scale);
         }
         io.github.mekhontsev.magicdesk.wayland.WaylandViewGeometry dependentGeometry(long window) {
             return renderer == null ? null : renderer.dependentGeometry(window);

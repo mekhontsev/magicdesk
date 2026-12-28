@@ -98,7 +98,9 @@ static struct MdwView *find_view(MdwServer *server, uint64_t id) {
 
 static void publish(struct MdwToplevel *window) {
     MdwServer *server = window->view.server;
-    if (!server->events.window) return;
+    // A host can answer published state immediately. The first role commit
+    // makes both the initial configure and those answers legal.
+    if (!server->events.window || !window->xdg->base->initialized) return;
     uint64_t parent = 0;
     struct MdwToplevel *candidate;
     wl_list_for_each(candidate, &server->windows, link) {
@@ -363,13 +365,26 @@ static void window_unmap(struct wl_listener *listener, void *data) {
 static void window_commit(struct wl_listener *listener, void *data) {
     (void)data;
     struct MdwToplevel *window = wl_container_of(listener, window, commit);
-    if (window->xdg->base->initial_commit) {
-        wlr_xdg_toplevel_set_wm_capabilities(window->xdg, WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN
-            | WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE);
-        wlr_xdg_toplevel_set_size(window->xdg, window->xdg->parent ? 0 : 640, window->xdg->parent ? 0 : 480);
+    if (!window->xdg->base->initialized) {
+        // A null-buffer commit resets the role. An answer from the old
+        // mapping must not become valid again when this object is remapped.
+        ++window->request_serial;
+        ++window->maximize_serial;
+        ++window->minimize_serial;
+        window->minimize_requested = false;
+        return;
+    }
+    bool initial = window->xdg->base->initial_commit;
+    if (initial) {
+        wlr_xdg_toplevel_configure(window->xdg, &(struct wlr_xdg_toplevel_configure){
+            .width = window->xdg->parent ? 0 : 640, .height = window->xdg->parent ? 0 : 480,
+            .fields = WLR_XDG_TOPLEVEL_CONFIGURE_WM_CAPABILITIES,
+            .wm_capabilities = WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN
+                | WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE,
+        });
     }
     MdwWindow *previous = &window->published;
-    if (previous->min_width != window->xdg->current.min_width || previous->min_height != window->xdg->current.min_height ||
+    if (initial || previous->min_width != window->xdg->current.min_width || previous->min_height != window->xdg->current.min_height ||
             previous->max_width != window->xdg->current.max_width || previous->max_height != window->xdg->current.max_height) {
         MdwOutput *output;
         wl_list_for_each(output, &window->view.server->outputs, link) {
@@ -398,19 +413,26 @@ static void window_parent(struct wl_listener *listener, void *data) {
     publish(window);
 }
 
+static void window_state_request(struct MdwToplevel *window, uint64_t *serial) {
+    ++*serial;
+    // wlroots retains the requested state; window_commit will publish it
+    // and schedule the initial configure even if the host declines.
+    if (!window->xdg->base->initialized) return;
+    publish(window);
+    wlr_xdg_surface_schedule_configure(window->xdg->base);
+}
+
 static void window_fullscreen(struct wl_listener *listener, void *data) {
     (void)data;
     struct MdwToplevel *window = wl_container_of(listener, window, fullscreen);
-    ++window->request_serial;
-    publish(window);
-    wlr_xdg_surface_schedule_configure(window->xdg->base);
+    window_state_request(window, &window->request_serial);
 }
 
 bool mdw_window_confirm_fullscreen(MdwServer *server, uint64_t id, uint64_t serial, bool fullscreen) {
     struct MdwToplevel *window;
     wl_list_for_each(window, &server->windows, link) {
         if (window->view.id != id) continue;
-        if (window->request_serial != serial) return false;
+        if (!window->xdg->base->initialized || window->request_serial != serial) return false;
         wlr_xdg_toplevel_set_fullscreen(window->xdg, fullscreen);
         return true;
     }
@@ -420,16 +442,14 @@ bool mdw_window_confirm_fullscreen(MdwServer *server, uint64_t id, uint64_t seri
 static void window_maximize(struct wl_listener *listener, void *data) {
     (void)data;
     struct MdwToplevel *window = wl_container_of(listener, window, maximize);
-    ++window->maximize_serial;
-    publish(window);
-    wlr_xdg_surface_schedule_configure(window->xdg->base);
+    window_state_request(window, &window->maximize_serial);
 }
 
 bool mdw_window_confirm_maximized(MdwServer *server, uint64_t id, uint64_t serial, bool maximized) {
     struct MdwToplevel *window;
     wl_list_for_each(window, &server->windows, link) {
         if (window->view.id != id) continue;
-        if (window->maximize_serial != serial) return false;
+        if (!window->xdg->base->initialized || window->maximize_serial != serial) return false;
         wlr_xdg_toplevel_set_maximized(window->xdg, maximized);
         return true;
     }
@@ -448,7 +468,7 @@ bool mdw_window_confirm_minimize(MdwServer *server, uint64_t id, uint64_t serial
     struct MdwToplevel *window;
     wl_list_for_each(window, &server->windows, link) {
         if (window->view.id != id) continue;
-        if (window->minimize_serial != serial) return false;
+        if (!window->xdg->base->initialized || window->minimize_serial != serial) return false;
         window->minimize_requested = false;
         publish(window);
         return true;
@@ -497,7 +517,8 @@ static void window_destroy(struct wl_listener *listener, void *data) {
     wl_list_remove(&window->minimize.link);
     wl_list_remove(&window->move.link);
     wl_list_remove(&window->resize.link);
-    if (server->events.window) server->events.window(server->events.context, window->view.id, NULL);
+    if (window->published.id && server->events.window)
+        server->events.window(server->events.context, window->view.id, NULL);
     free(window->published_title);
     free(window->published_app_id);
     free(window);
@@ -505,6 +526,7 @@ static void window_destroy(struct wl_listener *listener, void *data) {
 
 static void toplevel_configure(struct MdwView *view, int width, int height) {
     struct MdwToplevel *window = wl_container_of(view, window, view);
+    if (!window->xdg->base->initialized) return;
     // Surface replacement needs a new frame, not another identical client resize.
     const struct wlr_xdg_toplevel_configure *scheduled = &window->xdg->scheduled;
     if (scheduled->width == width && scheduled->height == height) return;
@@ -575,7 +597,6 @@ static void new_toplevel(struct wl_listener *listener, void *data) {
     listen_signal(&xdg->events.request_move, &window->move, window_move);
     listen_signal(&xdg->events.request_resize, &window->resize, window_resize);
     mdw_view_observe(&window->view);
-    publish(window);
 }
 
 static void new_popup(struct wl_listener *listener, void *data) {

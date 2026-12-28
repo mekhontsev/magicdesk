@@ -357,10 +357,19 @@ by the 4096-pixel buffer limit, also reported through `wl_output`; it does not c
 client geometry independently on each axis. Rendering, pointer input and IME caret
 coordinates use this same output transform. The requested density is retained
 independently, so resizing does not feed the presentation scale back into layout.
+Fullscreen and maximize requests made before the first surface commit
+are retained for initial configuration. The host observes the requested
+state only once it can answer it. Unmapping invalidates prior replies;
+a new mapping of the same role starts with a fresh configuration.
 Fullscreen requests carry a native revision through
 `HostedFullscreen` and the existing Android presentation gateway. A stale host
 or acknowledgement cannot confirm a newer request. Neither feature changes
 Android task-area ownership.
+
+For a dedicated offscreen output there is no Android window manager to
+consult. The output answers the current fullscreen and maximize revisions
+on attachment and subsequent changes. Its replies expire with the output;
+an ordinary viewer still follows the Android presentation gateway.
 
 `xdg_toplevel.set_minimized` uses `HostedTaskRequests`, shared with X11. Managed
 hosts request concealment through the Desktop task gateway; independent hosts

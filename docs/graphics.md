@@ -339,6 +339,10 @@ No extra display server, Android VirtualDisplay or renderer privilege is needed.
 X11 uses its desktop output. Wayland uses mapped top-level windows and dialogs,
 respecting client size constraints; a nested desktop is one normal client.
 Wayland opens each offscreen target at its fitted pixel size and unit scale.
+Each client owns the area of its dedicated output. The host therefore grants
+fullscreen and maximize requests without resizing or creating Android tasks.
+Check the content viewport separately from the output size: the client can
+draw decorations or submit a smaller buffer.
 Reattaching a viewer restores the destination display scale and user adjustment.
 Outputs and Android viewers are exclusive presentation modes. Handoff waits for
 viewer teardown before acquiring offscreen surfaces; opening a viewer releases
