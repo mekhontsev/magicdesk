@@ -523,4 +523,5 @@ interface IShellCommandService {
     io.github.mekhontsev.magicdesk.IPointerGesture openPointerGesture(
         int displayId, int button, IBinder owner) = 173;
     void awaitSystemTransitions() = 174;
+    boolean closeApplicationTask(int displayId, int taskId, int userId, String packageName) = 175;
 }

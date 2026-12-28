@@ -3,11 +3,36 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class ApplicationTaskClosureTest {
+    @Test public void ordinaryCloseRequiresTheSameApplicationOnTheSameDisplayAtExecution() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record Component(String getPackageName) {}
+                static class FrameworkTaskSnapshot { static final int ACTIVITY_TYPE_STANDARD = 1; }
+                static class PackageNameValidator { static boolean isSafe(String name) { return name != null; } }
+                static class HiddenTaskApi {
+                    static int removed;
+                    static Object findTask(Object s, int display, int id) { return id == 7 ? s : null; }
+                    static int getTaskDisplayId(Object t) { return 3; }
+                    static int getTaskUserId(Object t) { return 10; }
+                    static int getTaskActivityType(Object t) { return (Integer) t; }
+                    static Component getTaskComponent(Object t) { return new Component("example.app"); }
+                    static boolean removeTask(Object s, int id) { removed++; return id == 7; }
+                }
+                public static void verify() throws Exception {
+                    check(!closeApplication(1, 3, 6, 10, "example.app"), "gone");
+                    check(!closeApplication(1, 2, 7, 10, "example.app"), "moved");
+                    check(!closeApplication(1, 3, 7, 0, "example.app"), "profile");
+                    check(!closeApplication(1, 3, 7, 10, "different.app"), "owner");
+                    check(!closeApplication(2, 3, 7, 10, "example.app"), "home");
+                    check(closeApplication(1, 3, 7, 10, "example.app"), "live");
+                    check(HiddenTaskApi.removed == 1, "wrong removal count");
+                }
+                """ + RuntimeSourceFixture.methods("TaskControlCommand", "closeApplication", "removeTask"));
+    }
+
     @Test public void repositoryClosureDoesNotRequeueInsideAnOwnershipDecision() throws Exception {
         RuntimeSourceFixture.verify("""
                 record TaskEntry(int taskId, boolean controllable) { }
                 record ActionResult(boolean success, String message) { }
-                record CommandResult(boolean success, String output) { }
                 static class TaskCommandQueue {
                     static final List<Runnable> pending = new ArrayList<>();
                     static boolean worker;
@@ -29,10 +54,14 @@ public final class ApplicationTaskClosureTest {
                 }
                 static final List<String> events = new ArrayList<>();
                 static boolean fail;
-                static String createTaskControlCommand(String action, int id) { return action + " " + id; }
-                static CommandResult runCommand(String command) {
-                    check(TaskCommandQueue.worker, "close escaped queue");
-                    events.add(command); return new CommandResult(!fail, " receipt ");
+                static String usefulMessage(Throwable error) { return error.getMessage(); }
+                static class ShellAccess {
+                    static boolean closeApplicationTask(TaskEntry task) throws IOException {
+                        check(TaskCommandQueue.worker, "close escaped queue");
+                        events.add("remove " + task.taskId);
+                        if (fail) throw new IOException("lost reply");
+                        return true;
+                    }
                 }
                 public static void verify() {
                     var task = new TaskEntry(7, true);
@@ -47,7 +76,7 @@ public final class ApplicationTaskClosureTest {
                     check(events.equals(List.of("check-owner", "remove 7", "decision-finished", "next-command")),
                             "command interleaved between ownership and close");
                     check(results.size() == 1 && results.get(0).success
-                            && results.get(0).message.equals("receipt"), "close receipt lost");
+                            && results.get(0).message.isEmpty(), "close receipt lost");
                     events.clear();
                     TaskCommandQueue.execute(()->{
                         results.add(closeTaskNow(null));
@@ -57,7 +86,8 @@ public final class ApplicationTaskClosureTest {
                     check(events.isEmpty() && !results.get(1).success && !results.get(2).success,
                             "invalid or system task reached shell");
                     fail = true; TaskCommandQueue.execute(()->results.add(closeTaskNow(task))); TaskCommandQueue.drain();
-                    check(!results.get(3).success, "shell rejection became success");
+                    check(!results.get(3).success && results.get(3).message.equals("lost reply")
+                            && events.size() == 1, "uncertain close was replayed or lost");
                 }
                 """ + RuntimeSourceFixture.methods("TaskRepository", "closeTaskNow"));
     }

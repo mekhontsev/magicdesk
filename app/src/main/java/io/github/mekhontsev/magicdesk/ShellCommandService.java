@@ -984,6 +984,16 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
+    public boolean closeApplicationTask(int displayId, int taskId, int userId, String packageName) {
+        try {
+            return TaskControlCommand.closeApplication(HiddenTaskApi.getService(),
+                    displayId, taskId, userId, packageName);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("cannot close task: " + usefulMessage(error), error);
+        }
+    }
+
+    @Override
     public FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) {
         if (taskId < 0) throw new IllegalArgumentException("task id is required");
         try {

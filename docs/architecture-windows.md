@@ -17,6 +17,11 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   Temporary layout geometry is separate from saved positions and fullscreen
   residency; shell reservations and Android task-area topology retain their owners.
 - `TaskRepository` reads exact tasks and performs narrow shell operations.
+  The desktop observer keeps at most one inventory read in flight and one
+  pending refresh. An invalidated read cannot publish into the next session.
+  Workspace commands are not coalesced: each reads its display when the
+  command reaches the front of the queue. Phone inventory is included only
+  for consumers that need both displays.
 - `DesktopTaskWatcher` owns the application-side typed task-observer callback
   and immediate focus acknowledgements. Observer configuration runs on its
   existing worker, with copied geometry and latest-request cancellation shared
@@ -92,6 +97,9 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   HOME. The barrier is global and internally bounded, with duration diagnostics;
   command acknowledgement still requires the surface and input-focus checks.
   Ordinary task close uses Android's task lifecycle through `TaskRepository`.
+  The persistent Shell service checks the live display, task ID, user,
+  application package and standard activity type before removal. Losing
+  the response does not authorize a second removal.
   A topology-owned fullscreen plane close first commits survivor focus and then
   removes the background task, while package force-stop first commits the
   surviving desktop task and only then stops the package.

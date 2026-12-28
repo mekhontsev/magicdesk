@@ -132,17 +132,22 @@ final class DesktopContextMenuController {
             final View view,
             final ContextTarget contextTarget,
             final boolean installLongClickListener) {
-        mTargets.put(view, contextTarget);
+        var previous = mTargets.put(view, contextTarget);
+        if (previous != null && previous.task != null && contextTarget.task != null) return;
         view.setHapticFeedbackEnabled(false);
         view.setOnContextClickListener(target -> {
+            var current = mTargets.get(target);
+            if (current == null) return false;
             mActivity.captureInteractionStackForPanel();
-            showForView(target, contextTarget, false);
+            showForView(target, current, false);
             return true;
         });
         if (installLongClickListener) {
             view.setOnLongClickListener(target -> {
+                var current = mTargets.get(target);
+                if (current == null) return false;
                 mActivity.captureInteractionStackForPanel();
-                showForView(target, contextTarget);
+                showForView(target, current);
                 return true;
             });
         }

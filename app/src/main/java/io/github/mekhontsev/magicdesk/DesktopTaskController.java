@@ -73,6 +73,8 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     // Null means unconfirmed ownership, not a confirmed empty workspace.
     private volatile List<TaskRepository.TaskEntry> mLatestTasks;
     private long mObservationGeneration;
+    private boolean mSnapshotInFlight;
+    private boolean mSnapshotPending;
     private volatile TaskRepository.Snapshot mObservedTaskSnapshot;
     private Set<Integer> mDesktopOwnedTaskIds = Collections.emptySet();
     private final Set<Integer> mTaskbarConcealedTaskIds =
@@ -871,7 +873,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             }
             // Read only when this intent reaches the front. A snapshot captured
             // at click time can precede another command's hierarchy/input commit.
-            TaskRepository.load(displayId, snapshot -> mHandler.post(() -> {
+            TaskRepository.loadWorkspace(displayId, snapshot -> mHandler.post(() -> {
                 if (!completion.isCurrent()) {
                     return;
                 }
@@ -1876,12 +1878,24 @@ final class DesktopTaskController implements DesktopTaskRuntime {
     }
 
     private void requestSnapshot() {
+        // Only observation is replaceable. A command still takes its own snapshot
+        // when it reaches the front of the workspace queue.
+        if (mSnapshotInFlight) {
+            mSnapshotPending = true;
+            return;
+        }
+        mSnapshotInFlight = true;
         final long generation = mObservationGeneration;
         TaskRepository.load(mDisplayId, snapshot -> mHandler.post(() -> {
-            if (!mRunning || generation != mObservationGeneration) {
-                return;
+            try {
+                if (mRunning && generation == mObservationGeneration) applySnapshot(snapshot);
+            } finally {
+                mSnapshotInFlight = false;
+                if (mSnapshotPending) {
+                    mSnapshotPending = false;
+                    if (mRunning) requestSnapshot();
+                }
             }
-            applySnapshot(snapshot);
         }));
     }
 
@@ -2247,6 +2261,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
 
     private void clearDesktopOwnership() {
         mObservationGeneration++;
+        mSnapshotPending = false;
         mDesktopOwnershipReady = false;
         mDesktopOwnedTaskIds = Collections.emptySet();
         publishTaskObservation(null);

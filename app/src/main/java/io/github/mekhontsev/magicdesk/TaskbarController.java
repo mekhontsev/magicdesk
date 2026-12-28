@@ -370,6 +370,7 @@ final class TaskbarController {
         mOrderedTasks.clear();
         mComponents.clear(); mNaturalWidths.clear(); mClock = null;
         mStartButton = null;
+        mOverflowButton = null;
         mPins = null;
         mTaskViewport = null;
         mKeyboardLayout = null;
@@ -407,7 +408,6 @@ final class TaskbarController {
         if (mPins == null) {
             return;
         }
-        mPins.removeAllViews();
         mRenderedPinRevision = DesktopStateStore.publication().pins();
         final List<TaskbarOverflowController.Entry> items =
                 collectTaskbarItems(apps);
@@ -423,11 +423,24 @@ final class TaskbarController {
                 items.size(), availableWidth, itemWidth);
         mOverflow.setItems(items.subList(visibleCount, items.size()));
         for (int index = 0; index < visibleCount; index++) {
-            addPin(items.get(index));
+            var entry = items.get(index);
+            View previous = mPins.getChildAt(index);
+            if (previous instanceof Pin pin && samePin(pin.entry, entry)) {
+                bindPin(pin, entry);
+            } else {
+                if (previous != null) mPins.removeViewAt(index);
+                mPins.addView(createPin(entry), index, pinSize(itemWidth));
+            }
         }
-        if (visibleCount < items.size()) {
-            addOverflowButton();
+        int hidden = items.size() - visibleCount;
+        if (hidden > 0 && (mOverflowCount != hidden || mPins.getChildAt(visibleCount) != mOverflowButton)) {
+            mOverflowButton = mOverflow.createButton(metrics(taskPanel()));
+            mPins.addView(mOverflowButton, visibleCount, pinSize(itemWidth));
         }
+        mOverflowCount = hidden;
+        if (hidden == 0) mOverflowButton = null;
+        int count = visibleCount + (hidden > 0 ? 1 : 0);
+        if (mPins.getChildCount() > count) mPins.removeViews(count, mPins.getChildCount() - count);
     }
 
     View panelView(String id) { final var panel = mPanels.get(id); return panel == null ? null : panel.root; }
@@ -448,6 +461,10 @@ final class TaskbarController {
 
     private void applyAppearance() {
         if (!mCreated) return;
+        // Styles, edge and icon metrics are fixed for the lifetime of a pin.
+        mPins.removeAllViews();
+        mOverflowButton = null;
+        mOverflowCount = 0;
         var definitions = AppearanceStore.current(mActivity).composition().panels();
         var shown = java.util.EnumSet.noneOf(Kind.class);
         for (var panel : definitions) for (var item : panel.components())
@@ -869,19 +886,34 @@ final class TaskbarController {
         }
     }
 
-    private void addPin(final TaskbarOverflowController.Entry taskbarItem) {
-        mPins.addView(
-                createPin(taskbarItem),
-                new LinearLayout.LayoutParams(
-                        mTasksVertical ? -1 : taskItemExtent(),
-                        mTasksVertical ? taskItemExtent() : -1));
+    private View mOverflowButton;
+    private int mOverflowCount;
+
+    private LinearLayout.LayoutParams pinSize(int extent) {
+        return new LinearLayout.LayoutParams(mTasksVertical ? -1 : extent, mTasksVertical ? extent : -1);
+    }
+
+    private static boolean samePin(TaskbarOverflowController.Entry before, TaskbarOverflowController.Entry after) {
+        if (before.app != after.app) return false;
+        var a = before.task;
+        var b = after.task;
+        return a == b || a != null && b != null && a.taskId == b.taskId && a.userId == b.userId
+                && a.displayId == b.displayId && a.packageName.equals(b.packageName);
+    }
+
+    private static final class Pin extends FrameLayout {
+        TaskbarOverflowController.Entry entry;
+        View running;
+        boolean attention;
+
+        Pin(DesktopShellActivity activity) { super(activity); }
     }
 
     private View createPin(
             final TaskbarOverflowController.Entry taskbarItem) {
         final AppItem app = taskbarItem.app;
         final TaskRepository.TaskEntry task = taskbarItem.task;
-        final FrameLayout item = new FrameLayout(mActivity);
+        final Pin item = new Pin(mActivity);
         item.setTag(R.id.appearance_dock_item, true);
         UiAppearance.component(item, ShellControls.Role.PANEL_BUTTON);
         item.setClickable(true);
@@ -895,31 +927,7 @@ final class TaskbarController {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
-        var indicator = component(Kind.TASKS).indicator();
-        if (task != null && indicator != ShellComposition.Indicator.NONE) {
-            final View running = new View(mActivity);
-            var presentation = BuiltInWindowRegistry.presentation(task);
-            UiColor color = task.active || presentation != null && presentation.attention()
-                    ? UiColor.ATTENTION
-                    : UiColor.ACCENT;
-            int length = dp(indicator == ShellComposition.Indicator.DOT ? (task.active ? 6 : 4)
-                    : metrics(taskPanel()).scaled(task.active ? 26 : 20));
-            int thickness = dp(indicator == ShellComposition.Indicator.DOT ? (task.active ? 6 : 4) : (task.active ? 3 : 2));
-            int gravity = switch (taskPanel().edge()) {
-                case BOTTOM -> Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                case TOP -> Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                case LEFT -> Gravity.LEFT | Gravity.CENTER_VERTICAL;
-                case RIGHT -> Gravity.RIGHT | Gravity.CENTER_VERTICAL;
-            };
-            if (indicator == ShellComposition.Indicator.DOT) running.setBackground(mUi.rounded(
-                    color, dp(3), UiColor.TRANSPARENT));
-            else UiAppearance.background(running, color);
-            final FrameLayout.LayoutParams runningParams = new FrameLayout.LayoutParams(
-                    mTasksVertical ? thickness : length, mTasksVertical ? length : thickness, gravity);
-            runningParams.setMargins(dp(2), dp(2), dp(2), dp(2));
-            item.addView(running, runningParams);
-        }
-
+        bindPin(item, taskbarItem);
         final String description = task == null
                 ? app.label
                 : mActivity.getString(
@@ -928,9 +936,8 @@ final class TaskbarController {
                         Integer.valueOf(task.taskId));
         item.setContentDescription(description);
         item.setTooltipText(description);
-        item.setOnClickListener(view -> activate(taskbarItem));
-        enableContentDrop(item, app, task);
-        mActivity.registerContextTarget(item, app, task);
+        item.setOnClickListener(view -> activate(item.entry));
+        enableContentDrop(item);
         mActivity.registerAutomationUiElement(
                 item,
                 task == null
@@ -945,10 +952,41 @@ final class TaskbarController {
         return item;
     }
 
-    private void enableContentDrop(
-            final View item,
-            final AppItem app,
-            final TaskRepository.TaskEntry task) {
+    private void bindPin(Pin item, TaskbarOverflowController.Entry entry) {
+        var old = item.entry;
+        item.entry = entry;
+        var task = entry.task;
+        if (old == null || old.task != task) mActivity.registerContextTarget(item, entry.app, task);
+        if (task == null) return;
+        var presentation = BuiltInWindowRegistry.presentation(task);
+        boolean attention = presentation != null && presentation.attention();
+        if (old != null && old.task.active == task.active && item.attention == attention) return;
+        item.attention = attention;
+        var indicator = component(Kind.TASKS).indicator();
+        if (indicator == ShellComposition.Indicator.NONE) return;
+        if (item.running == null) {
+            item.running = new View(mActivity);
+            item.addView(item.running);
+        }
+        UiColor color = task.active || attention ? UiColor.ATTENTION : UiColor.ACCENT;
+        boolean dot = indicator == ShellComposition.Indicator.DOT;
+        int length = dp(dot ? (task.active ? 6 : 4) : metrics(taskPanel()).scaled(task.active ? 26 : 20));
+        int thickness = dp(dot ? (task.active ? 6 : 4) : (task.active ? 3 : 2));
+        int gravity = switch (taskPanel().edge()) {
+            case BOTTOM -> Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            case TOP -> Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            case LEFT -> Gravity.LEFT | Gravity.CENTER_VERTICAL;
+            case RIGHT -> Gravity.RIGHT | Gravity.CENTER_VERTICAL;
+        };
+        if (dot) item.running.setBackground(mUi.rounded(color, dp(3), UiColor.TRANSPARENT));
+        else UiAppearance.background(item.running, color);
+        var params = new FrameLayout.LayoutParams(
+                mTasksVertical ? thickness : length, mTasksVertical ? length : thickness, gravity);
+        params.setMargins(dp(2), dp(2), dp(2), dp(2));
+        item.running.setLayoutParams(params);
+    }
+
+    private void enableContentDrop(final Pin item) {
         final float restingAlpha = item.getAlpha();
         item.setOnDragListener((target, event) -> {
             switch (event.getAction()) {
@@ -974,7 +1012,7 @@ final class TaskbarController {
                     }
                     final DragAndDropPermissions permissions =
                             mActivity.requestDragAndDropPermissions(event);
-                    deliverContent(app, task, content, permissions);
+                    deliverContent(item.entry.app, item.entry.task, content, permissions);
                     return true;
                 default:
                     return true;
@@ -1029,12 +1067,6 @@ final class TaskbarController {
                 });
     }
 
-    private void addOverflowButton() {
-        mPins.addView(mOverflow.createButton(metrics(taskPanel())),
-                new LinearLayout.LayoutParams(
-                mTasksVertical ? -1 : taskItemExtent(),
-                mTasksVertical ? taskItemExtent() : -1));
-    }
 
     private void activate(final TaskbarOverflowController.Entry taskbarItem) {
         if (taskbarItem.task != null) {

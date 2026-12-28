@@ -6,6 +6,24 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class DesktopTaskObservationProviderTest {
+    @Test public void aBurstDuringAReadOnlyRequestsOneFreshFollowUpEvenAfterFailure() throws Exception {
+        verify("""
+                f.requestSnapshot();
+                for (int i = 0; i < 40; i++) f.requestSnapshot();
+                check(TaskRepository.reads == 1, "refresh backlog");
+                TaskRepository.reply.accept(new TaskRepository.Snapshot(List.of(), false, "unavailable"));
+                check(TaskRepository.reads == 2, "lost refresh after failure");
+                var fresh = new TaskRepository.Snapshot(List.of(42), true, "");
+                TaskRepository.reply.accept(fresh);
+                check(TaskRepository.reads == 2 && f.observedTaskSnapshot(4) == fresh, "follow-up did not settle");
+                f.requestSnapshot();
+                f.requestSnapshot();
+                f.clearDesktopOwnership();
+                TaskRepository.reply.accept(fresh);
+                check(TaskRepository.reads == 3 && f.observedTaskSnapshot(4) == null, "obsolete work survived");
+                """);
+    }
+
     @Test public void lossOfObservationRevokesEvenAnEmptyConfirmedWorkspaceOnce() throws Exception {
         verify("""
                 var empty = new TaskRepository.Snapshot(List.of(), List.of(), true);
@@ -142,7 +160,11 @@ public final class DesktopTaskObservationProviderTest {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static class TaskRepository {
                     static java.util.function.Consumer<Snapshot> reply;
-                    static void load(int display, java.util.function.Consumer<Snapshot> completion) { reply = completion; }
+                    static int reads;
+                    static void load(int display, java.util.function.Consumer<Snapshot> completion) {
+                        reads++;
+                        reply = completion;
+                    }
                     record Snapshot(List<Integer> tasks, List<Integer> phoneTasks, boolean available) {
                         Snapshot(List<Integer> tasks, boolean available, String error) { this(tasks, List.of(), available); }
                     }
@@ -150,6 +172,7 @@ public final class DesktopTaskObservationProviderTest {
                 boolean mRunning = true, mTaskWatcherReady = true;
                 int mDisplayId = 4;
                 long mObservationGeneration;
+                boolean mSnapshotInFlight, mSnapshotPending;
                 boolean mDesktopOwnershipReady;
                 Set<Integer> mDesktopOwnedTaskIds = Set.of();
                 static class Handler { void post(Runnable r) { r.run(); } }

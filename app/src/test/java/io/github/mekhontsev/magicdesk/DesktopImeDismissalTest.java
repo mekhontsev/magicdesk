@@ -114,8 +114,45 @@ public final class DesktopImeDismissalTest {
         assertTrue(content.contains("root.setOnGenericMotionListener"));
         assertFalse(RuntimeSourceFixture.methods("DesktopShellActivity", "dispatchTouchEvent", "dispatchGenericMotionEvent")
                 .contains("mInputController"));
-        String targets = RuntimeSourceFixture.methods("DesktopContextMenuController", "registerTarget");
-        assertTrue(targets.contains("view.setOnContextClickListener"));
-        assertTrue(targets.contains("showForView(target, contextTarget, false)"));
+        RuntimeSourceFixture.verify("""
+                static class MotionEvent {
+                    static int ACTION_HOVER_ENTER = 1, ACTION_HOVER_MOVE = 2, ACTION_HOVER_EXIT = 3;
+                    int getActionMasked() { return 0; }
+                }
+                static class View {
+                    java.util.function.Predicate<View> context, hold;
+                    void setHapticFeedbackEnabled(boolean value) {}
+                    void setOnHoverListener(java.util.function.BiPredicate<View, MotionEvent> listener) {}
+                    void setOnContextClickListener(java.util.function.Predicate<View> listener) { context = listener; }
+                    void setOnLongClickListener(java.util.function.Predicate<View> listener) { hold = listener; }
+                }
+                static class ContextTarget {
+                    Object task = new Object();
+                    static ContextTarget app(Object app, Object task) { return new ContextTarget(); }
+                }
+                final Map<View, ContextTarget> mTargets = new HashMap<>();
+                final Fixture mActivity = this;
+                View mHoveredTargetView;
+                int captured;
+                void captureInteractionStackForPanel() { captured++; }
+                ContextTarget shown;
+                boolean keyboard;
+                void showForView(View v, ContextTarget target) { showForView(v, target, true); }
+                void showForView(View v, ContextTarget target, boolean focus) { shown = target; keyboard = focus; }
+                """ + RuntimeSourceFixture.methods("DesktopContextMenuController", "registerTarget") + """
+                public static void verify() {
+                    var f = new Fixture();
+                    var v = new View();
+                    f.registerTarget(v, new ContextTarget(), true);
+                    var listener = v.context;
+                    var current = new ContextTarget();
+                    f.registerTarget(v, current, true);
+                    check(listener == v.context, "reattached listener");
+                    check(v.context.test(v) && f.shown == current && !f.keyboard, "secondary click lost local target");
+                    check(v.hold.test(v) && f.shown == current && f.keyboard, "long click used stale target");
+                    f.mTargets.clear();
+                    check(!v.context.test(v) && !v.hold.test(v) && f.captured == 2, "unregistered target consumed input");
+                }
+                """);
     }
 }

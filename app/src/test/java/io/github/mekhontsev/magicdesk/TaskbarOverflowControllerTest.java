@@ -5,6 +5,25 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class TaskbarOverflowControllerTest {
+    @Test public void geometryAndFocusDoNotReplaceTheButtonButAChangedIdentityDoes() throws Exception {
+        RuntimeSourceFixture.verify("""
+                record Task(int taskId,int userId,int displayId,String packageName,int left,boolean active){}
+                static class TaskbarOverflowController { record Entry(Object app, Task task) {} }
+                public static void verify(){
+                    Object app = new Object();
+                    var first = new TaskbarOverflowController.Entry(app, new Task(5,10,2,"app",0,false));
+                    var moved = new Task(5,10,2,"app",90,true);
+                    check(samePin(first,new TaskbarOverflowController.Entry(app,moved)), "geometry rebuilt");
+                    check(!samePin(first,new TaskbarOverflowController.Entry(new Object(),moved)), "catalog replaced");
+                    check(!samePin(first,new TaskbarOverflowController.Entry(app,null)), "closed");
+                    for(var changed:List.of(new Task(6,10,2,"app",0,false),new Task(5,11,2,"app",0,false),
+                            new Task(5,10,3,"app",0,false),new Task(5,10,2,"other",0,false))) {
+                        check(!samePin(first,new TaskbarOverflowController.Entry(app,changed)), "identity");
+                    }
+                }
+                """ + RuntimeSourceFixture.methods("TaskbarController","samePin"));
+    }
+
     @Test public void refreshKeepsOpenMenuAndReleaseClosesOnlyItsOwnPanel() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class Entry { }

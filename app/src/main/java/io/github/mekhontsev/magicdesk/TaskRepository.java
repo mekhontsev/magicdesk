@@ -12,8 +12,6 @@ import java.util.List;
 public final class TaskRepository {
     private static final String TAG = "MagicDeskTasks";
     private static final String AM = "/system/bin/am";
-    private static final String TASK_CONTROL_COMMAND =
-            "io.github.mekhontsev.magicdesk.TaskControlCommand";
     private static final String TASK_FULLSCREEN_TRANSITION_COMMAND =
             "io.github.mekhontsev.magicdesk.TaskFullscreenTransitionCommand";
     private static final String TASK_CLIENT_PRESERVING_FULLSCREEN_TRANSITION_COMMAND =
@@ -34,50 +32,30 @@ public final class TaskRepository {
     }
 
     static void load(final int displayId, final SnapshotCallback callback) {
-        TaskCommandQueue.execute(() -> {
-            if (callback != null) {
-                callback.onLoaded(loadNow(displayId));
-            }
-        });
+        if (callback != null) TaskCommandQueue.execute(() -> callback.onLoaded(loadNow(displayId)));
+    }
+
+    static void loadWorkspace(int displayId, SnapshotCallback callback) {
+        if (displayId < 0) throw new IllegalArgumentException("workspace display required");
+        TaskCommandQueue.execute(() -> callback.onLoaded(readInventory(displayId, false)));
     }
 
     static Snapshot loadNow(final int displayId) {
-        return TaskCommandQueue.call(() -> {
-            try {
-                final FrameworkTaskSnapshot[] snapshots =
-                        ShellAccess.readTaskInventory(displayId == Display.DEFAULT_DISPLAY ? displayId : -1);
-                return new Snapshot(
-                        parseTasks(snapshots, displayId),
-                        displayId == 0
-                                ? Collections.emptyList()
-                                : parseTasks(snapshots, 0),
-                        true,
-                        "");
-            } catch (IOException error) {
-                return new Snapshot(
-                        Collections.emptyList(),
-                        Collections.emptyList(),
-                        false,
-                        usefulMessage(error));
-            }
-        });
+        return TaskCommandQueue.call(() -> readInventory(displayId, displayId > Display.DEFAULT_DISPLAY));
     }
 
     static Snapshot loadAllNow() {
-        return TaskCommandQueue.call(() -> {
-            try {
-                return new Snapshot(
-                        parseTasks(
-                                ShellAccess.readTaskInventory(-1), -1),
-                        true,
-                        "");
-            } catch (IOException error) {
-                return new Snapshot(
-                        Collections.emptyList(),
-                        false,
-                        usefulMessage(error));
-            }
-        });
+        return loadNow(Display.INVALID_DISPLAY);
+    }
+
+    private static Snapshot readInventory(int displayId, boolean includePhone) {
+        try {
+            var tasks = ShellAccess.readTaskInventory(includePhone ? Display.INVALID_DISPLAY : displayId);
+            return new Snapshot(parseTasks(tasks, displayId),
+                    includePhone ? parseTasks(tasks, Display.DEFAULT_DISPLAY) : List.of(), true, "");
+        } catch (IOException | RuntimeException error) {
+            return new Snapshot(List.of(), false, usefulMessage(error));
+        }
     }
 
     static void bringToFront(final TaskEntry task, final ActionCallback callback) {
@@ -171,8 +149,12 @@ public final class TaskRepository {
                     || !DesktopManagedTaskPolicy.isControllableApplicationTask(task)) {
                 return new ActionResult(false, "invalid task");
             }
-            final CommandResult result = runCommand(createTaskControlCommand("remove", task.taskId));
-            return new ActionResult(result.success, result.output.trim());
+            try {
+                boolean closed = ShellAccess.closeApplicationTask(task);
+                return new ActionResult(closed, closed ? "" : "task unavailable or changed");
+            } catch (IOException error) {
+                return new ActionResult(false, usefulMessage(error));
+            }
         });
     }
 
@@ -350,14 +332,6 @@ public final class TaskRepository {
                 }
             }
         });
-    }
-
-    static String createTaskControlCommand(final String action, final int taskId) {
-        return createTaskControlCommand(action + " " + taskId);
-    }
-
-    private static String createTaskControlCommand(final String arguments) {
-        return AppProcessCommand.run(TASK_CONTROL_COMMAND, arguments);
     }
 
     private static String createTaskWindowingCommand(final String arguments) {

@@ -1131,6 +1131,16 @@ public final class ShellAccess {
         return inventory.tasks;
     }
 
+    static boolean closeApplicationTask(TaskRepository.TaskEntry task) throws IOException {
+        try {
+            return requireService().closeApplicationTask(
+                    task.displayId, task.taskId, task.userId, task.packageName);
+        } catch (RemoteException | RuntimeException error) {
+            if (error instanceof RemoteException) handleServiceFailure(error);
+            throw new IOException("Could not close task: " + usefulMessage(error), error);
+        }
+    }
+
     static FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) throws IOException {
         try {
             return requireService().findLiveTask(displayId, taskId);
