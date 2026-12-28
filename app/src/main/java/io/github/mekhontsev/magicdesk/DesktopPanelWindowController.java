@@ -1025,7 +1025,8 @@ final class DesktopPanelWindowController {
         });
     }
 
-    private WindowManager.LayoutParams createParams(
+    @android.annotation.TargetApi(35)
+    static WindowManager.LayoutParams createParams(
             final int width,
             final int height,
             final int flags,
@@ -1037,10 +1038,13 @@ final class DesktopPanelWindowController {
                         width, height,
                         WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                         flags, PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
+        // Shell placement supplies absolute display coordinates, including in RTL.
+        params.gravity = Gravity.TOP | Gravity.LEFT;
         params.x = left;
         params.y = top;
         params.setFitInsetsTypes(0);
+        // Animate panel content, not the input window between two unrelated hit regions.
+        params.setCanPlayMoveAnimation(false);
         params.setTitle(title);
         return params;
     }

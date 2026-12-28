@@ -4,13 +4,11 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.view.Display;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -33,6 +31,7 @@ public final class DesktopChromeActivity extends Activity {
     private int mDisplayId = Display.INVALID_DISPLAY;
     private boolean mPresented = true;
     private boolean mConcealPanels;
+    private boolean mPublishedVisibility;
     private boolean mRetired;
     private String mPointerPanel;
     private int mEdgeHeight = 1;
@@ -171,6 +170,7 @@ public final class DesktopChromeActivity extends Activity {
         ++mPanelGeneration;
         var owned = java.util.List.copyOf(mPanels.values());
         mPanels.clear();
+        publishPanelVisibility(false);
         ResourceCleanup.all(owned, NativePanel::release, null);
     }
 
@@ -187,9 +187,26 @@ public final class DesktopChromeActivity extends Activity {
         return false;
     }
 
-    private void applyPresentation() { for (var panel : mPanels.values()) panel.apply(); }
+    private void applyPresentation() {
+        boolean visible = false;
+        for (var panel : mPanels.values()) {
+            panel.apply();
+            visible |= panel.added && panel.contentPresented;
+        }
+        publishPanelVisibility(visible);
+    }
+
+    private void publishPanelVisibility(boolean visible) {
+        if (mPublishedVisibility == visible) return;
+        mPublishedVisibility = visible;
+        DesktopAutomationEventJournal.record("ui", visible ? "taskbar_shown" : "taskbar_hidden",
+                true, "display=" + mDisplayId,
+                new org.json.JSONObject(java.util.Map.of("displayId", mDisplayId, "visible", visible)));
+    }
+
     private void removePanelWindows() {
         ResourceCleanup.all(java.util.List.copyOf(mPanels.values()), NativePanel::removeWindow, null);
+        publishPanelVisibility(false);
     }
     private static ShellBounds bounds(Rect r) { return new ShellBounds(r.left, r.top, r.right, r.bottom); }
 
@@ -267,15 +284,13 @@ public final class DesktopChromeActivity extends Activity {
             updateInputRegion();
             if (mWindowManager == null || mRoot == null || mRoot.getWindowToken() == null
                     || (added && applied.equals(rect))) return;
-            WindowManager.LayoutParams window = new WindowManager.LayoutParams(rect.width(), rect.height(),
-                    WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            WindowManager.LayoutParams window = DesktopPanelWindowController.createParams(
+                    rect.width(), rect.height(),
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                            | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT);
-            window.gravity = Gravity.LEFT | Gravity.TOP; window.x = rect.left; window.y = rect.top;
+                            | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                    rect.left, rect.top, "MagicDesk panel " + definition.id());
             window.token = mRoot.getWindowToken();
-            // Shared shell layout already resolved stable system insets and panel reservations.
-            window.setFitInsetsTypes(0); window.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
-            window.setTitle("MagicDesk panel " + definition.id());
+            window.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
             decoration.attributes(window);
             if (added) mWindowManager.updateViewLayout(decoration.view(), window);
             else { mWindowManager.addView(decoration.view(), window); added = true; }

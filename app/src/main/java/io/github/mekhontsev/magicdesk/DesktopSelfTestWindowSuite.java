@@ -327,6 +327,9 @@ final class DesktopSelfTestWindowSuite {
                                 targetDisplayId,
                                 captureSource,
                                 DesktopSelfTestFixtureAppearance.PRIMARY));
+        check(result, "TASKBAR-EDGE-001", "Reveal a fullscreen panel by hover and hide it on exit",
+                () -> DesktopSelfTestInputSuite.verifyTaskbarEdgeReveal(targetDisplayId, captureSource,
+                        DesktopSelfTestFixtureAppearance.PRIMARY));
         require(result, "WINDOW-004", "Restore freeform window", () -> {
             ShellAccess.run(TaskRepository.createFreeformTransitionCommand(
                     targetDisplayId, targetFixtureTaskId, windowBounds));
@@ -1769,7 +1772,7 @@ final class DesktopSelfTestWindowSuite {
         DesktopSelfTestSteps.scenario(result, "NATIVE-FULLSCREEN",
                 "Native fullscreen peer order", () -> {
             final String token = "native-fullscreen-" + Long.toHexString(System.nanoTime());
-            final int taskId = require(result, "NATIVE-FULLSCREEN-001",
+            final FreeformPeerOrder initial = require(result, "NATIVE-FULLSCREEN-001",
                     "Prepare native fullscreen beside another window", () -> {
                 final DesktopTaskLaunchProbe.Observation launch =
                         preservePhoneTouchpad(() -> launchFixtureAndObserve(
@@ -1781,10 +1784,10 @@ final class DesktopSelfTestWindowSuite {
                 }
                 DesktopSelfTestFixtureState.awaitFirstFrame(context, token, displayId);
                 waitForFrontTask(displayId, launch.taskId);
-                awaitFreeformPeerOrder(displayId, hostTaskId, peerTaskId,
+                return awaitFreeformPeerOrder(displayId, hostTaskId, peerTaskId,
                         launch.taskId, peerBounds);
-                return launch.taskId;
             });
+            final int taskId = initial.taskId();
             final int initialArea = require(result, "NATIVE-FULLSCREEN-AREA",
                     "Capture native task's original parent", () ->
                     DesktopSelfTestTaskHierarchy.inspect(displayId, taskId).featureId);
@@ -1812,10 +1815,10 @@ final class DesktopSelfTestWindowSuite {
                     return observed;
                 });
                 require(result, prefix + "-RESTORE",
-                        "Restore native fullscreen through Win+Down", () ->
+                        "Restore original size and position after native fullscreen", () ->
                         arrangeTaskAndWaitForHierarchy(displayId, taskId,
                                 DesktopWindowAction.RESTORE,
-                                WINDOWING_MODE_FREEFORM, null, initialArea));
+                                WINDOWING_MODE_FREEFORM, initial.bounds(), initialArea));
                 require(result, prefix + "-PEER",
                         "Keep the neighboring window above HOME after restore", () ->
                         awaitFreeformPeerOrder(displayId, hostTaskId, peerTaskId,
@@ -1831,7 +1834,9 @@ final class DesktopSelfTestWindowSuite {
         });
     }
 
-    private static String awaitFreeformPeerOrder(
+    private record FreeformPeerOrder(int taskId, Rect bounds, String order) {}
+
+    private static FreeformPeerOrder awaitFreeformPeerOrder(
             final int displayId, final int hostTaskId, final int peerTaskId,
             final int foregroundTaskId, final Rect peerBounds) throws IOException {
         final TaskRepository.Snapshot snapshot = BoundedStateAwaiter.awaitIo(
@@ -1841,17 +1846,20 @@ final class DesktopSelfTestWindowSuite {
                 tasks -> freeformPeerOrderMatches(tasks, hostTaskId, peerTaskId,
                         foregroundTaskId, peerBounds));
         final StringBuilder order = new StringBuilder("top-first=");
+        Rect foregroundBounds = null;
         for (final TaskRepository.TaskEntry task : snapshot.tasks) {
+            if (task.taskId == foregroundTaskId) foregroundBounds = task.bounds;
             order.append(task.taskId).append('/').append(task.windowingMode)
                     .append(task.visible ? "/visible " : "/covered ");
         }
-        if (!freeformPeerOrderMatches(snapshot, hostTaskId, peerTaskId,
+        if (foregroundBounds == null || foregroundBounds.isEmpty()
+                || !freeformPeerOrderMatches(snapshot, hostTaskId, peerTaskId,
                 foregroundTaskId, peerBounds)) {
             throw new IOException("peer=" + peerTaskId + " must remain freeform above HOME="
                     + hostTaskId + " and below restored task=" + foregroundTaskId
                     + "; " + order + "; snapshot=" + snapshot.error);
         }
-        return order.toString();
+        return new FreeformPeerOrder(foregroundTaskId, new Rect(foregroundBounds), order.toString());
     }
 
     private static boolean freeformPeerOrderMatches(

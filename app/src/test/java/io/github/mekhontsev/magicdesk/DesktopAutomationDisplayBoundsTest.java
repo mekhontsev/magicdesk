@@ -28,6 +28,12 @@ public final class DesktopAutomationDisplayBoundsTest {
                 clipped.clippedOut = true;
                 check(!readDisplayBounds(clipped, out), "clipped-out view visible");
                 check(out.isEmpty(), "clipped-out bounds retained");
+                clipped.clippedOut = false;
+                clipped.parent = new View(0, 0, 0, 0, 100, 100);
+                clipped.parent.alpha = 0;
+                check(!readDisplayBounds(clipped, out), "button in transparent panel visible");
+                clipped.parent.alpha = 1;
+                check(readDisplayBounds(clipped, out), "button missing after reveal");
                 """);
     }
 
@@ -42,13 +48,16 @@ public final class DesktopAutomationDisplayBoundsTest {
                 static final class View {
                     final int x, y, left, top, right, bottom;
                     boolean shown = true, clippedOut;
+                    View parent;
+                    float alpha = 1;
                     View(int x, int y, int left, int top, int right, int bottom) {
                         this.x = x; this.y = y; this.left = left; this.top = top;
                         this.right = right; this.bottom = bottom;
                     }
                     boolean isAttachedToWindow() { return true; }
                     boolean isShown() { return shown; }
-                    float getAlpha() { return 1; }
+                    float getAlpha() { return alpha; }
+                    Object getParent() { return parent; }
                     View getRootView() { return this; }
                     void getLocationOnScreen(int[] p) { p[0] = x; p[1] = y; }
                     boolean getGlobalVisibleRect(Rect r) {

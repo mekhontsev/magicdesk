@@ -127,10 +127,10 @@ final class StartMenuController implements StartMenuContent.Host {
         });
     }
     @Override public boolean mouseTouch(final MotionEvent event) {
-        return mActivity.handleDesktopMouseTouchEvent(event, true);
+        return mActivity.handleDesktopMouseTouchEvent(event);
     }
     @Override public boolean mouseMotion(final MotionEvent event) {
-        return mActivity.handleDesktopMouseGenericEvent(event, true);
+        return mActivity.handleDesktopMouseGenericEvent(event);
     }
     @Override public void clearAppContext(View view) { mActivity.contextMenus().unregisterTarget(view); }
     @Override public void appContext(final View view, final StartMenuEntry entry, final Runnable removeRecent) {

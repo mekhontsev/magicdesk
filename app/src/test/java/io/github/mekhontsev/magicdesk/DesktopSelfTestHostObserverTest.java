@@ -30,7 +30,7 @@ public final class DesktopSelfTestHostObserverTest {
                     int getTaskId() { return 42; }
                     boolean isInMultiWindowMode() { return multiWindow; }
                     boolean isDesktopHostReady() { return true; }
-                    boolean isTaskbarVisible() { return true; }
+                    boolean isTaskbarPolicyVisible() { return true; }
                     View getWindow() { return decor; }
                     void draw() { decor.observer.draw(); }
                 }

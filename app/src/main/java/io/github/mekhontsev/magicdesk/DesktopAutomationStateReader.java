@@ -51,9 +51,7 @@ final class DesktopAutomationStateReader {
         for (final DesktopSessionSnapshot session : DesktopRuntimeBridge.getWorkspaces()) {
             final DesktopDisplayTarget target = session.target();
             if (target == null) { continue; }
-            workspaces.put(sessionJson(session, target)
-                    .put("id", session.workspace().id)
-                    .put("ui", uiJson(DesktopRuntimeBridge.getAutomationUiSnapshot(target.workspaceDisplayId))));
+            workspaces.put(sessionJson(session, target));
         }
         final int inputDisplayId = MagicDeskRuntime.inputDisplayId();
         final DesktopWindowObservation windows =
@@ -172,6 +170,7 @@ final class DesktopAutomationStateReader {
         for (DesktopUiSnapshot.Panel panel : ui.panels) {
             panels.put(new JSONObject()
                     .put("id", panel.id())
+                    .put("visible", panel.visible())
                     .put("edge", panel.edge().name().toLowerCase(Locale.ROOT))
                     .put("bounds", rectJson(panel.bounds()))
                     .put("paintBounds", rectJson(panel.paintBounds()))
@@ -486,17 +485,17 @@ final class DesktopAutomationStateReader {
     private JSONObject sessionJson(
             final DesktopSessionSnapshot session,
             final DesktopDisplayTarget target) throws JSONException {
-        final int displayId = target == null ? Display.INVALID_DISPLAY : target.workspaceDisplayId;
+        final int displayId = target.workspaceDisplayId;
+        final DesktopUiSnapshot ui = DesktopRuntimeBridge.getAutomationUiSnapshot(displayId);
         final JSONObject result = new JSONObject()
+                .put("id", session.workspace().id)
+                .put("ui", uiJson(ui))
                 .put("active", session.hasHost())
-                .put("starting", target != null && !session.hasHost())
+                .put("starting", !session.hasHost())
                 .put("displayId", displayId)
-                .put("outputDisplayId", target == null ? Display.INVALID_DISPLAY : target.output.displayId)
+                .put("outputDisplayId", target.output.displayId)
                 .put("controlsInput", displayId == MagicDeskRuntime.inputDisplayId())
                 .put("hostTaskId", session.hostTaskId());
-        if (target == null) {
-            return result.put("target", JSONObject.NULL);
-        }
         result.put("target", new JSONObject()
                 .put("workspaceDisplayId", target.workspaceDisplayId)
                 .put("output", new JSONObject()
@@ -505,15 +504,9 @@ final class DesktopAutomationStateReader {
                         .put("profileKey", target.output.profileKey)
                         .put("activationSource", target.output.activationSource.diagnosticLabel)));
         if (displayId >= Display.DEFAULT_DISPLAY) {
-            result.put("wallpaperRendered",
-                            DesktopRuntimeBridge
-                                    .isDesktopWallpaperRendered(displayId))
-                    .put("fallbackWallpaper",
-                            DesktopRuntimeBridge
-                                    .isUsingFallbackDesktopWallpaper(displayId))
-                    .put("taskbarVisible",
-                            DesktopRuntimeBridge
-                                    .isTaskbarVisibleOnDisplay(displayId))
+            result.put("wallpaperRendered", ui.wallpaperRendered)
+                    .put("fallbackWallpaper", ui.fallbackWallpaper)
+                    .put("taskbarVisible", ui.available ? ui.taskbarVisible : JSONObject.NULL)
                     .put("desktopWindowFocused",
                             DesktopRuntimeBridge
                                     .isDesktopWindowFocused(displayId));

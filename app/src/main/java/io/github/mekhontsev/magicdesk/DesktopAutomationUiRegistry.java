@@ -31,6 +31,14 @@ final class DesktopAutomationUiRegistry {
             this.elements = elements == null ? new JSONArray() : elements;
         }
 
+        JSONObject find(String id) {
+            for (int index = 0; index < elements.length(); index++) {
+                final JSONObject element = elements.optJSONObject(index);
+                if (element != null && id.equals(element.optString("id"))) return element;
+            }
+            return null;
+        }
+
         JSONObject toJson() throws JSONException {
             return new JSONObject()
                     .put("available", available)
@@ -222,10 +230,14 @@ final class DesktopAutomationUiRegistry {
         return true;
     }
 
-    private static boolean isVisible(final View view) {
-        return view.isAttachedToWindow()
-                && view.isShown()
-                && view.getAlpha() > 0f;
+    static boolean isVisible(final View view) {
+        if (!view.isAttachedToWindow() || !view.isShown()) return false;
+        // A collapsed panel still owns an input strip. isShown() ignores alpha.
+        for (View current = view; current != null;
+                current = current.getParent() instanceof View parent ? parent : null) {
+            if (current.getAlpha() <= 0f) return false;
+        }
+        return true;
     }
 
     private static boolean matches(

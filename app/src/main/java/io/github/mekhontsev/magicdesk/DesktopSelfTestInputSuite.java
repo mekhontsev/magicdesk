@@ -107,6 +107,7 @@ final class DesktopSelfTestInputSuite {
                 "Keep taskbar rendered before desktop input",
                 () -> waitForRenderedTaskbar(
                         displayId, captureSource));
+        verifyTaskbarContextClick(result, displayId, captureSource, bounds);
         check(result, "INPUT-001", "Route input to selected display", () -> {
             DesktopSelfTestFixtureState.clearText(context);
             final int x = bounds.centerX();
@@ -120,6 +121,58 @@ final class DesktopSelfTestInputSuite {
         verifyNativeInputWindows(
                 result, displayId, taskId, bounds, geometry);
         verifyResizeCursor(result, displayId, taskId, geometry);
+    }
+
+    private static void verifyTaskbarContextClick(
+            DesktopSelfTestResult result, int displayId, DisplayCaptureSource source, Rect fixture) {
+        final String code = "TASKBAR-CONTEXT-001";
+        final String label = "Right-click Start after hovering another taskbar button";
+        var buttons = DesktopRuntimeBridge.getAutomationUiElements(displayId, "taskbar.", false);
+        var overview = buttons.find("taskbar.open_tasks");
+        var neighbor = overview != null ? overview : buttons.find("taskbar.quick_controls");
+        var start = buttons.find("taskbar.start");
+        if (buttons.available && (neighbor == null || start == null)) {
+            result.add(DesktopSelfTestResult.State.NOT_TESTED, code, label,
+                    "Active taskbar layout does not show both buttons");
+            return;
+        }
+        check(result, code, label, () -> {
+            if (!buttons.available) throw new IOException("Taskbar elements are unavailable");
+            Rect from = elementBounds(neighbor);
+            Rect to = elementBounds(start);
+            requirePointerHover(displayId, from.centerX(), from.centerY());
+            // No intervening hover at Start: the press alone must select its target.
+            if (!ShellAccess.injectPointerClickAt(displayId, to.centerX(), to.centerY(),
+                    MotionEvent.BUTTON_SECONDARY)) throw new IOException("Secondary click rejected");
+            String rendered = awaitRenderedPanel(displayId, source, true);
+            String action = "context.action.section_apps";
+            boolean matched = DesktopRuntimeBridge.getAutomationUiElements(displayId, action, false)
+                    .find(action) != null;
+            var ui = DesktopRuntimeBridge.getAutomationUiSnapshot(displayId);
+            if (ui == null || !ui.available || !ui.popupVisible || ui.popupBounds.isEmpty()) {
+                throw new IOException("Missing Start context menu after hover=" + from + ", press=" + to);
+            }
+            // Click inside the test window, never on an action in the popup.
+            Rect popup = ui.popupBounds;
+            int x = fixture.centerX() + (popup.centerX() < fixture.centerX() ? 1 : -1) * fixture.width() / 4;
+            int y = fixture.centerY() + (popup.centerY() < fixture.centerY() ? 1 : -1) * fixture.height() / 4;
+            if (popup.contains(x, y)) throw new IOException("Menu covers fixture: " + popup);
+            requireProductionPointerClick(displayId, x, y);
+            Boolean visible = BoundedStateAwaiter.awaitUnchecked(BoundedStateAwaiter.Reason.DISPLAY_STATE,
+                    STEP_TIMEOUT_MILLIS, POLL_MILLIS,
+                    () -> DesktopRuntimeBridge.automationUiVisible(displayId, DesktopUiSnapshot.Element.POPUP),
+                    Boolean.FALSE::equals);
+            if (!Boolean.FALSE.equals(visible)) throw new IOException(
+                    "Menu did not dismiss: menu=" + popup + ", outside=" + x + "," + y);
+            if (!matched) throw new IOException("Wrong context menu: " + ui.popupTitle);
+            return "hover=" + from + ", press=" + to + ", menu=" + popup + ", " + rendered;
+        });
+    }
+
+    private static Rect elementBounds(org.json.JSONObject element) throws org.json.JSONException {
+        var bounds = element.getJSONObject("bounds");
+        return new Rect(bounds.getInt("left"), bounds.getInt("top"),
+                bounds.getInt("right"), bounds.getInt("bottom"));
     }
 
     static void verifyCaptionStructure(
@@ -1140,6 +1193,28 @@ final class DesktopSelfTestInputSuite {
                 + ", sample=" + x + "," + y);
     }
 
+    static String verifyTaskbarEdgeReveal(int displayId, DisplayCaptureSource source,
+            DesktopSelfTestFixtureAppearance fixture) throws IOException {
+        var ui = DesktopRuntimeBridge.getAutomationUiSnapshot(displayId);
+        if (!ui.available || ui.panels.isEmpty()) throw new IOException("No taskbar panel");
+        var panel = DesktopSelfTestShellProbe.panels(ui).get(0);
+        var output = panel.output();
+        var edge = DesktopSelfTestShellProbe.edgePoint(panel, output);
+        String detail;
+        try {
+            requirePointerHover(displayId, edge.x(), edge.y());
+            waitForTaskbarVisibility(displayId, true);
+            var shown = DesktopRuntimeBridge.getAutomationUiSnapshot(displayId);
+            if (!shown.available || shown.panels.stream().noneMatch(p -> p.id().equals(panel.id()) && p.visible())) {
+                throw new IOException("Expected " + panel.id() + " at " + edge + ", observed " + shown.panels);
+            }
+            detail = shown.panels.size() == 1 ? awaitRenderedPanel(displayId, source, false) : "panel=" + panel.id();
+        } finally {
+            requirePointerHover(displayId, output.left() + output.width() / 2, output.top() + output.height() / 2);
+        }
+        return "hover=" + edge + ", " + detail + ", " + verifyConcealedTaskbarSurface(displayId, source, fixture);
+    }
+
     static String verifyConcealedTaskbarSurface(
             final int displayId,
             final DisplayCaptureSource captureSource,
@@ -1191,20 +1266,12 @@ final class DesktopSelfTestInputSuite {
     private static void waitForTaskbarVisibility(
             final int displayId,
             final boolean expectedVisible) throws IOException {
-        final long deadline = SystemClock.uptimeMillis()
-                + STEP_TIMEOUT_MILLIS;
-        boolean actualVisible = false;
-        do {
-            actualVisible = DesktopRuntimeBridge.isTaskbarVisibleOnDisplay(
-                    displayId);
-            if (actualVisible == expectedVisible) {
-                return;
-            }
-            BoundedStateAwaiter.pause(BoundedStateAwaiter.Reason.INPUT_FOCUS,
-                    POLL_MILLIS);
-        } while (SystemClock.uptimeMillis() < deadline);
-        throw new IOException("taskbar visibility did not match: expected="
-                + expectedVisible + ", actual=" + actualVisible);
+        Boolean expected = expectedVisible;
+        Boolean actual = BoundedStateAwaiter.awaitUnchecked(BoundedStateAwaiter.Reason.DISPLAY_STATE,
+                STEP_TIMEOUT_MILLIS, POLL_MILLIS, () -> DesktopRuntimeBridge.automationUiVisible(
+                        displayId, DesktopUiSnapshot.Element.TASKBAR), expected::equals);
+        if (!expected.equals(actual)) throw new IOException("taskbar visibility did not match: expected="
+                + expected + ", actual=" + actual);
     }
 
     private static String waitForRenderedTaskbar(
@@ -1220,7 +1287,7 @@ final class DesktopSelfTestInputSuite {
         do {
             DesktopSelfTestRunState.checkpoint();
             var reference = DesktopRuntimeBridge.getPanelRenderReference(displayId, popup);
-            if (reference.size() >= 8) {
+            if (reference.size() >= PanelPixelReference.MIN_SAMPLES) {
                 int[] x = reference.stream().mapToInt(PanelPixelReference.Point::x).toArray();
                 int[] y = reference.stream().mapToInt(PanelPixelReference.Point::y).toArray();
                 int[] actual = ShellAccess.captureDisplayPixels(source, x, y);

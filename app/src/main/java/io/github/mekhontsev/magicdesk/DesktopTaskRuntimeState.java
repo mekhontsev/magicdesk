@@ -268,6 +268,13 @@ final class DesktopTaskRuntimeState {
         mFullscreenRestoreBounds = copy(bounds);
     }
 
+    synchronized void rememberNativeFullscreenOrigin(Rect bounds) {
+        // A managed command owns its captured origin even if its acknowledgement came first.
+        if (mFullscreenTransition == null && mFullscreenRestoreBounds == null) {
+            mFullscreenRestoreBounds = copy(bounds);
+        }
+    }
+
     synchronized void clearFullscreenRestoreBounds() {
         mFullscreenRestoreBounds = null;
     }

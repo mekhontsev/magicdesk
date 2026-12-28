@@ -551,7 +551,7 @@ final class DesktopUiGateway {
                 return;
             }
             activity.hideAllPanels();
-            activity.setTaskbarVisible(true);
+            activity.setTaskbarPolicyVisible(true);
             toggleShowDesktopWorkspaceOnDisplay(displayId, callback);
         });
         return true;
@@ -754,13 +754,6 @@ final class DesktopUiGateway {
         return activity != null
                 && activity.getCurrentDisplayId() == displayId
                 && activity.hasWindowFocus();
-    }
-
-    boolean isTaskbarVisibleOnDisplay(final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
-        return activity != null
-                && activity.getCurrentDisplayId() == displayId
-                && activity.isTaskbarVisible();
     }
 
     DesktopUiSnapshot getAutomationUiSnapshot(final int displayId) {

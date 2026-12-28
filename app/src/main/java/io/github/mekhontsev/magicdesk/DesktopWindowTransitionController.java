@@ -65,7 +65,14 @@ final class DesktopWindowTransitionController {
             final int taskId,
             final int previousMode,
             final int currentMode,
+            final Rect previousFreeformBounds,
             final boolean backgroundAppFullscreenReleased) {
+        if (previousMode == WINDOWING_MODE_FREEFORM && currentMode == WINDOWING_MODE_FULLSCREEN) {
+            if (previousFreeformBounds != null) {
+                mTaskStates.state(taskId).rememberNativeFullscreenOrigin(previousFreeformBounds);
+            }
+            return;
+        }
         final DesktopTaskRuntimeState state = mTaskStates.find(taskId);
         if (backgroundAppFullscreenReleased) {
             finishObservedAppFullscreenRestore(state);

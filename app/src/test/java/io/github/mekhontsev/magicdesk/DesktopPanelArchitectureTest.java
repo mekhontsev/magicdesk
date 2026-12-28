@@ -152,7 +152,10 @@ public final class DesktopPanelArchitectureTest {
         assertTrue(activity.contains("baseParams = getWindow().getAttributes()"));
         assertTrue(activity.contains("baseParams.alpha = 0f"));
         assertTrue(activity.contains("getWindow().setAttributes(baseParams)"));
-        assertTrue(activity.contains("WindowManager.LayoutParams.TYPE_APPLICATION_PANEL"));
+        assertTrue(activity.contains("DesktopPanelWindowController.createParams("));
+        String params = RuntimeSourceFixture.methods("DesktopPanelWindowController", "createParams");
+        assertTrue(params.contains("WindowManager.LayoutParams.TYPE_APPLICATION_PANEL"));
+        assertTrue(params.contains("setCanPlayMoveAnimation(false)"));
     }
 
     @Test

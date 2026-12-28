@@ -55,6 +55,20 @@ final class DesktopSelfTestShellProbe {
         return null;
     }
 
+    // Stay off the centered system gesture handle, and inside the panel's long axis.
+    static Point edgePoint(Panel panel, ShellBounds area) {
+        var span = panel.content().intersect(area);
+        if (span.isEmpty()) throw new IllegalArgumentException("Empty panel: " + panel.id());
+        int x = span.left() + span.width() / 8;
+        int y = span.top() + span.height() / 8;
+        return switch (panel.edge()) {
+            case TOP -> new Point(x, area.top());
+            case BOTTOM -> new Point(x, area.bottom() - 1);
+            case LEFT -> new Point(area.left(), y);
+            case RIGHT -> new Point(area.right() - 1, y);
+        };
+    }
+
     static List<Point> concealedSamples(List<Panel> panels, ShellBounds content) {
         final var result = new ArrayList<Point>();
         for (Panel panel : panels) {
@@ -65,12 +79,7 @@ final class DesktopSelfTestShellProbe {
             final int y = bounds.top() + bounds.height() / (panel.edge().vertical() ? 8 : 4);
             result.add(new Point(x, y));
             // Check the reveal edge too, including a floating panel's gap, but not system bars.
-            result.add(switch (panel.edge()) {
-                case TOP -> new Point(x, content.top());
-                case BOTTOM -> new Point(x, content.bottom() - 1);
-                case LEFT -> new Point(content.left(), y);
-                case RIGHT -> new Point(content.right() - 1, y);
-            });
+            result.add(edgePoint(panel, content));
         }
         return List.copyOf(result);
     }

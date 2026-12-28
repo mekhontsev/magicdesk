@@ -241,6 +241,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                             final int taskId,
                             final int previousMode,
                             final int currentMode,
+                            final Rect previousFreeformBounds,
                             final int previousCaptionSourceId,
                             final boolean focused,
                             final java.util.List<FrameworkTaskSnapshot> previousTasks) {
@@ -273,6 +274,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                                 taskId,
                                 previousMode,
                                 currentMode,
+                                previousFreeformBounds,
                                 previousCaptionSourceId,
                                 backgroundAppFullscreenReleased));
                     }

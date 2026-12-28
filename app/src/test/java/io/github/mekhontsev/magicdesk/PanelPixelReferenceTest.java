@@ -5,6 +5,23 @@ import java.util.Arrays;
 import org.junit.Test;
 
 public final class PanelPixelReferenceTest {
+    @Test public void thinGlyphStrokesNeedFourMatchingOpaquePixels() {
+        int width = 80, height = 40;
+        int[] pixels = new int[width * height];
+        Arrays.fill(pixels, 0x66111827);
+        for (int i = 0; i < 16; i++) {
+            int start = (i / 8 * 18 + 3) * width + (i % 8 * 10 + 2);
+            int stride = i < 8 ? 1 : width;
+            for (int j = 0; j < 4; j++) pixels[start + stride * j] = 0xffeeeeee;
+        }
+        var points = PanelPixelReference.select(pixels, width, height);
+        assertEquals(16, points.size());
+        assertEquals(points.size(), points.stream().distinct().count());
+        pixels[3 * width + 2] = 0xfeeeeeee;
+        pixels[21 * width + 2] = 0xffababab;
+        assertEquals(14, PanelPixelReference.select(pixels, width, height).size());
+    }
+
     @Test public void sparseIconRowsStillSupplyDistributedWitnesses() {
         int width = 800, height = 64;
         int[] pixels = new int[width * height];

@@ -1068,6 +1068,9 @@ only the individual panel windows' bounded touch regions receive input; pointer
 events outside them continue to the desktop and application windows.
 Auto-hide keeps the non-touchable host geometry stable and resizes the
 application windows containing the panel Views to their respective reveal edges.
+Panel coordinates are absolute on the display. WindowManager move animation is
+disabled for these child windows so their input regions go directly to the
+requested position. Visual motion belongs to the panel content.
 Each bounded window therefore owns its visible panel input and
 hidden-edge hover without forwarding synthetic events. It adds no polling and
 keeps the input frame aligned with the visible edge. `ShellDesktopSurfaceOrder`

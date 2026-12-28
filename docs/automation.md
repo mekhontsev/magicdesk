@@ -2147,6 +2147,9 @@ application ready/crashed/not-responding state, blocking system-dialog
 visibility, MagicDesk UI visibility, taskbar, wallpaper, and self-test
 completion.
 
+Taskbar visibility means at least one native panel is showing its content.
+A temporary edge reveal counts; a transparent input strip does not. In a
+workspace snapshot, `ui.panels[].visible` distinguishes individual panels.
 `ui_visible` and `taskbar_visible` report `uiAvailable=false` and
 `visible=null` if the Desktop host cannot be observed. That does not satisfy
 a wait for a hidden element. The touchpad and Control Panel are phone UI;

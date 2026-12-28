@@ -22,9 +22,13 @@ public final class DesktopUiSnapshotTest {
                     DesktopShellLayout shellLayout(){return layout;}
                 }
                 DesktopLayoutController mDesktopLayout = new DesktopLayoutController();
+                static class View { boolean visible; }
+                static class DesktopAutomationUiRegistry {
+                    static boolean isVisible(View view){return view.visible;}
+                }
                 static class DesktopTaskbarHost {
-                    record Panel(String id,ShellPanel.Edge edge,Rect content,Rect paint,Rect output){}
-                    List<Panel> values;
+                    record Panel(String id,ShellPanel.Edge edge,Rect content,Rect paint,Rect output,View view){}
+                    List<Panel> values=List.of();
                     List<Panel> panels(){return values;}
                 }
                 static class DesktopPanelWindowController {
@@ -36,7 +40,7 @@ public final class DesktopUiSnapshotTest {
                 StartMenuController mStartMenuController;
                 DesktopTaskbarHost mTaskbarHost = new DesktopTaskbarHost();
                 boolean isActivityUnavailable(){return false;} boolean isDesktopShell(){return true;}
-                int getCurrentDisplayId(){return 9;} boolean isTaskbarVisible(){return false;}
+                int getCurrentDisplayId(){return 9;}
                 Rect getTaskbarBounds(){return new Rect(100,200,1100,240);}
                 boolean isDesktopWallpaperRendered(){return true;} boolean isUsingFallbackDesktopWallpaper(){return false;}
                 static class JSONException extends Exception {}
@@ -63,10 +67,15 @@ public final class DesktopUiSnapshotTest {
                         int n=panels.size();
                         panels.add(new DesktopTaskbarHost.Panel("panel-"+n,edge,
                             new Rect(100+n,200+n,300+n,400+n),
-                            new Rect(90+n,190+n,310+n,410+n),new Rect(0,0,1000,800)));
+                            new Rect(90+n,190+n,310+n,410+n),new Rect(0,0,1000,800),new View()));
                     }
                     f.mTaskbarHost.values=panels;
+                    panels.get(2).view().visible=true;
+                    check(f.automationUiVisible(DesktopUiSnapshot.Element.TASKBAR),
+                        "revealed panel hidden by fullscreen policy");
                     var snapshot=f.getAutomationUiSnapshot();
+                    panels.get(2).view().visible=false;
+                    check(!f.getAutomationUiSnapshot().taskbarVisible,"dismissed panel still reported");
                     check(snapshot.shellLayout==f.mDesktopLayout.shellLayout().observe(),"layout observation lost");
                     check(snapshot.panels.size()==4,"panel list was flattened");
                     panels.get(0).content().left=999;
@@ -89,12 +98,13 @@ public final class DesktopUiSnapshotTest {
                         JSONObject panel=(JSONObject)exported.values.get(i);
                         check(panel.get("id").equals("panel-"+i),"MCP changed stable identity");
                         check(panel.get("edge").equals(edges[i]),"MCP lost edge");
+                        check(panel.get("visible").equals(i==2),"MCP lost independent panel visibility");
                         check(((JSONObject)panel.get("bounds")).get("left").equals(100+i),"content geometry lost");
                         check(((JSONObject)panel.get("paintBounds")).get("left").equals(90+i),"paint geometry lost");
                         check(((JSONObject)panel.get("outputBounds")).get("right").equals(1000),"output geometry lost");
                     }
                     JSONObject taskbar=(JSONObject)ui.get("taskbar");
-                    check(taskbar.get("visible").equals(false),"snapshot changed reveal policy");
+                    check(taskbar.get("visible").equals(true),"visible panel missing from taskbar summary");
                     check(((JSONObject)taskbar.get("bounds")).get("top").equals(200),"primary bounds lost");
                     check(((JSONArray)uiJson(DesktopUiSnapshot.UNAVAILABLE).get("panels")).values.isEmpty(),
                         "unavailable snapshot invented panel geometry");

@@ -175,6 +175,12 @@ Activity, or claim unrelated phone tasks. A stale event whose task has already
 left fullscreen releases its unused reservation. An uncertain submitted
 reparent retains its reservation until the existing recovery path verifies it.
 
+For a native freeform-to-fullscreen transition, the observer forwards the
+task's last visible freeform rectangle from the preceding sample. Restore
+uses that task-local geometry, not another window's application preferences.
+A managed transition keeps its own captured bounds. Without either source,
+restore uses the workspace's default floating bounds.
+
 A native return to freeform is also reconciled when the first visible sample
 already shows freeform inside a retained plane. Before detaching the task the
 owner checks its live mode and area. A late exit cannot undo a newer fullscreen

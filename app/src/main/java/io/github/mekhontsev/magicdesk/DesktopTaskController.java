@@ -275,6 +275,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                             final int taskId,
                             final int previousMode,
                             final int currentMode,
+                            final Rect previousFreeformBounds,
                             final int previousCaptionSourceId,
                             final boolean backgroundAppFullscreenReleased) {
                         if (!mRunning) {
@@ -286,6 +287,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
                                 taskId,
                                 previousMode,
                                 currentMode,
+                                previousFreeformBounds,
                                 backgroundAppFullscreenReleased);
                         // Managed fullscreen performs an immediate refresh.
                         // Repeat it once when the existing task monitor sees

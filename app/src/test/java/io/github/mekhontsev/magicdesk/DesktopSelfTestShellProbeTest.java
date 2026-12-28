@@ -144,6 +144,10 @@ public final class DesktopSelfTestShellProbeTest {
             assertInside(panel.content(), points.get(2 * i));
             final var edge = points.get(2 * i + 1);
             assertInside(content, edge);
+            var input = DesktopSelfTestShellProbe.edgePoint(panel, panel.output());
+            assertInside(PanelGeometry.reveal(panel.output(), panel.paint(), panel.edge(), 1), input);
+            if (panel.edge().vertical()) assertEquals(edge.y(), input.y());
+            else assertEquals(edge.x(), input.x());
             switch (panel.edge()) {
                 case TOP -> assertEquals(content.top(), edge.y());
                 case BOTTOM -> assertEquals(content.bottom() - 1, edge.y());

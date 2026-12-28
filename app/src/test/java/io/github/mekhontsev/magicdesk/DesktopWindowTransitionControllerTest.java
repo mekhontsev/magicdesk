@@ -14,6 +14,43 @@ public final class DesktopWindowTransitionControllerTest {
     private static final int FULLSCREEN = 1;
     private static final int FREEFORM = 5;
 
+    @Test public void nativeFullscreenRestoresTheLastRectangleOfThisTaskOnly() {
+        var states = new DesktopTaskRuntimeRegistry();
+        var controller = controller(states);
+        var previous = new Rect();
+        previous.left = 76; previous.top = 110; previous.right = 1129; previous.bottom = 890;
+        controller.observeWindowingModeChange(42, FREEFORM, FULLSCREEN, previous, false);
+        previous.left = 999;
+        var saved = states.state(42).fullscreenRestoreBounds();
+        assertEquals(76, saved.left);
+        assertEquals(110, saved.top);
+        assertEquals(1129, saved.right);
+        assertEquals(890, saved.bottom);
+        controller.observeWindowingModeChange(43, FREEFORM, FULLSCREEN, null, false);
+        org.junit.Assert.assertNull(states.state(43).fullscreenRestoreBounds());
+        controller.observeWindowingModeChange(42, FULLSCREEN, FREEFORM, null, false);
+        org.junit.Assert.assertNull(states.state(42).fullscreenRestoreBounds());
+        controller.observeWindowingModeChange(42, FREEFORM, FULLSCREEN, previous, false);
+        assertEquals(999, states.state(42).fullscreenRestoreBounds().left);
+    }
+
+    @Test public void nativeObservationCannotOverwriteCommandOrResurrectPendingRestore() {
+        var states = new DesktopTaskRuntimeRegistry();
+        var controller = controller(states);
+        var state = states.state(42);
+        var requested = new Rect();
+        requested.left = 59; requested.right = 550; requested.bottom = 490;
+        var observed = new Rect();
+        observed.left = 200; observed.right = 700; observed.bottom = 550;
+        state.setFullscreenRestoreBounds(requested);
+        controller.observeWindowingModeChange(42, FREEFORM, FULLSCREEN, observed, false);
+        assertEquals(59, state.fullscreenRestoreBounds().left);
+        state.beginFullscreenRestoreTransition();
+        state.clearFullscreenRestoreBounds();
+        controller.observeWindowingModeChange(42, FREEFORM, FULLSCREEN, observed, false);
+        org.junit.Assert.assertNull(state.fullscreenRestoreBounds());
+    }
+
     @Test
     public void forgetsFullscreenStateOnlyAfterNativeRestore() {
         assertTrue(DesktopWindowTransitionController

@@ -202,7 +202,7 @@ final class DesktopSelfTestHostObserver {
             sFirstFrameCount++;
         }
         if (sReady && (!activity.isDesktopHostReady()
-                || !activity.isTaskbarVisible())) {
+                || !activity.isTaskbarPolicyVisible())) {
             sLostReadyUi = true;
         }
         if (EVENTS.size() < MAX_EVENTS) {

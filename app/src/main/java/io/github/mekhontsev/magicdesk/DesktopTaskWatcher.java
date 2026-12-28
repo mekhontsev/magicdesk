@@ -41,6 +41,7 @@ final class DesktopTaskWatcher {
                 int taskId,
                 int previousMode,
                 int currentMode,
+                Rect previousFreeformBounds,
                 int previousCaptionSourceId,
                 boolean backgroundAppFullscreenReleased);
         void onFreeformBoundsChanged(
@@ -904,6 +905,7 @@ final class DesktopTaskWatcher {
             final int taskId,
             final int previousMode,
             final int currentMode,
+            final Rect previousFreeformBounds,
             final int previousCaptionSourceId,
             final boolean backgroundAppFullscreenReleased) {
         postIfActive(generation, () ->
@@ -912,6 +914,7 @@ final class DesktopTaskWatcher {
                         taskId,
                         previousMode,
                         currentMode,
+                        previousFreeformBounds,
                         previousCaptionSourceId,
                         backgroundAppFullscreenReleased));
     }
@@ -1157,6 +1160,7 @@ final class DesktopTaskWatcher {
                 final int taskId,
                 final int previousMode,
                 final int currentMode,
+                final Rect previousFreeformBounds,
                 final int previousCaptionSourceId,
                 final boolean backgroundAppFullscreenReleased)
                 throws RemoteException {
@@ -1165,6 +1169,7 @@ final class DesktopTaskWatcher {
                     taskId,
                     previousMode,
                     currentMode,
+                    previousFreeformBounds,
                     previousCaptionSourceId,
                     backgroundAppFullscreenReleased);
         }

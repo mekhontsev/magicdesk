@@ -38,6 +38,7 @@ final class FrameworkTaskObservationSource implements Closeable {
                 int taskId,
                 int previousMode,
                 int currentMode,
+                Rect previousFreeformBounds,
                 int previousCaptionSourceId,
                 boolean focused,
                 List<FrameworkTaskSnapshot> previousTasks);
@@ -496,10 +497,14 @@ final class FrameworkTaskObservationSource implements Closeable {
                 if (previous != null
                         && previous.intValue() != currentMode) {
                     final Integer sourceId = mCaptionSourceIds.get(taskId);
+                    // Pair the transition with the same visible sample as the old mode.
+                    // A later inventory read would see only the fullscreen rectangle.
+                    final FreeformBoundsState origin = mLastFreeformBounds.get(taskId);
                     modeChanges.add(new WindowingModeEvent(
                             taskId.intValue(),
                             previous.intValue(),
                             currentMode,
+                            origin == null ? null : origin.task.bounds,
                             sourceId == null
                                     ? TaskLocalInsetsSourceParser.NO_SOURCE_ID
                                     : sourceId.intValue(),
@@ -574,6 +579,7 @@ final class FrameworkTaskObservationSource implements Closeable {
                     event.taskId,
                     event.previousMode,
                     event.currentMode,
+                    event.previousFreeformBounds,
                     event.previousCaptionSourceId,
                     event.focused,
                     event.previousTasks));
@@ -665,29 +671,9 @@ final class FrameworkTaskObservationSource implements Closeable {
     private record FreeformBoundsEvent(FreeformBoundsState previous, FreeformBoundsState state,
             boolean firstObservation) {}
 
-    private static final class WindowingModeEvent {
-        final int taskId;
-        final int previousMode;
-        final int currentMode;
-        final int previousCaptionSourceId;
-        final boolean focused;
-        final List<FrameworkTaskSnapshot> previousTasks;
-
-        WindowingModeEvent(
-                final int taskId,
-                final int previousMode,
-                final int currentMode,
-                final int previousCaptionSourceId,
-                final boolean focused,
-                final List<FrameworkTaskSnapshot> previousTasks) {
-            this.taskId = taskId;
-            this.previousMode = previousMode;
-            this.currentMode = currentMode;
-            this.previousCaptionSourceId = previousCaptionSourceId;
-            this.focused = focused;
-            this.previousTasks = previousTasks;
-        }
-    }
+    private record WindowingModeEvent(int taskId, int previousMode, int currentMode,
+            Rect previousFreeformBounds, int previousCaptionSourceId, boolean focused,
+            List<FrameworkTaskSnapshot> previousTasks) {}
 
     static final class FreeformBoundsState {
         final FrameworkTaskSnapshot task;

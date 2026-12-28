@@ -10,10 +10,11 @@ final class DesktopUiSnapshot {
     enum Element { TASKBAR, START, POPUP, WALLPAPER }
 
     static final DesktopUiSnapshot UNAVAILABLE = new DesktopUiSnapshot(
-            false, -1, false, null, false, false, null, "",
+            false, -1, null, false, false, null, "",
             false, false, List.of(), null);
 
-    record Panel(String id, ShellPanel.Edge edge, Rect bounds, Rect paintBounds, Rect outputBounds) {
+    record Panel(String id, ShellPanel.Edge edge, Rect bounds, Rect paintBounds, Rect outputBounds,
+            boolean visible) {
         Panel {
             Objects.requireNonNull(id);
             Objects.requireNonNull(edge);
@@ -42,7 +43,6 @@ final class DesktopUiSnapshot {
     DesktopUiSnapshot(
             final boolean available,
             final int displayId,
-            final boolean taskbarVisible,
             final Rect taskbarBounds,
             final boolean startVisible,
             final boolean popupVisible,
@@ -54,9 +54,9 @@ final class DesktopUiSnapshot {
             final DesktopShellLayout.Observation shellLayout) {
         this.available = available;
         this.displayId = displayId;
-        this.taskbarVisible = taskbarVisible;
         this.taskbarBounds = copy(taskbarBounds);
         this.panels = List.copyOf(panels);
+        this.taskbarVisible = this.panels.stream().anyMatch(Panel::visible);
         this.shellLayout = shellLayout;
         this.startVisible = startVisible;
         this.popupVisible = popupVisible;

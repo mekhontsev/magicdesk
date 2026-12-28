@@ -1369,8 +1369,7 @@ final class DesktopAutomationController {
                 final DesktopAutomationUiRegistry.Snapshot ui =
                         DesktopRuntimeBridge.getAutomationUiElements(
                                 displayId, elementId, true);
-                final JSONObject element = findUiElement(
-                        ui.elements, elementId);
+                final JSONObject element = ui.find(elementId);
                 final boolean expectedVisible =
                         args.optBoolean("visible", true);
                 final boolean actualVisible = element != null
@@ -1612,22 +1611,6 @@ final class DesktopAutomationController {
                 .put("top", bounds.top)
                 .put("right", bounds.right)
                 .put("bottom", bounds.bottom);
-    }
-
-    private static JSONObject findUiElement(
-            final org.json.JSONArray elements,
-            final String elementId) {
-        if (elements == null) {
-            return null;
-        }
-        for (int index = 0; index < elements.length(); index++) {
-            final JSONObject element = elements.optJSONObject(index);
-            if (element != null
-                    && elementId.equals(element.optString("id"))) {
-                return element;
-            }
-        }
-        return null;
     }
 
     private DesktopAutomationResult awaitTaskAction(

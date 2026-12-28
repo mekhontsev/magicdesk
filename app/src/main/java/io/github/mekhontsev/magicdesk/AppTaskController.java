@@ -723,7 +723,7 @@ final class AppTaskController {
             final PreparedTaskAction afterLaunch,
             final LaunchFailureAction onFailure,
             final DesktopActivityLaunchResult.Completion completion) {
-        mActivity.setTaskbarVisible(true);
+        mActivity.setTaskbarPolicyVisible(true);
         mActivity.setStatus(mActivity.getString(
                 R.string.status_launching_window, label));
         mInteractionVisibleTasks = Collections.emptyList();
@@ -891,7 +891,7 @@ final class AppTaskController {
                         == DesktopWorkspaceScene.FREEFORM;
                 mActivity.runOnUiThread(() -> {
                     if (!mActivity.isActivityUnavailable() && mActivity.getCurrentDisplayId() == displayId) {
-                        mActivity.setTaskbarVisible(keepTaskbar);
+                        mActivity.setTaskbarPolicyVisible(keepTaskbar);
                     }
                 });
                 taskId = submitFullscreenLaunch(app, displayId, taskSource, densityDpi, reuse);
@@ -930,7 +930,7 @@ final class AppTaskController {
                     || displayId != mActivity.getCurrentDisplayId()) {
                 return;
             }
-            mActivity.setTaskbarVisible(true);
+            mActivity.setTaskbarPolicyVisible(true);
             if (error instanceof IOException) {
                 mActivity.setErrorStatus(
                         "TASK-FULLSCREEN-001",
@@ -1331,7 +1331,7 @@ final class AppTaskController {
                         return;
                     }
                     if (result.success) {
-                        mActivity.setTaskbarVisible(keepTaskbarVisible);
+                        mActivity.setTaskbarPolicyVisible(keepTaskbarVisible);
                     }
                     mActivity.setStatus(mActivity.getString(
                             result.success
@@ -1491,7 +1491,7 @@ final class AppTaskController {
 
     void restoreLastVisibleWindows() {
         mActivity.hideAllPanels();
-        mActivity.setTaskbarVisible(true);
+        mActivity.setTaskbarPolicyVisible(true);
         clearInteractionStack();
         final int displayId = mActivity.getCurrentDisplayId();
         final List<TaskRepository.TaskEntry> savedTasks =

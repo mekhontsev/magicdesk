@@ -335,7 +335,7 @@ public final class DesktopRuntimeBridge {
     }
 
     static boolean isTaskbarVisibleOnDisplay(final int displayId) {
-        return UI.isTaskbarVisibleOnDisplay(displayId);
+        return Boolean.TRUE.equals(automationUiVisible(displayId, DesktopUiSnapshot.Element.TASKBAR));
     }
 
     static DesktopUiSnapshot getAutomationUiSnapshot(final int displayId) {

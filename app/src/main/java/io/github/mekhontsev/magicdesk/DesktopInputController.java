@@ -8,13 +8,13 @@ import android.view.MotionEvent;
 final class DesktopInputController {
     private final DesktopShellActivity mActivity;
 
+    // Android can dispatch both button events and a DOWN..UP stream for one press.
+    private enum ContextPress { NONE, BUTTON, TOUCH }
+
     private boolean mPanelBackDown;
-    private boolean mContextButtonDown;
-    private boolean mContextButtonTouchSequence;
+    private ContextPress mContextPress = ContextPress.NONE;
     private float mContextClickX;
     private float mContextClickY;
-    private float mLastPointerX;
-    private float mLastPointerY;
 
     DesktopInputController(final DesktopShellActivity activity) {
         mActivity = activity;
@@ -26,72 +26,52 @@ final class DesktopInputController {
         }
     }
 
-    boolean handleTouchEvent(
-            final MotionEvent event,
-            final boolean useRawCoordinates) {
+    boolean handleTouchEvent(final MotionEvent event) {
         if (!mActivity.isDesktopShell() || event == null) {
             return false;
         }
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
-                && !mActivity.hasVisiblePanel()) {
-            mActivity.captureInteractionStackForPanel();
-        }
-        updateLastPointer(event, useRawCoordinates);
-        if (!event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            return false;
-        }
         final int action = event.getActionMasked();
-        final boolean contextButtonDown = hasContextButtonState(event);
-
-        // A missing ACTION_UP must not consume the next primary click.
-        if (mContextButtonTouchSequence && action == MotionEvent.ACTION_DOWN
-                && !contextButtonDown) {
-            resetContextButtonState();
-        }
-        if (action == MotionEvent.ACTION_DOWN && contextButtonDown) {
-            mContextButtonTouchSequence = true;
-            beginContextButtonSequence();
-            return true;
-        }
-        if (mContextButtonTouchSequence) {
-            if (action == MotionEvent.ACTION_UP) {
-                completeContextButtonClick();
-                resetContextButtonState();
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                resetContextButtonState();
+        final boolean mouse = event.isFromSource(InputDevice.SOURCE_MOUSE);
+        if (action == MotionEvent.ACTION_DOWN) {
+            // A fresh down owns its coordinates even after a lost release or cancellation.
+            if (mouse && hasContextButtonState(event)) {
+                beginContextButtonSequence(event, ContextPress.TOUCH);
+                return true;
             }
+            if (mouse) mContextPress = ContextPress.NONE;
+            if (!mActivity.hasVisiblePanel()) mActivity.captureInteractionStackForPanel();
+        }
+        if (!mouse) return false;
+        if (action == MotionEvent.ACTION_CANCEL) return cancelContextPress();
+        if (mContextPress == ContextPress.TOUCH) {
+            if (action == MotionEvent.ACTION_UP) completeContextButtonClick();
             return true;
         }
         return false;
     }
 
-    boolean handleGenericMotionEvent(
-            final MotionEvent event,
-            final boolean useRawCoordinates) {
+    boolean handleGenericMotionEvent(final MotionEvent event) {
         if (!mActivity.isDesktopShell() || event == null
                 || !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             return false;
         }
-        updateLastPointer(event, useRawCoordinates);
         final int action = event.getActionMasked();
-        final boolean contextButtonState = hasContextButtonState(event);
-        final boolean contextPress =
-                (action == MotionEvent.ACTION_BUTTON_PRESS
-                        && isContextActionButton(event))
-                        || (action == MotionEvent.ACTION_DOWN
-                                && contextButtonState)
-                        || (contextButtonState && !mContextButtonDown);
-        if (contextPress) {
-            beginContextButtonSequence();
+        // Hover boundaries refer to the old or new hover target, not to a button press.
+        if (action == MotionEvent.ACTION_HOVER_EXIT || action == MotionEvent.ACTION_HOVER_ENTER) {
+            return false;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) return cancelContextPress();
+        final boolean secondary = hasContextButtonState(event);
+        if ((action == MotionEvent.ACTION_BUTTON_PRESS && isContextActionButton(event))
+                || (secondary && mContextPress == ContextPress.NONE)) {
+            if (mContextPress != ContextPress.TOUCH) {
+                beginContextButtonSequence(event, ContextPress.BUTTON);
+            }
             return true;
         }
-        if ((action == MotionEvent.ACTION_BUTTON_RELEASE
-                && isContextActionButton(event))
-                || (action == MotionEvent.ACTION_UP && mContextButtonDown)
-                || (mContextButtonDown && !contextButtonState)) {
-            if (!mContextButtonTouchSequence) {
-                completeContextButtonClick();
-            }
+        if (mContextPress != ContextPress.NONE && (!secondary || action == MotionEvent.ACTION_UP
+                || (action == MotionEvent.ACTION_BUTTON_RELEASE && isContextActionButton(event)))) {
+            if (mContextPress == ContextPress.BUTTON) completeContextButtonClick();
             return true;
         }
         return false;
@@ -141,13 +121,6 @@ final class DesktopInputController {
         return false;
     }
 
-    private void updateLastPointer(
-            final MotionEvent event,
-            final boolean useRawCoordinates) {
-        mLastPointerX = useRawCoordinates ? event.getRawX() : event.getX();
-        mLastPointerY = useRawCoordinates ? event.getRawY() : event.getY();
-    }
-
     private boolean hasContextButtonState(final MotionEvent event) {
         return (event.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0;
     }
@@ -156,28 +129,23 @@ final class DesktopInputController {
         return event.getActionButton() == MotionEvent.BUTTON_SECONDARY;
     }
 
-    private void beginContextButtonSequence() {
-        if (mContextButtonDown) {
-            return;
-        }
-        mContextButtonDown = true;
-        mContextClickX = mLastPointerX;
-        mContextClickY = mLastPointerY;
+    private void beginContextButtonSequence(MotionEvent event, ContextPress owner) {
+        mContextPress = owner;
+        mContextClickX = event.getRawX();
+        mContextClickY = event.getRawY();
         mActivity.captureInteractionStackForPanel();
     }
 
     private void completeContextButtonClick() {
-        if (!mContextButtonDown) {
-            return;
-        }
-        mContextButtonDown = false;
+        mContextPress = ContextPress.NONE;
         // Replacing a panel while its button sequence is still active can
         // route the remaining events to the desktop underneath it.
         mActivity.handleSecondaryClick(mContextClickX, mContextClickY);
     }
 
-    private void resetContextButtonState() {
-        mContextButtonTouchSequence = false;
-        mContextButtonDown = false;
+    private boolean cancelContextPress() {
+        boolean consumed = mContextPress != ContextPress.NONE;
+        mContextPress = ContextPress.NONE;
+        return consumed;
     }
 }

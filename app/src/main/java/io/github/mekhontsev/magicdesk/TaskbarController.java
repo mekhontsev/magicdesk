@@ -102,7 +102,7 @@ final class TaskbarController {
             @Override
             public boolean dispatchTouchEvent(final MotionEvent event) {
                 final int action = event.getActionMasked();
-                if (mActivity.handleDesktopMouseTouchEvent(event, true)) {
+                if (mActivity.handleDesktopMouseTouchEvent(event)) {
                     cancelBlankLongPress();
                     return true;
                 }
@@ -134,7 +134,7 @@ final class TaskbarController {
             @Override
             public boolean dispatchGenericMotionEvent(
                     final MotionEvent event) {
-                if (mActivity.handleDesktopMouseGenericEvent(event, true)) {
+                if (mActivity.handleDesktopMouseGenericEvent(event)) {
                     return true;
                 }
                 return super.dispatchGenericMotionEvent(event);

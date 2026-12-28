@@ -56,14 +56,14 @@ final class DesktopTaskSnapshotController {
                         mActivity.getCurrentDisplayId()
                                 == android.view.Display.DEFAULT_DISPLAY,
                         DesktopWorkspaceScene.resolve(snapshot.tasks),
-                        mActivity.isTaskbarVisible()));
+                        mActivity.isTaskbarPolicyVisible()));
         if (activeTask != null
                 && isTaskbarTask(activeTask) && activeTask.taskId != mRecentTaskId) {
             RecentApplications.recordTask(mActivity, activeTask, mActivity.getLauncherApps());
         }
         mRecentTaskId = activeTask == null ? -1 : activeTask.taskId;
         mActivity.renderTaskbarPins(mActivity.getLauncherApps());
-        mActivity.setTaskbarVisible(taskbarVisible);
+        mActivity.setTaskbarPolicyVisible(taskbarVisible);
         syncHostInput(snapshot.tasks);
     }
 
@@ -91,11 +91,11 @@ final class DesktopTaskSnapshotController {
 
     boolean setSystemDialogVisible(final boolean visible) {
         if (!mSystemDialogHold.setDialogVisible(
-                visible, mActivity.isTaskbarVisible())) {
+                visible, mActivity.isTaskbarPolicyVisible())) {
             return false;
         }
-        mActivity.setTaskbarVisible(mSystemDialogHold.currentVisibility(
-                mActivity.isTaskbarVisible()));
+        mActivity.setTaskbarPolicyVisible(mSystemDialogHold.currentVisibility(
+                mActivity.isTaskbarPolicyVisible()));
         if (!visible) {
             refresh();
         }

@@ -7,13 +7,15 @@ public final class ShellTaskModePublicationTest {
     public void failedAdoptionStillPublishesModeAndCaptionSource() throws Exception {
         verify("""
                 f.mFullscreenTaskArea.fail = true;
-                f.onWindowingModeChanged(66, 42, 5, 1, 123, true, List.of());
+                var origin = new Rect();
+                f.onWindowingModeChanged(66, 42, 5, 1, origin, 123, true, List.of());
                 check(f.mCallback.errors == 1, "ownership error was swallowed");
                 check(f.mCallback.error.contains("task=42 display=66")
                         && f.mCallback.error.contains("IllegalStateException: workspace incomplete"),
                         "ownership error lost its context or cause");
                 check(f.mCallback.changes == 1 && f.mCallback.captionSource == 123,
                         "failed adoption suppressed caption refresh event");
+                check(f.mCallback.origin == origin, "lost native window geometry");
                 check(!f.mCallback.released, "failed adoption claimed a background release");
                 check(f.mSelfTestTaskStackGuard.samples == 1, "mode observation was interrupted");
                 """);
@@ -23,7 +25,7 @@ public final class ShellTaskModePublicationTest {
     public void successfulReleaseKeepsItsPublication() throws Exception {
         verify("""
                 f.mFullscreenTaskArea.released = true;
-                f.onWindowingModeChanged(66, 42, 1, 5, -1, false, List.of());
+                f.onWindowingModeChanged(66, 42, 1, 5, null, -1, false, List.of());
                 check(f.mCallback.errors == 0 && f.mCallback.changes == 1 && f.mCallback.released,
                         "confirmed release was lost");
                 """);
@@ -33,7 +35,7 @@ public final class ShellTaskModePublicationTest {
     public void unrelatedTasksDoNotReachDesktopCaptionPolicy() throws Exception {
         verify("""
                 f.mDesktopOwnership.remembered = false;
-                f.onWindowingModeChanged(66, 42, 5, 1, 123, true, List.of());
+                f.onWindowingModeChanged(66, 42, 5, 1, null, 123, true, List.of());
                 check(f.mCallback.changes == 0, "unowned task reached desktop policy");
                 """);
     }
@@ -59,10 +61,10 @@ public final class ShellTaskModePublicationTest {
     @Test public void retiredWindowSampleCannotChangeFullscreenOwnership() throws Exception {
         verify("""
                 f.mClosed = true;
-                f.onWindowingModeChanged(66, 42, 5, 1, 123, true, List.of());
+                f.onWindowingModeChanged(66, 42, 5, 1, null, 123, true, List.of());
                 f.mClosed = false;
                 f.mConfiguredDisplayId = 80;
-                f.onWindowingModeChanged(66, 42, 5, 1, 123, true, List.of());
+                f.onWindowingModeChanged(66, 42, 5, 1, null, 123, true, List.of());
                 check(f.mFullscreenTaskArea.transitions == 0 && f.mSelfTestTaskStackGuard.samples == 0
                         && f.mCallback.changes == 0, "retired sample reached fullscreen policy");
                 """);
@@ -72,6 +74,7 @@ public final class ShellTaskModePublicationTest {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final String TAG = "fixture";
                 static class FrameworkTaskSnapshot {}
+                static class Rect {}
                 static class Log { static void w(String tag, String message, Throwable error) {} }
                 static class TaskDisplayAreaLaunchCommand {
                     static final int FAILURE_MESSAGE_LIMIT = 500;
@@ -98,11 +101,13 @@ public final class ShellTaskModePublicationTest {
                 }
                 static class Callback {
                     int errors, changes, captionSource;
+                    Rect origin;
                     String error;
                     boolean released;
                     void onObserverError(String error) { errors++; this.error = error; }
                     void onTaskFocusChanged(int task, int display, boolean focused) {}
-                    void onWindowingModeChanged(int task, int previous, int mode, int source, boolean background) {
+                    void onWindowingModeChanged(int task, int previous, int mode, Rect bounds, int source, boolean background) {
+                        origin = bounds;
                         changes++; captionSource = source; released = background;
                     }
                 }

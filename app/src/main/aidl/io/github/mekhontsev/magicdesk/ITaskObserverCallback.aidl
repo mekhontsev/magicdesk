@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
+import android.graphics.Rect;
 import io.github.mekhontsev.magicdesk.FrameworkTaskSnapshot;
 import io.github.mekhontsev.magicdesk.DesktopProcessFailureEvent;
 
@@ -14,7 +15,7 @@ oneway interface ITaskObserverCallback {
 
     void onWindowingModeChanged(
         int taskId, int previousMode, int currentMode,
-        int previousCaptionSourceId,
+        in Rect previousFreeformBounds, int previousCaptionSourceId,
         boolean backgroundAppFullscreenReleased) = 4;
 
     void onObserverError(String error) = 6;

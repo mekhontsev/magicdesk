@@ -94,7 +94,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
     private boolean mHomeDelegate;
     private boolean mHomeDelegateReady;
     private int mInputFocusRefreshGeneration;
-    private boolean mTaskbarVisible = true;
+    private boolean mTaskbarPolicyVisible = true;
     private boolean mTaskbarAutoHide;
     private boolean mTaskbarImeHold;
     private boolean mTaskbarStartHold;
@@ -430,17 +430,14 @@ public abstract class DesktopShellActivity extends BackActionActivity
                 () -> { if (!isChangingConfigurations()) EXPECTED_DISPLAY_BY_TASK.remove(Integer.valueOf(getTaskId())); });
     }
 
-    boolean handleDesktopMouseTouchEvent(final MotionEvent event,
-            final boolean useRawCoordinates) {
+    boolean handleDesktopMouseTouchEvent(final MotionEvent event) {
         return mInputController != null
-                && mInputController.handleTouchEvent(event, useRawCoordinates);
+                && mInputController.handleTouchEvent(event);
     }
 
-    boolean handleDesktopMouseGenericEvent(final MotionEvent event,
-            final boolean useRawCoordinates) {
+    boolean handleDesktopMouseGenericEvent(final MotionEvent event) {
         return mInputController != null
-                && mInputController.handleGenericMotionEvent(
-                        event, useRawCoordinates);
+                && mInputController.handleGenericMotionEvent(event);
     }
 
     boolean handleDesktopFileKey(final KeyEvent event) {
@@ -1011,7 +1008,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
                     }
                 });
         root.setOnTouchListener((view, event) -> {
-            if (mInputController.handleTouchEvent(event, true)) return true;
+            if (mInputController.handleTouchEvent(event)) return true;
             final boolean handled = desktopGestures.onTouchEvent(event);
             if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                 hideAllPanels();
@@ -1019,7 +1016,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
             }
             return handled;
         });
-        root.setOnGenericMotionListener((view, event) -> mInputController.handleGenericMotionEvent(event, true));
+        root.setOnGenericMotionListener((view, event) -> mInputController.handleGenericMotionEvent(event));
         root.setOnClickListener(view -> {
             mDesktopWorkspaceController.clearFileSelection();
             mInputController.onDesktopClick();
@@ -1974,7 +1971,8 @@ public abstract class DesktopShellActivity extends BackActionActivity
 
     boolean automationUiVisible(DesktopUiSnapshot.Element element) {
         return switch (element) {
-            case TASKBAR -> isTaskbarVisible();
+            case TASKBAR -> mTaskbarHost != null && mTaskbarHost.panels().stream()
+                    .anyMatch(panel -> DesktopAutomationUiRegistry.isVisible(panel.view()));
             case START -> mStartMenuController != null && mStartMenuController.isVisible();
             case POPUP -> mDesktopPanelWindowController != null && mDesktopPanelWindowController.hasVisiblePanel();
             case WALLPAPER -> isDesktopWallpaperRendered();
@@ -1986,7 +1984,6 @@ public abstract class DesktopShellActivity extends BackActionActivity
         return new DesktopUiSnapshot(
                 !isActivityUnavailable() && isDesktopShell(),
                 getCurrentDisplayId(),
-                isTaskbarVisible(),
                 getTaskbarBounds(),
                 automationUiVisible(DesktopUiSnapshot.Element.START),
                 automationUiVisible(DesktopUiSnapshot.Element.POPUP),
@@ -1996,21 +1993,22 @@ public abstract class DesktopShellActivity extends BackActionActivity
                 isUsingFallbackDesktopWallpaper(),
                 mTaskbarHost == null ? List.of() : mTaskbarHost.panels().stream()
                         .map(panel -> new DesktopUiSnapshot.Panel(panel.id(), panel.edge(),
-                                panel.content(), panel.paint(), panel.output())).toList(),
+                                panel.content(), panel.paint(), panel.output(),
+                                DesktopAutomationUiRegistry.isVisible(panel.view()))).toList(),
                 mDesktopLayout.shellLayout().observe());
     }
 
     List<PanelPixelReference.Point> getPanelRenderReference(boolean popup) {
         if (popup) return UiRenderReference.capture(mDesktopPanelWindowController == null
                 ? null : mDesktopPanelWindowController.visiblePanel());
-        if (!isTaskbarVisible() || mTaskbarHost == null) return List.of();
+        if (mTaskbarHost == null) return List.of();
         var panels = mTaskbarHost.panels();
         if (panels.isEmpty()) return List.of();
         var result = new java.util.ArrayList<PanelPixelReference.Point>();
         int budget = 64 / panels.size();
         for (var panel : panels) {
             var points = UiRenderReference.capture(panel.view());
-            if (points.size() < 8) return List.of();
+            if (points.size() < PanelPixelReference.MIN_SAMPLES) return List.of();
             int count = Math.min(points.size(), budget);
             for (int i = 0; i < count; i++) result.add(points.get(i * (points.size() - 1) / Math.max(1, count - 1)));
         }
@@ -2272,11 +2270,11 @@ public abstract class DesktopShellActivity extends BackActionActivity
         mAppTasks.launchFullscreen(app);
     }
 
-    void setTaskbarVisible(final boolean visible) {
+    void setTaskbarPolicyVisible(final boolean visible) {
         // Keep policy separate from presentation: auto-hide may collapse a
         // policy-visible taskbar to its reveal edge.
-        final boolean changed = mTaskbarVisible != visible;
-        mTaskbarVisible = visible;
+        final boolean changed = mTaskbarPolicyVisible != visible;
+        mTaskbarPolicyVisible = visible;
         if (mTaskbarRevealController != null) {
             mTaskbarRevealController.setPolicyVisible(visible);
         } else {
@@ -2285,22 +2283,6 @@ public abstract class DesktopShellActivity extends BackActionActivity
         if (changed) {
             DesktopSelfTestHostObserver.noteTaskbarVisibilityChanged(
                     this, visible);
-            try {
-                DesktopAutomationEventJournal.record(
-                        "ui",
-                        visible ? "taskbar_shown" : "taskbar_hidden",
-                        true,
-                        "display=" + getCurrentDisplayId(),
-                        new org.json.JSONObject()
-                                .put("displayId", getCurrentDisplayId())
-                                .put("visible", visible));
-            } catch (org.json.JSONException ignored) {
-                DesktopAutomationEventJournal.record(
-                        "ui",
-                        visible ? "taskbar_shown" : "taskbar_hidden",
-                        true,
-                        "display=" + getCurrentDisplayId());
-            }
         }
     }
 
@@ -2310,8 +2292,8 @@ public abstract class DesktopShellActivity extends BackActionActivity
         }
     }
 
-    boolean isTaskbarVisible() {
-        return mTaskbarVisible;
+    boolean isTaskbarPolicyVisible() {
+        return mTaskbarPolicyVisible;
     }
 
     void refreshSettings() {

@@ -299,8 +299,8 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                     AppProfile appProfile() { return new AppProfile(); }
                     Object getLauncherApps() { return null; }
                     void renderTaskbarPins(Object apps) {}
-                    boolean isTaskbarVisible() { return visible; }
-                    void setTaskbarVisible(boolean value) { if (visible && !value) hidden++; visible = value; }
+                    boolean isTaskbarPolicyVisible() { return visible; }
+                    void setTaskbarPolicyVisible(boolean value) { if (visible && !value) hidden++; visible = value; }
                     void setDesktopWindowFocusable(boolean value) { focusable = value; }
                 }
                 static class DesktopTaskController { static boolean isDesktopHostTask(TaskRepository.TaskEntry task) { return "home".equals(task.mode) || "independent-host".equals(task.mode); } }
