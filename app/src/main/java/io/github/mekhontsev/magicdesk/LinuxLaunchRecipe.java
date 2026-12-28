@@ -171,7 +171,7 @@ final class LinuxLaunchRecipe {
             String keyboardDirectory, boolean desktop, GraphicalProtocol protocol, boolean boot) {
         String store = plan.environment().store();
         String exec = DesktopExecTemplate.encodeArguments(List.of("env", "SHROOT_GUEST_LABEL=" + name, "sh", "-c",
-                GuestGraphicalConnection.invocation(plan, protocol, true, boot)));
+                GuestGraphicalConnection.managedInvocation(plan, protocol, desktop, boot)));
         DesktopExecTemplate.expandArguments(exec, DesktopLaunchArguments.empty(), name, "", "");
         return new DesktopApplicationShortcut(name, "computer", exec, null, "", DesktopLaunchMode.AUTO,
                 false, backend, false).withLiteralExec(true).withGraphics(new GraphicalLaunchOptions(protocol,

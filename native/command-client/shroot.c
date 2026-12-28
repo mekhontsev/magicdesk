@@ -99,7 +99,7 @@ int md_command_shroot(int argc, char **argv) {
         }
         if (!strcmp(option,"--network")) explicit_network=1;
         if (!strcmp(option,"--render-provider")) render = NULL;
-        int values = !strcmp(option, "--statistics") || !strcmp(option, "--diagnostics")
+        int values = !strcmp(option, "--exit-with-command") || !strcmp(option, "--statistics") || !strcmp(option, "--diagnostics")
             || !strcmp(option, "--diagnostics=signals") ? 0
             : !strncmp(option, "--bind", 6) || !strncmp(option, "--socket-", 9) ? 2 : 1;
         if (at + values > argc || (!strcmp(option, "--env") && !strncmp(argv[at], "MAGICDESK_COMMAND_", 18))) {

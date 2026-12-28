@@ -262,6 +262,7 @@ class ShrootAdapter(unittest.TestCase):
         result = self.delegated(['--store', '/store', '--magicdesk', '--', '/bin/sh'], self.root / 'absent')
         self.assertEqual(result.returncode, 125, result.stderr)
         for args in (['--magicdesk', '--magicdesk'], ['--env'],
+                     ['--exit-with-command', '--env', 'MAGICDESK_COMMAND_ENDPOINT=forged'],
                      ['--env', 'MAGICDESK_COMMAND_ENDPOINT=forged']):
             self.assertEqual(self.run_adapter(args).returncode, 2)
 

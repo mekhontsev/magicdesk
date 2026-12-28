@@ -365,12 +365,13 @@ public class GuestRuntimeTest {
         Path stub = Files.writeString(tools.resolve("shroot"),
                 "#!/bin/sh\n{ printf 'CALL\\n'; printf '%s\\n' \"$@\"; } >> \"$LOG\"\nprintf '1000:1001'");
         assertTrue(stub.toFile().setExecutable(true));
-        for (var protocol : GraphicalProtocol.values()) for (boolean boot : List.of(false, true)) {
+        for (var protocol : GraphicalProtocol.values()) for (boolean boot : List.of(false, true))
+                for (boolean desktop : List.of(false, true)) {
             Files.deleteIfExists(log);
             var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "", "", true),
                     "/", "application", protocol);
-            var builder = new ProcessBuilder("sh", "-c", GuestGraphicalConnection.invocation(
-                    plan, protocol, true, boot));
+            var builder = new ProcessBuilder("sh", "-c", GuestGraphicalConnection.managedInvocation(
+                    plan, protocol, desktop, boot));
             builder.environment().putAll(java.util.Map.of("LOG", log.toString(), "DISPLAY", ":1",
                     "MAGICDESK_GRAPHICS_ENDPOINT", "endpoint", "MAGICDESK_GUEST_LIBRARIES", "/host/with 'space",
                     "MAGICDESK_TOOLS", tools.toString(), "MAGICDESK_ANDROID_SHELL", "sh",
@@ -380,10 +381,12 @@ public class GuestRuntimeTest {
             assertEquals(boot ? 3 : 2, calls.length);
             if (boot) {
                 assertTrue(calls[1].contains("id -u"));
+                assertFalse(calls[1].contains("--exit-with-command"));
                 assertFalse(calls[1].contains("mkdir") || calls[1].contains("--bind"));
                 assertTrue(calls[2].contains("\n1000:1001\n"));
             }
             String client = calls[calls.length - 1];
+            assertEquals(desktop, client.contains("\n--exit-with-command\n"));
             assertTrue(client.contains("--bind-ro-create\n/host/with 'space\n/tmp/magicdesk-helpers\n"));
             assertTrue(client.contains("MAGICDESK_GUEST_FILES_TOKEN=files-token"));
             assertTrue(client.contains("\napplication\n"));
@@ -422,7 +425,7 @@ public class GuestRuntimeTest {
         assertTrue(stub.toFile().setExecutable(true));
         for (String endpoint : List.of("appearance-endpoint", "")) {
             var builder = new ProcessBuilder("sh", "-c",
-                    GuestGraphicalConnection.invocation(application, GraphicalProtocol.X11, true));
+                    GuestGraphicalConnection.managedInvocation(application, GraphicalProtocol.X11, false, false));
             builder.environment().put("PATH", tools + ":" + System.getenv("PATH"));
             builder.environment().put("MAGICDESK_GRAPHICS_ENDPOINT", "endpoint");
             builder.environment().put("DISPLAY", ":3");

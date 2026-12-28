@@ -230,6 +230,8 @@ public final class LinuxLaunchRecipeTest {
             assertEquals(mode == LinuxLaunchRecipe.Presentation.TERMINAL, app.terminal);
             assertFalse(app.exec.contains("proot"));
             assertEquals(!app.terminal, app.exec.contains("--session"));
+            assertEquals(mode == LinuxLaunchRecipe.Presentation.DESKTOP,
+                    app.exec.contains("--exit-with-command"));
             assertFalse(app.exec.contains("unix:abstract="));
             assertTrue(app.exec.contains("shroot"));
             var parsed = (DesktopApplicationShortcut) DesktopEntryFile.parse(DesktopEntryFile.encodeApplication(app));

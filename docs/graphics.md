@@ -263,7 +263,11 @@ Wayland desktop needs the nested compositor's mapped toplevel. Closing either
 viewer retains the session. Logging out of a desktop started from **Apps**
 ends its dedicated server once the commands have exited and no client
 windows or tray icons remain. An X11 root desktop need never create a separate
-client window; its session command must stay in the foreground until logout.
+client window. A Shroot desktop's foreground command must stay alive until
+logout. MagicDesk uses `--exit-with-command` so that remaining background
+services in that launch cannot keep the desktop alive after logout. This
+does not affect other launches in the same environment or individual apps
+whose launchers may exit before a window appears.
 Creating a server explicitly in **Linux graphics**
 or with `graphics.start` requests no application window: even a failed startup
 command leaves that server available for another client.
