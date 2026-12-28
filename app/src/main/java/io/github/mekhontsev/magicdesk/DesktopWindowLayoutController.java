@@ -45,11 +45,13 @@ final class DesktopWindowLayoutController {
 
     boolean observesWorkspace() { return mSession.observesWorkspace(); }
 
+    boolean tilesWindows() { return mSession.tilesWindows(); }
+
     boolean acceptObservation(WindowLayoutPolicy.Workspace workspace) {
         return mSession.acceptObservation(workspace);
     }
 
-    void clearObservation() { mSession.clearObservation(); }
+    void reset() { mSession.replacePolicy(new FloatingWindowLayoutPolicy()); }
 
     WindowLayoutPolicy.Workspace workspace(int displayId, Rect workArea,
             List<TaskRepository.TaskEntry> tasks, Set<Integer> concealed, int focusedTaskId) {

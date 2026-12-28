@@ -226,8 +226,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
             overridePendingTransition(0, 0);
             return;
         }
-        final String appearanceKey = registrationTarget.isDefaultWorkspace() ? WorkspaceWallpaperSource.PHONE
-                : registrationTarget.output.profileKey.isEmpty() ? null : "workspace:" + registrationTarget.output.profileKey;
+        final String appearanceKey = registrationTarget.preferenceScope();
         if (appearanceKey != null) AppearanceStore.bindScope(this, getCurrentDisplayId(), appearanceKey);
         mUi = new DesktopUiFactory(this);
         mAutomationUi = new DesktopAutomationUiRegistry();
@@ -1722,6 +1721,49 @@ public abstract class DesktopShellActivity extends BackActionActivity
 
     void toggleDesktopWorkspace() {
         mSystemActions.showDesktop();
+    }
+
+    void changeWindowLayout(boolean tile, Runnable done) {
+        MagicDeskRuntime.setWindowLayoutPolicy(getCurrentDisplayId(),
+                tile ? new TiledWindowLayoutPolicy() : new FloatingWindowLayoutPolicy(), result ->
+                        runOnUiThread(() -> {
+                            done.run();
+                            showLayoutResult(result);
+                        }));
+    }
+
+    void saveWindowLayout() {
+        showDesktopNameDialog(R.string.layout_save, "", R.string.desktop_entry_name_hint, name -> {
+            Runnable save = () -> MagicDeskRuntime.saveWindowLayout(getCurrentDisplayId(), name, this::showLayoutResult);
+            if (!DesktopStateStore.layouts().containsKey(name)) save.run();
+            else showDesktopDialog(host -> UiDialogs.builder(host)
+                    .setTitle(name)
+                    .setPositiveButton(R.string.layout_replace, (dialog, which) -> save.run())
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create());
+        });
+    }
+
+    void showSavedLayout(String name, SavedWindowLayout layout) {
+        showDesktopDialog(host -> UiDialogs.builder(host)
+                .setTitle(name)
+                .setPositiveButton(R.string.layout_apply, (dialog, which) ->
+                        MagicDeskRuntime.restoreWindowLayout(getCurrentDisplayId(), layout, this::showLayoutResult))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.action_delete, (dialog, which) -> TaskCommandQueue.execute(() -> {
+                    if (!DesktopStateStore.update(s -> s.layouts.remove(name, layout))) {
+                        runOnUiThread(() -> setStatus(R.string.settings_save_failed));
+                    }
+                }))
+                .create());
+    }
+
+    private void showLayoutResult(TaskRepository.ActionResult result) {
+        if (!result.success) runOnUiThread(() -> {
+            if (!isActivityUnavailable()) {
+                setStatus(getString(R.string.window_layout_failed, result.message));
+            }
+        });
     }
 
     void captureDesktopScreenshot() {

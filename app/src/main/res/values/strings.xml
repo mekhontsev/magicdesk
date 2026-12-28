@@ -194,6 +194,13 @@
     <string name="action_back_to_application">Back in application</string>
     <string name="action_lock_device">Lock device</string>
     <string name="action_show_desktop">Show desktop</string>
+    <string name="window_layouts">Window layouts</string>
+    <string name="layout_auto_tile">Tile windows automatically</string>
+    <string name="layout_float">Restore floating windows</string>
+    <string name="layout_save">Save open windows…</string>
+    <string name="layout_replace">Replace layout</string>
+    <string name="layout_apply">Apply to open windows</string>
+    <string name="window_layout_failed">Window layout: %1$s</string>
     <string name="context_taskbar">Taskbar</string>
     <string name="action_open_tasks">Open tasks</string>
     <string name="action_notifications">Notifications</string>

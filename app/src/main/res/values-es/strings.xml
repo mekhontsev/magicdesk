@@ -193,6 +193,13 @@
     <string name="action_back_to_application">Atrás en la aplicación</string>
     <string name="action_lock_device">Bloquear dispositivo</string>
     <string name="action_show_desktop">Mostrar escritorio</string>
+    <string name="window_layouts">Distribución de ventanas</string>
+    <string name="layout_auto_tile">Organizar ventanas en mosaico</string>
+    <string name="layout_float">Restaurar ventanas flotantes</string>
+    <string name="layout_save">Guardar distribución…</string>
+    <string name="layout_replace">Reemplazar distribución</string>
+    <string name="layout_apply">Aplicar a las ventanas abiertas</string>
+    <string name="window_layout_failed">Distribución de ventanas: %1$s</string>
     <string name="context_taskbar">Barra de tareas</string>
     <string name="action_open_tasks">Tareas abiertas</string>
     <string name="action_notifications">Notificaciones</string>

@@ -193,6 +193,13 @@
     <string name="action_back_to_application">Voltar no aplicativo</string>
     <string name="action_lock_device">Bloquear dispositivo</string>
     <string name="action_show_desktop">Mostrar área de trabalho</string>
+    <string name="window_layouts">Layouts de janelas</string>
+    <string name="layout_auto_tile">Organizar janelas automaticamente</string>
+    <string name="layout_float">Restaurar janelas flutuantes</string>
+    <string name="layout_save">Salvar layout…</string>
+    <string name="layout_replace">Substituir layout</string>
+    <string name="layout_apply">Aplicar às janelas abertas</string>
+    <string name="window_layout_failed">Layout de janelas: %1$s</string>
     <string name="context_taskbar">Barra de tarefas</string>
     <string name="action_open_tasks">Tarefas abertas</string>
     <string name="action_notifications">Notificações</string>

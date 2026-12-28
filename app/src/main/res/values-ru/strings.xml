@@ -196,6 +196,13 @@
     <string name="action_back_to_application">Назад в приложении</string>
     <string name="action_lock_device">Заблокировать устройство</string>
     <string name="action_show_desktop">Показать рабочий стол</string>
+    <string name="window_layouts">Раскладка окон</string>
+    <string name="layout_auto_tile">Распределять окна автоматически</string>
+    <string name="layout_float">Вернуть свободные окна</string>
+    <string name="layout_save">Сохранить расположение…</string>
+    <string name="layout_replace">Заменить раскладку</string>
+    <string name="layout_apply">Применить к открытым окнам</string>
+    <string name="window_layout_failed">Раскладка окон: %1$s</string>
     <string name="context_taskbar">Панель задач</string>
     <string name="action_open_tasks">Открытые задачи</string>
     <string name="action_notifications">Уведомления</string>

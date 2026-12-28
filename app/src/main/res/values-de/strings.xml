@@ -192,6 +192,13 @@
     <string name="action_back_to_application">Zurück in der Anwendung</string>
     <string name="action_lock_device">Gerät sperren</string>
     <string name="action_show_desktop">Desktop anzeigen</string>
+    <string name="window_layouts">Fensterlayouts</string>
+    <string name="layout_auto_tile">Fenster automatisch anordnen</string>
+    <string name="layout_float">Schwebende Fenster wiederherstellen</string>
+    <string name="layout_save">Anordnung speichern…</string>
+    <string name="layout_replace">Layout ersetzen</string>
+    <string name="layout_apply">Auf offene Fenster anwenden</string>
+    <string name="window_layout_failed">Fensterlayout: %1$s</string>
     <string name="context_taskbar">Taskleiste</string>
     <string name="action_open_tasks">Offene Tasks</string>
     <string name="action_notifications">Benachrichtigungen</string>

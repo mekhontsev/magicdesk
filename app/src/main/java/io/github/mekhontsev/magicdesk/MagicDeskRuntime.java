@@ -522,6 +522,23 @@ public final class MagicDeskRuntime {
         }
     }
 
+    static boolean tilesWindows(int displayId) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        return tasks != null && tasks.tilesWindows();
+    }
+
+    static void saveWindowLayout(int displayId, String name, TaskRepository.ActionCallback callback) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        if (tasks == null) callback.onComplete(new TaskRepository.ActionResult(false, "desktop unavailable"));
+        else tasks.saveWindowLayout(name, callback);
+    }
+
+    static void restoreWindowLayout(int displayId, SavedWindowLayout layout, TaskRepository.ActionCallback callback) {
+        final DesktopTaskRuntime tasks = desktopTasks(displayId);
+        if (tasks == null) callback.onComplete(new TaskRepository.ActionResult(false, "desktop unavailable"));
+        else tasks.restoreWindowLayout(layout, callback);
+    }
+
     static TaskRepository.Snapshot selectDesktopTaskSnapshot(
             final int displayId,
             final TaskRepository.Snapshot snapshot) {

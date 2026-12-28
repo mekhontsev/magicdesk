@@ -191,6 +191,13 @@
     <string name="action_back_to_application">アプリ内で戻る</string>
     <string name="action_lock_device">端末をロック</string>
     <string name="action_show_desktop">デスクトップを表示</string>
+    <string name="window_layouts">ウィンドウの配置</string>
+    <string name="layout_auto_tile">ウィンドウを自動整列</string>
+    <string name="layout_float">フローティング表示に戻す</string>
+    <string name="layout_save">配置を保存…</string>
+    <string name="layout_replace">配置を上書き</string>
+    <string name="layout_apply">開いているウィンドウに適用</string>
+    <string name="window_layout_failed">ウィンドウの配置: %1$s</string>
     <string name="context_taskbar">タスクバー</string>
     <string name="action_open_tasks">開いているタスク</string>
     <string name="action_notifications">通知</string>

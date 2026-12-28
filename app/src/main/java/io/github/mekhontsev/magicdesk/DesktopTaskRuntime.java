@@ -19,6 +19,12 @@ interface DesktopTaskRuntime {
 
     void setWindowLayoutPolicy(WindowLayoutPolicy policy, TaskRepository.ActionCallback callback);
 
+    boolean tilesWindows();
+
+    void saveWindowLayout(String name, TaskRepository.ActionCallback callback);
+
+    void restoreWindowLayout(SavedWindowLayout layout, TaskRepository.ActionCallback callback);
+
     TaskRepository.Snapshot selectDesktopTaskSnapshot(
             int displayId, TaskRepository.Snapshot snapshot);
 

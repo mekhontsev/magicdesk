@@ -495,7 +495,7 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             Log.w(TAG, "workspace cancellation callback failed", error);
         }
         mLayoutRefreshQueued = false;
-        mWindowLayout.clearObservation();
+        mWindowLayout.reset();
         mHandler.removeCallbacks(mRefreshRunnable);
         mRefreshDueUptimeMillis = -1;
         mTaskWatcher.clearConfiguration(mDisplayId);
@@ -1260,6 +1260,40 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         return state != null && state.layoutOwnership().isOwned();
     }
 
+    @Override public boolean tilesWindows() {
+        return mWindowLayout.tilesWindows();
+    }
+
+    private Map<Integer, AppReference> layoutApplications(TaskRepository.Snapshot snapshot) {
+        var apps = new java.util.HashMap<Integer, AppReference>();
+        for (var task : snapshot.tasks) {
+            AppReference app = mAppProfile.windowReference(task);
+            if (app != null) apps.put(task.taskId, app);
+        }
+        return apps;
+    }
+
+    @Override public void saveWindowLayout(String name, TaskRepository.ActionCallback callback) {
+        enqueueWorkspaceOperation(mDisplayId, callback, (snapshot, completion) -> {
+            if (!DesktopRuntimeBridge.getSessionSnapshot(mDisplayId).policy().persistWorkspace) {
+                throw new IllegalStateException("isolated workspace");
+            }
+            var saved = SavedWindowLayout.capture(layoutWorkspace(snapshot), layoutApplications(snapshot));
+            TaskCommandQueue.execute(() -> {
+                boolean success = DesktopStateStore.update(s -> s.layouts.put(name, saved));
+                completeActionCallback(completion, success, success ? "" : "could not save layout");
+            });
+        });
+    }
+
+    @Override public void restoreWindowLayout(SavedWindowLayout layout, TaskRepository.ActionCallback callback) {
+        enqueueWorkspaceOperation(mDisplayId, callback, (snapshot, completion) -> {
+            var workspace = layoutWorkspace(snapshot);
+            var plan = layout.restore(workspace, layoutApplications(snapshot));
+            submitWindowLayout(snapshot, workspace, plan, completion, completion);
+        });
+    }
+
     @Override
     public void setWindowLayoutPolicy(WindowLayoutPolicy policy, TaskRepository.ActionCallback callback) {
         if (policy == null) {
@@ -1303,6 +1337,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
             DesktopWorkspaceQueue.Completion operation, TaskRepository.ActionCallback callback) {
         WindowLayoutPolicy.Workspace workspace = layoutWorkspace(snapshot);
         WindowLayoutPolicy.Plan plan = mWindowLayout.plan(workspace, request);
+        submitWindowLayout(snapshot, workspace, plan, operation, callback);
+    }
+
+    private void submitWindowLayout(TaskRepository.Snapshot snapshot, WindowLayoutPolicy.Workspace workspace,
+            WindowLayoutPolicy.Plan plan, DesktopWorkspaceQueue.Completion operation, TaskRepository.ActionCallback callback) {
         mWindowLayout.execute(workspace, plan, snapshot.tasks, operation::isCurrent, result -> {
             if (result.success && !plan.placements().isEmpty()) scheduleRefresh(0);
             callback.onComplete(result);

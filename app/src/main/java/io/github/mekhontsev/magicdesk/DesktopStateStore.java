@@ -67,6 +67,7 @@ final class DesktopStateStore {
 
     static List<AppReference> pins() { return read(s -> new ArrayList<>(s.taskbarApps), List.of()); }
     static boolean isPinned(AppReference app) { return read(s -> s.taskbarApps.contains(app), false); }
+    static Map<String, SavedWindowLayout> layouts() { return read(s -> Map.copyOf(s.layouts), Map.of()); }
     static Map<String, GlobalDesktopPlacement> placements() {
         return read(s -> new LinkedHashMap<>(s.desktopPlacements), Map.of());
     }
@@ -160,6 +161,25 @@ final class DesktopStateStore {
         }
         final State state = new State();
         readAppReferences(root.optJSONArray("taskbar"), state.taskbarApps);
+        final JSONObject layouts = root.optJSONObject("windowLayouts");
+        if (layouts != null) {
+            for (var names = layouts.keys(); names.hasNext();) {
+                String name = names.next();
+                JSONObject windows = layouts.optJSONObject(name);
+                if (name.trim().isEmpty() || windows == null) continue;
+                var entries = new LinkedHashMap<AppReference, RelativeWindowBounds>();
+                for (var keys = windows.keys(); keys.hasNext();) {
+                    String key = keys.next();
+                    var bounds = readBounds(windows.optJSONArray(key));
+                    if (bounds == null) continue;
+                    try {
+                        var app = AppReference.fromPersistentKey(key).windowStateKey();
+                        if (app != null) entries.put(app, bounds);
+                    } catch (IllegalArgumentException ignored) { }
+                }
+                if (!entries.isEmpty()) state.layouts.put(name, new SavedWindowLayout(entries));
+            }
+        }
         readDesktopPlacements(
                 root.optJSONObject("desktopPlacements"),
                 state.desktopPlacements);
@@ -211,6 +231,7 @@ final class DesktopStateStore {
     private static State snapshotLocked() {
         final State snapshot = new State();
         snapshot.taskbarApps.addAll(sState.taskbarApps);
+        snapshot.layouts.putAll(sState.layouts);
         snapshot.desktopPlacements.putAll(sState.desktopPlacements);
         snapshot.appWindows.putAll(sState.appWindows);
         snapshot.appPresentations.putAll(sState.appPresentations);
@@ -237,6 +258,17 @@ final class DesktopStateStore {
         final JSONObject root = new JSONObject();
         root.put("format", FORMAT);
         root.put("taskbar", appReferencesToJson(state.taskbarApps));
+        if (!state.layouts.isEmpty()) {
+            var layouts = new JSONObject();
+            for (var layout : state.layouts.entrySet()) {
+                var windows = new JSONObject();
+                for (var window : layout.getValue().entries().entrySet()) {
+                    windows.put(window.getKey().persistentKey(), encodeBounds(window.getValue()));
+                }
+                layouts.put(layout.getKey(), windows);
+            }
+            root.put("windowLayouts", layouts);
+        }
         root.put(
                 "desktopPlacements",
                 desktopPlacementsToJson(state.desktopPlacements));
@@ -523,6 +555,7 @@ final class DesktopStateStore {
 
     static final class State {
         final List<AppReference> taskbarApps = new ArrayList<>();
+        final Map<String, SavedWindowLayout> layouts = new LinkedHashMap<>();
         final Map<String, GlobalDesktopPlacement> desktopPlacements =
                 new LinkedHashMap<>();
         final Map<AppWindowKey, AppWindowState> appWindows =

@@ -256,6 +256,7 @@ final class DesktopContextMenuController {
                 UiColor.ACCENT,
                 true,
                 view -> mActivity.toggleDesktopWorkspace());
+        addSubmenuAction(R.string.window_layouts, view -> showLayouts(x, y, true));
         addAction(
                 R.string.task_manager_title,
                 UiColor.SURFACE,
@@ -346,6 +347,7 @@ final class DesktopContextMenuController {
                 UiColor.SURFACE,
                 true,
                 view -> mActivity.addDesktopWidget());
+        addSubmenuAction(R.string.window_layouts, view -> showLayouts(x, y, false));
         addAction(
                 R.string.action_choose_wallpaper,
                 UiColor.SURFACE,
@@ -920,6 +922,26 @@ final class DesktopContextMenuController {
                 R.drawable.ic_snap_bottom_right, R.string.arrange_bottom_right);
         mPanel.addView(grid, new LinearLayout.LayoutParams(-1, -2));
         positionAndShow(state.x, state.y);
+    }
+
+    private void showLayouts(float x, float y, boolean taskbar) {
+        prepareSubmenuTitle(mActivity.getString(R.string.window_layouts), view -> {
+            if (taskbar) populateTaskbarMenu(x, y);
+            else populateDesktopMenu(x, y);
+        });
+        boolean tiled = MagicDeskRuntime.tilesWindows(mActivity.getCurrentDisplayId());
+        addCheckableAction(R.string.layout_auto_tile, tiled, (checked, done) ->
+                mActivity.changeWindowLayout(checked, done));
+        if (!tiled) addAction(R.string.layout_float, UiColor.SURFACE, true,
+                view -> mActivity.changeWindowLayout(false, () -> {}));
+        if (mActivity.getSessionPolicy().persistWorkspace) {
+            addAction(R.string.layout_save, UiColor.SURFACE, true, view -> mActivity.saveWindowLayout());
+            var layouts = DesktopStateStore.layouts();
+            layouts.keySet().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(name ->
+                    addAction(name, null, UiColor.SURFACE, true,
+                            view -> mActivity.showSavedLayout(name, layouts.get(name))));
+        }
+        positionAndShow(x, y);
     }
 
     private void showWallpaperFitMenu(final float x, final float y) {

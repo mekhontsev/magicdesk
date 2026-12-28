@@ -86,6 +86,31 @@ destination, not the live task. Android applications and individually hosted
 X11/Wayland toplevels share this task contract. Hosted dependent surfaces remain
 under [shell layout](shell-layout.md), not independent layout columns.
 
+## Layouts And Saved Positions
+
+Desktop and taskbar context menus expose **Window layouts**. Floating is the
+default for each workspace. Automatic tiling uses the existing observation
+stream and keeps occupants in stable order across focus changes. A change in
+membership or work area rebuilds the grid. A manual placement takes that
+window out of tiling. Closing the workspace discards the policy.
+
+After Android confirms all tile bounds, moving one internal edge resizes the
+adjoining tiles in one batch. A divider continues across T-junctions but stops
+at a corner. Constrained geometry, a translation, or multiple simultaneous
+changes do not imply a divider move. There is no retry loop for rejected sizes.
+
+A named layout stores relative rectangles by profile-scoped application
+reference, not tasks, commands, or display numbers. Save and apply use a
+fresh owned workspace. Ambiguous instances, concealed windows, fullscreen
+tasks and missing applications are skipped. Applying a layout stops automatic
+tiling without opening, closing or activating applications. **Restore floating
+windows** releases the temporary geometry.
+
+Ordinary launch preferences are separate. An application can have different
+window modes and sizes on the phone and each output profile. A stored
+application default supplies fields not yet set for that workspace. Pending
+launches and coalesced writes retain the scope of the original window.
+
 ## Verification
 
 Unit tests cover pure planning, batch validation, geometry ownership, failure,
@@ -95,4 +120,5 @@ Desktop self-test checks `LAYOUT-001` and `LAYOUT-002` install a temporary test
 policy, place two real tasks before activation and restore their original
 floating geometry through production policy replacement.
 
-No alternative layout mode or tiling controls are exposed by this contract.
+Planner tests cover reflow, divider junctions, rejected or constrained
+placements, and matching open applications after a change of task identity.

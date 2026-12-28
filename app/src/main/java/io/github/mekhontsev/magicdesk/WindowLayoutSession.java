@@ -6,7 +6,7 @@ import java.util.Objects;
 final class WindowLayoutSession {
     private static final WindowLayoutPolicy RELEASE_POLICY = new FloatingWindowLayoutPolicy();
 
-    private WindowLayoutPolicy mPolicy;
+    private volatile WindowLayoutPolicy mPolicy;
     private WindowLayoutPolicy.Workspace mLastObservation;
 
     WindowLayoutSession(WindowLayoutPolicy policy) {
@@ -14,6 +14,8 @@ final class WindowLayoutSession {
     }
 
     boolean observesWorkspace() { return mPolicy.observesWorkspace(); }
+
+    boolean tilesWindows() { return mPolicy instanceof TiledWindowLayoutPolicy; }
 
     boolean acceptObservation(WindowLayoutPolicy.Workspace workspace) {
         if (workspace.equals(mLastObservation)) return false;

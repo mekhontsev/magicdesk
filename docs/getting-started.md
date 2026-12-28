@@ -676,8 +676,14 @@ The preference applies to managed Desktop tasks and to
 open windows. It does not change the app's ordinary phone interface. See
 [Per-app DPI](../README.md#per-app-dpi) for behavior across window modes.
 
-Desktop files are shared across displays; item positions and window bounds
-adapt to each work area.
+Desktop files are shared across displays. Window sizes and launch modes are
+remembered separately for the phone and each display profile.
+
+Right-click the taskbar or desktop and choose **Window layouts** to tile
+windows, save their positions under a name or restore floating windows.
+Applying a saved layout moves matching open windows only. It skips closed
+applications and ambiguous matches, such as two windows of the same app.
+See [window layout](window-layout.md).
 
 The optional **Settings > Android system** desktop-mode switch changes Android's
 own external-display policy. It is not a MagicDesk session requirement and may
