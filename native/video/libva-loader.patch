@@ -1,0 +1,46 @@
+--- a/va/drm/va_drm.c
++++ b/va/drm/va_drm.c
+@@ -26,4 +26,6 @@
+ #include "sysdeps.h"
+ #include <xf86drm.h>
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
+ #include "va_drm.h"
+ #include "va_backend.h"
+@@ -94,2 +96,14 @@
+-    if (fd < 0 || (node_type = drmGetNodeTypeFromFd(fd)) < 0)
++    if (fd < 0)
+         return NULL;
++    node_type = drmGetNodeTypeFromFd(fd);
++    if (node_type < 0) {
++        /* Classify a live render FD when sandbox policy hides /dev paths
++         * from libdrm's pathname-based node lookup. */
++        struct stat st;
++        struct drm_version v = {0};
++        if (fstat(fd, &st) || !S_ISCHR(st.st_mode) || major(st.st_rdev) != 226 ||
++            minor(st.st_rdev) < 128 || minor(st.st_rdev) >= 192 ||
++            drmIoctl(fd, DRM_IOCTL_VERSION, &v) || !v.name_len)
++            return NULL;
++        node_type = DRM_NODE_RENDER;
++    }
+--- a/va/va.c
++++ b/va/va.c
+@@ -381,5 +381,17 @@
+     while (driver_dir) {
+         void *handle = NULL;
+-        char *driver_path = va_getDriverPath(driver_dir, driver_name);
++        char *driver_path;
++        /* Let the dynamic linker own the lifetime of installed modules.
++         * musl reopens paths even when the module is already resident. */
++        if (!strcmp(driver_dir, "@loader")) {
++            if (strchr(driver_name, '/')) {
++                driver_dir = strtok_r(NULL, ENV_VAR_SEPARATOR, &saveptr);
++                continue;
++            }
++            if (asprintf(&driver_path, "%s%s", driver_name, DRIVER_EXTENSION) < 0)
++                driver_path = NULL;
++        } else {
++            driver_path = va_getDriverPath(driver_dir, driver_name);
++        }
+         if (!driver_path) {
+             va_errorMessage(dpy, "%s L%d Out of memory\n",
