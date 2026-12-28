@@ -10,6 +10,7 @@ import java.io.IOException;
 final class SystemSettingSwitch implements TemporarySetting.Access<SystemSettingSwitch.Value> {
     enum Key {
         IME("show_ime_with_hard_keyboard", true),
+        MIRROR("mirror_built_in_display", true),
         BRIGHTNESS(Settings.System.SCREEN_BRIGHTNESS_MODE, false);
 
         final String name;

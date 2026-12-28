@@ -5,7 +5,7 @@ import android.provider.Settings;
 
 import java.io.IOException;
 
-/** SettingsProvider calls for the two session switches, under shell identity. */
+/** Profile-scoped SettingsProvider calls for controlled Android switches. */
 final class FrameworkSystemSwitchApi {
     private FrameworkSystemSwitchApi() {}
 

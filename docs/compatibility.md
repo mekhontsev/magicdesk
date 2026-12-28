@@ -111,6 +111,15 @@ not a required capability. The setting can add system navigation bars to
 secondary displays and does not guarantee physical-input routing. It survives
 Close Desktop; Restore defaults removes this override too.
 
+When the shared Android preference currently mirrors the built-in display,
+**Start** on an eligible external display requests extended mode.
+Android's setting is shared, so this also changes other connected displays
+affected by that preference. MagicDesk then revalidates the selected display
+before preparing Desktop. This uses the existing Start
+action; connecting a display, launching an app, Portable Desktop, and closing
+Desktop do not change the shared mirroring setting. The separate system
+desktop-mode setting is not enabled implicitly.
+
 Secondary sessions use a freeform display default when WMShell advertises its
 desktop provider. Without that provider, they retain a fullscreen default and
 explicitly place application tasks in freeform. The legacy caption renderer can

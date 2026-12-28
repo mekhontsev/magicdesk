@@ -54,7 +54,19 @@ final class DesktopSessionTransitionCoordinator {
                     "wired displays are unsupported by the current platform");
         }
         return enqueueDesktopStart(
-                () -> DesktopDisplayDrivers.activateWired(null, policy), null);
+                () -> {
+                    try {
+                        final DesktopDisplayInfo[] displays = ShellAccess.listDesktopDisplays();
+                        final int displayId = ExternalDisplayController.findSource(displays, "wired");
+                        if (displayId <= Display.DEFAULT_DISPLAY) {
+                            return DesktopSessionController.ShowResult.failed("No connected wired display");
+                        }
+                        return startSelectedDisplayNow(displayId,
+                                DesktopDisplayCatalog.require(displays, displayId, null).uniqueId, true, policy);
+                    } catch (java.io.IOException error) {
+                        return failedDisplayStart(error);
+                    }
+                }, null);
     }
 
     boolean showSimulatedDesktop() {
@@ -69,24 +81,14 @@ final class DesktopSessionTransitionCoordinator {
         if (display == null || !display.canHostDesktop) {
             throw new IllegalArgumentException("an available desktop display is required");
         }
-        return showDesktopOnDisplay(display.id, display.uniqueId, callback);
+        return showDesktopOnDisplay(display.id, display.uniqueId, display.externalOutput(), callback);
     }
 
-    boolean showDesktopOnDisplay(int displayId, String uniqueId, TaskRepository.ActionCallback callback) {
-        return enqueueDesktopStart(() -> {
-            try {
-                RuntimeCapabilities.requireDesktop();
-                final DesktopDisplayTarget target = DesktopDisplayCatalog.require(displayId, uniqueId).target();
-                if (!mFeatures.supportsDisplay(target.output.kind)) {
-                    return DesktopSessionController.ShowResult.failed("Display target is unsupported by the current platform");
-                }
-                return DesktopDisplayDrivers.forTarget(target).showReady(null, target, DesktopSessionPolicy.USER);
-            } catch (java.io.IOException error) {
-                CompatibilityDiagnostics.record("DISPLAY-START-001",
-                        "Selected display is unavailable", error.getMessage(), error);
-                return DesktopSessionController.ShowResult.failed(ShellAccess.usefulMessage(error));
-            }
-        }, callback);
+    boolean showDesktopOnDisplay(int displayId, String uniqueId, boolean extendIfMirroring,
+            TaskRepository.ActionCallback callback) {
+        return enqueueDesktopStart(
+                () -> startSelectedDisplayNow(displayId, uniqueId, extendIfMirroring, DesktopSessionPolicy.USER),
+                callback);
     }
 
     boolean showDesktop(final DesktopDisplayTarget target) {
@@ -482,13 +484,15 @@ final class DesktopSessionTransitionCoordinator {
                 final DesktopDisplayInfo[] displays = ShellAccess.listDesktopDisplays();
                 final int wired = wiredSupported ? ExternalDisplayController.findSource(displays, "wired") : -1;
                 if (wired > Display.DEFAULT_DISPLAY) {
-                    return DesktopDisplayDrivers.forKind(DesktopDisplayOutput.Kind.WIRED)
-                            .showReady(null, DesktopDisplayTarget.wired(wired));
+                    return startSelectedDisplayNow(wired,
+                            DesktopDisplayCatalog.require(displays, wired, null).uniqueId,
+                            true, DesktopSessionPolicy.USER);
                 }
                 final int wireless = wirelessSupported ? ExternalDisplayController.findSource(displays, "wireless") : -1;
                 if (wireless > Display.DEFAULT_DISPLAY) {
-                    return DesktopDisplayDrivers.forKind(DesktopDisplayOutput.Kind.WIRELESS)
-                            .showReady(null, DesktopDisplayTarget.wireless(wireless));
+                    return startSelectedDisplayNow(wireless,
+                            DesktopDisplayCatalog.require(displays, wireless, null).uniqueId,
+                            true, DesktopSessionPolicy.USER);
                 }
             } catch (java.io.IOException error) {
                 return DesktopSessionController.ShowResult.failed(ShellAccess.usefulMessage(error));
@@ -500,6 +504,37 @@ final class DesktopSessionTransitionCoordinator {
         }
         Log.i(TAG, "No desktop display is available");
         return DesktopSessionController.ShowResult.failed("No desktop display is available");
+    }
+
+    private DesktopSessionController.ShowResult startSelectedDisplayNow(
+            int displayId, String uniqueId, boolean extendIfMirroring, DesktopSessionPolicy policy) {
+        try {
+            RuntimeCapabilities.requireDesktop();
+            var display = DesktopDisplayCatalog.require(displayId, uniqueId);
+            var target = display.target();
+            if (!mFeatures.supportsDisplay(target.output.kind)) {
+                return DesktopSessionController.ShowResult.failed(
+                        "Display target is unsupported by the current platform");
+            }
+            if (extendIfMirroring && display.externalOutput()) {
+                ExternalDisplayExtension.extendIfMirroring(true);
+                display = DesktopDisplayCatalog.require(displayId, uniqueId);
+                target = display.target();
+                if (!mFeatures.supportsDisplay(target.output.kind)) {
+                    return DesktopSessionController.ShowResult.failed(
+                            "Display target is unsupported by the current platform");
+                }
+            }
+            return DesktopDisplayDrivers.forTarget(target).showReady(null, target, policy);
+        } catch (java.io.IOException error) {
+            return failedDisplayStart(error);
+        }
+    }
+
+    private static DesktopSessionController.ShowResult failedDisplayStart(java.io.IOException error) {
+        CompatibilityDiagnostics.record("DISPLAY-START-001",
+                "Selected display is unavailable", error.getMessage(), error);
+        return DesktopSessionController.ShowResult.failed(ShellAccess.usefulMessage(error));
     }
 
     private boolean enqueueDesktopStart(final java.util.function.Supplier<DesktopSessionController.ShowResult> action,

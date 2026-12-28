@@ -39,11 +39,12 @@ public final class DesktopOperations {
     }
 
     static boolean startLocalDesktop(int displayId) {
-        return TRANSITIONS.showDesktopOnDisplay(displayId, null, null);
+        return TRANSITIONS.showDesktopOnDisplay(displayId, null, false, null);
     }
 
     static boolean showDesktop(final DesktopDisplayInfo display, final TaskRepository.ActionCallback callback) {
-        if (display != null && DesktopSessionController.showExistingSession(display.target(), callback)) {
+        if (display != null && display.canHostDesktop && !display.externalOutput()
+                && DesktopSessionController.showExistingSession(display.target(), callback)) {
             return true;
         }
         return TRANSITIONS.showDesktop(display, callback);

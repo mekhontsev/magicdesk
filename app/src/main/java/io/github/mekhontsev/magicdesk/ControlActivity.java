@@ -409,9 +409,8 @@ public final class ControlActivity extends Activity
             return;
         }
         if (display.requiresPortableDesktop) { startPortableDesktop(display); return; }
-        if (mSessionController.presentDesktopWorkspace(display.target())) { return; }
-        mStatus = getString(R.string.status_desktop_starting);
-        refresh();
+        if (display.canHostDesktop && !display.externalOutput()
+                && mSessionController.presentDesktopWorkspace(display.target())) { return; }
         DesktopOperations.showDesktop(display);
     }
 

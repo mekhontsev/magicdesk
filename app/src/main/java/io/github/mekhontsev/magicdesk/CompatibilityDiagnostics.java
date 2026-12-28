@@ -651,6 +651,7 @@ public final class CompatibilityDiagnostics {
 
     private static void appendDisplays(final StringBuilder report, final Context context) {
         report.append("## Displays\n");
+        appendExternalDisplayMode(report);
         final DisplayManager manager = context.getSystemService(DisplayManager.class);
         if (manager == null) {
             report.append("DisplayManager unavailable\n\n");
@@ -703,6 +704,17 @@ public final class CompatibilityDiagnostics {
                     .append('\n');
         }
         report.append('\n');
+    }
+
+    private static void appendExternalDisplayMode(StringBuilder report) {
+        if (!ShellAccess.isReady()) return;
+        try {
+            var mode = ShellAccess.readSystemSwitch(SystemSettingSwitch.Key.MIRROR);
+            report.append("Mirror built-in display: ").append(mode).append('\n');
+        } catch (IOException | RuntimeException error) {
+            report.append("External display mode unavailable: ")
+                    .append(cleanSingleLine(ShellAccess.usefulMessage(error), 240)).append('\n');
+        }
     }
 
     private static void appendShellProbe(

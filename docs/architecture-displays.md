@@ -702,17 +702,22 @@ tablet, and every monitor while adapting to each viewport.
 When starting Desktop directly on a selected external display, MagicDesk:
 
 1. resolves the selected live display and its stable identity;
-2. loads the profile keyed by that display's stable identity;
-3. optionally applies a platform-specific physical output timing;
-4. corrects geometry and applies the display profile DPI;
-5. optionally acquires HOME and creates its selected display-sized host;
-6. focuses the desktop and restores the last visible window layout.
+2. when the shared Android preference currently mirrors the built-in display,
+   requests extended mode and revalidates the selected display identity;
+3. loads the profile keyed by that display's stable identity;
+4. optionally applies a platform-specific physical output timing;
+5. corrects geometry and applies the display profile DPI;
+6. optionally acquires HOME and creates its selected display-sized host;
+7. focuses the desktop and restores the last visible window layout.
 
 The target's workspace identifies the Android display that actually hosts the
 tasks. For direct activation that display is also the output. Portable Desktop
 instead presents a trusted virtual workspace on a separate output. MagicDesk does not create a vendor projection
 display, infer lifecycle state from vendor settings, or return the physical
-transport to another mode when the desktop closes.
+transport to another mode when the desktop closes. Android's mirroring
+preference is shared by connected displays. MagicDesk changes it only on an
+explicit external Desktop start, not on connection, ordinary launch, Portable
+Desktop, or close.
 
 Requests are serialized and duplicate requests during transition are ignored.
 With no external display, the shortcut cannot accidentally create a second

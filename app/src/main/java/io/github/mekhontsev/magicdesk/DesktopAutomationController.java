@@ -409,7 +409,7 @@ final class DesktopAutomationController {
                             "no connected wireless display");
                 }
                 accepted = DesktopOperations.showDesktop(
-                        DesktopDisplayTarget.wireless(wirelessDisplayId));
+                        DesktopDisplayCatalog.require(wirelessDisplayId, null));
                 break;
             default:
                 throw new IllegalArgumentException(
