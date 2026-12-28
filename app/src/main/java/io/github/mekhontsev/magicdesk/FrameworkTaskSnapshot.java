@@ -144,7 +144,8 @@ public final class FrameworkTaskSnapshot implements Parcelable {
         this(rawTask, rootTaskId, taskId, displayId, displayAreaFeatureId,
                 windowingMode, activityType, component, topActivity, componentName,
                 topActivityName, packageName, topPackage, topUid, topProcessName,
-                bounds, visible, focused, requestedVisibleTypes, taskConfiguration, userId, 1f);
+                bounds, visible, focused, requestedVisibleTypes, taskConfiguration, userId, 1f,
+                taskConfiguration == null ? -1 : taskConfiguration.densityDpi);
     }
 
     FrameworkTaskSnapshot(
@@ -157,7 +158,8 @@ public final class FrameworkTaskSnapshot implements Parcelable {
             final int topUid, final String topProcessName, final Rect bounds,
             final boolean visible, final boolean focused,
             final Integer requestedVisibleTypes,
-            final TaskConfiguration taskConfiguration, final int userId, final float scale) {
+            final TaskConfiguration taskConfiguration, final int userId, final float scale,
+            final int densityDpi) {
         task = rawTask;
         rootComponent = component;
         topComponent = topActivity;
@@ -186,8 +188,7 @@ public final class FrameworkTaskSnapshot implements Parcelable {
         this.requestedVisibleTypes = requestedVisibleTypes;
         taskConfigurationKnown = taskConfiguration != null;
         freeformMultiplicity = taskConfiguration == null ? null : taskConfiguration.freeformMultiplicity;
-        densityDpi = taskConfiguration == null
-                ? -1 : taskConfiguration.densityDpi;
+        this.densityDpi = densityDpi;
         screenWidthDp = taskConfiguration == null
                 ? -1 : taskConfiguration.screenWidthDp;
         screenHeightDp = taskConfiguration == null

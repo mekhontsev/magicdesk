@@ -35,8 +35,7 @@ final class DesktopWindowLayoutController {
         // Fullscreen residency is not a layout placement. Keep its plane and
         // change only the restore destination when the old policy is released.
         for (DesktopTaskRuntimeState state : mStates.snapshot()) {
-            if (!state.layoutOwnership().isOwned()) continue;
-            if (state.fullscreenRestoreBounds() != null) {
+            if (state.layoutOwnership().isOwned() && state.fullscreenRestoreBounds() != null) {
                 state.setFullscreenRestoreBounds(rect(state.layoutOwnership().floatingBounds()));
             }
             state.layoutOwnership().release();
@@ -63,7 +62,8 @@ final class DesktopWindowLayoutController {
             windows.add(new WindowLayoutPolicy.Window(task.taskId,
                     task.isBoundedFreeform() && (state == null || !state.isFullscreenTransition()),
                     concealed.contains(task.taskId), bounds(task.bounds),
-                    state == null ? null : state.layoutOwnership().floatingBounds()));
+                    state == null ? null : state.layoutOwnership().floatingBounds(),
+                    state != null && state.layoutOwnership().isManual()));
         }
         return new WindowLayoutPolicy.Workspace(displayId, bounds(workArea), windows, focusedTaskId);
     }
@@ -137,7 +137,11 @@ final class DesktopWindowLayoutController {
                         change.state.layoutOwnership().restore(change.ownership);
                     }
                 } else if (retention != WindowLayoutPolicy.Retention.LAYOUT) {
-                    change.state.layoutOwnership().release();
+                    if (retention == WindowLayoutPolicy.Retention.RELEASE_LAYOUT) {
+                        change.state.layoutOwnership().release();
+                    } else {
+                        change.state.layoutOwnership().placedManually();
+                    }
                     if (unobserved && retention == WindowLayoutPolicy.Retention.FLOATING) {
                         change.state.clearWindowRestoreBounds();
                     }

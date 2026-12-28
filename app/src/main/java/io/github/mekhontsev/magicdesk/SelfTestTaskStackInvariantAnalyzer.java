@@ -363,6 +363,7 @@ final class SelfTestTaskStackInvariantAnalyzer {
         return stage.startsWith("FULLSCREEN-LIFECYCLE-")
                 || stage.startsWith("FULLSCREEN-DIRECT-")
                 || stage.startsWith("FULLSCREEN-REUSE-")
+                || stage.startsWith("NATIVE-FULLSCREEN-DENSITY-")
                 || (stage.startsWith("NATIVE-FULLSCREEN-") && stage.endsWith("-ENTER"))
                 || "WINDOW-003".equals(stage)
                 || "WINDOW-020-PREPARE".equals(stage)

@@ -111,6 +111,10 @@ public final class DesktopSelfTestResult {
         return count(State.FAIL) > 0;
     }
 
+    boolean passed(String code) {
+        return mChecks.stream().anyMatch(check -> check.code.equals(code) && check.state == State.PASS);
+    }
+
     String summary() {
         if (mCancelled) {
             return "cancelled";

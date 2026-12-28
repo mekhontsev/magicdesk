@@ -15,7 +15,11 @@ interface WindowLayoutPolicy {
     }
 
     record Window(int taskId, boolean freeform, boolean concealed,
-            Bounds bounds, Bounds floatingBounds) { }
+            Bounds bounds, Bounds floatingBounds, boolean manual) {
+        Window(int taskId, boolean freeform, boolean concealed, Bounds bounds, Bounds floatingBounds) {
+            this(taskId, freeform, concealed, bounds, floatingBounds, false);
+        }
+    }
 
     record Workspace(int displayId, Bounds workArea, List<Window> windows, int focusedTaskId) {
         public Workspace {

@@ -1440,11 +1440,15 @@ final class DesktopSelfTestInputSuite {
     }
 
     static int launchDirectFullscreenFixture(final int displayId) throws IOException {
+        return launchDirectFullscreenFixture(displayId, DesktopTaskDensity.INHERIT);
+    }
+
+    static int launchDirectFullscreenFixture(int displayId, int densityDpi) throws IOException {
         final String token = "direct-fullscreen-" + Long.toHexString(System.nanoTime());
         final Intent intent = TaskDisplayAreaLaunchCommand.createSelfTestIntent(
                 displayId, token, false, DesktopSelfTestFixtureAppearance.TRANSITION);
         final int taskId = MagicDeskRuntime.launchFullscreenTask(
-                displayId, intent, DesktopTaskDensity.INHERIT);
+                displayId, intent, densityDpi);
         waitForTask(displayId, FIXTURE_CLASS, task -> task.taskId == taskId
                 && task.visible && "fullscreen".equals(task.windowingMode));
         waitForFrontTask(displayId, taskId);

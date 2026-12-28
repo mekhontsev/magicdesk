@@ -651,6 +651,12 @@ unchanged. Moving a task away from the desktop and closing the session reset
 owned overrides to inherit, so presentation state cannot leak into ordinary
 phone use.
 
+Density belongs to one residency, not to a reusable plane. A new occupant
+starts with its requested density or inherits the display density. Native
+adoption resets only the parent override in the reparent transaction, leaving
+the task's own settings intact. Ordinary task snapshots carry the effective
+density without requesting diagnostic configuration fields.
+
 A live task entering an independent fullscreen plane is a surface-producing
 boundary: MagicDesk first prepares the plane order, then uses
 ActivityTaskManager's `moveTaskToFront` with fullscreen launch options and the

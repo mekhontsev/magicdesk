@@ -46,7 +46,8 @@ final class NativeWindowBoundsController {
     }
 
     void rememberRestoreBounds(final TaskRepository.TaskEntry task) {
-        rememberRestoreBounds(mTaskStates.state(task.taskId), task.bounds,
+        final DesktopTaskRuntimeState state = mTaskStates.state(task.taskId);
+        rememberRestoreBounds(state, state.persistentWindowBounds(task.bounds),
                 getNativeCaptionSnapArea(), getTaskbarMaximizedBounds());
     }
 

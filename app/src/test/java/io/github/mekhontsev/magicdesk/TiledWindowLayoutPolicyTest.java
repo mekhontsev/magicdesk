@@ -56,6 +56,27 @@ public class TiledWindowLayoutPolicyTest {
         assertTrue(observe(wider, window(2, TOP), window(3, BOTTOM)).isEmpty());
     }
 
+    @Test public void temporaryAbsenceRetainsTheDividerAndOriginalSides() {
+        for (boolean fullscreen : new boolean[]{true, false}) {
+            session.replacePolicy(new TiledWindowLayoutPolicy());
+            var wider = window(1, new Bounds(10, 20, 620, 821));
+            var narrower = window(2, new Bounds(620, 20, 1011, 821));
+            observe(window(1, LEFT), window(2, RIGHT));
+            observe(wider, window(2, RIGHT));
+            observe(wider, narrower);
+            var absent = new Window(1, !fullscreen, !fullscreen, AREA, AREA);
+            assertEquals(List.of(tile(2, AREA)), observe(absent, narrower).placements());
+            observe(absent, window(2, AREA));
+            assertEquals(List.of(tile(2, narrower.bounds())),
+                    observe(wider, window(2, AREA)).placements());
+            assertTrue(observe(narrower, wider).placements().isEmpty());
+            // Closing a task really does release the slot.
+            observe(narrower);
+            assertEquals(List.of(tile(2, LEFT), tile(3, RIGHT)),
+                    observe(window(3, AREA), window(2, AREA)).placements());
+        }
+    }
+
     @Test public void dividerStopsAtCornerAndDoesNotExpandIntoAnotherRow() {
         var a = window(1, new Bounds(10, 20, 510, 420));
         var b = window(2, new Bounds(10, 420, 510, 821));
@@ -71,7 +92,8 @@ public class TiledWindowLayoutPolicyTest {
         var snap = session.plan(windows, Request.place(manual));
         assertEquals(List.of(manual), snap.placements());
         session.acknowledge(snap);
-        assertEquals(List.of(tile(2, AREA)), observe(window(1, TOP), window(2, RIGHT)).placements());
+        var placed = new Window(1, true, false, TOP, null, true);
+        assertEquals(List.of(tile(2, AREA)), observe(placed, window(2, RIGHT)).placements());
         assertEquals(List.of(new Placement(2, AREA, Retention.RELEASE_LAYOUT)),
                 session.plan(workspace(new Window(1, true, false, TOP, null), window(2, RIGHT)),
                         Request.release()).placements());

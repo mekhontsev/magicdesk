@@ -117,6 +117,32 @@ public final class DesktopWindowLayoutControllerTest {
         assertFalse(states.state(10).layoutOwnership().isOwned());
     }
 
+    @Test public void explicitPlacementLeavesTilingOnlyOnSuccessAndOnlyForThisPolicy() {
+        var tasks = List.of(task(10, "freeform"));
+        controller.replacePolicy(new TiledWindowLayoutPolicy());
+        execute(tasks, WindowLayoutPolicy.Retention.LAYOUT);
+        submissions.get(0).onComplete(new TaskRepository.ActionResult(true, "tiled"));
+        var state = states.state(10);
+        assertEquals(ORIGINAL, DesktopWindowLayoutController.bounds(
+                state.persistentWindowBounds(DesktopWindowLayoutController.rect(TILE))));
+        for (boolean success : new boolean[]{false, true}) {
+            var workspace = controller.workspace(3, AREA, tasks, Set.of(), 10);
+            var request = WindowLayoutPolicy.Request.place(new WindowLayoutPolicy.Placement(
+                    10, TILE, WindowLayoutPolicy.Retention.ARRANGEMENT));
+            controller.execute(workspace, controller.plan(workspace, request), tasks,
+                    () -> true, result -> results.add(result.success));
+            assertFalse(state.layoutOwnership().isManual());
+            submissions.get(submissions.size() - 1).onComplete(new TaskRepository.ActionResult(success, ""));
+            assertEquals(success, state.layoutOwnership().isManual());
+            assertEquals(!success, state.layoutOwnership().isOwned());
+        }
+        var observed = controller.workspace(3, AREA, tasks, Set.of(), 10);
+        assertTrue(controller.plan(observed, WindowLayoutPolicy.Request.observe()).placements().isEmpty());
+        controller.replacePolicy(new TiledWindowLayoutPolicy());
+        var fresh = controller.workspace(3, AREA, tasks, Set.of(), 10);
+        assertEquals(1, controller.plan(fresh, WindowLayoutPolicy.Request.observe()).placements().size());
+    }
+
     @Test public void validationIsAtomicAndCannotPullFullscreenBackIntoFreeform() {
         List<TaskRepository.TaskEntry> tasks = List.of(task(10, "freeform"), task(20, "fullscreen"));
         assertThrows(IllegalArgumentException.class, () -> execute(tasks, WindowLayoutPolicy.Retention.LAYOUT));

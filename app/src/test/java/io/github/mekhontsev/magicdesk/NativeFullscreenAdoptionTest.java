@@ -339,7 +339,15 @@ public final class NativeFullscreenAdoptionTest {
                 static class FrameworkWindowCommitBarrier {
                     static void awaitSystemTransitions() { barriers++; current.afterBarrier.run(); }
                 }
+                static class DesktopTaskDensity {
+                    static final int INHERIT = 0;
+                    static void apply(FrameworkWindowingApi api, Object tx, Object token, int dpi) {
+                        check(token.equals(100) && dpi == INHERIT, "adoption changed task density");
+                        api.reset = tx;
+                    }
+                }
                 static class FrameworkWindowingApi {
+                    Object reset;
                     Class<?> transactionClass() { return Object.class; }
                     Object newTransaction() { return new Object(); }
                     void setWindowingMode(Object tx, Object token, int mode) {
@@ -347,6 +355,7 @@ public final class NativeFullscreenAdoptionTest {
                     }
                     void setFocusable(Object tx, Object token, boolean focused) { current.planeFocusable = focused; }
                     void reparent(Object tx, Object token, Object parent, boolean top) {
+                        check(reset == tx, "reused plane still carries its previous density");
                         check(token.equals(42) && parent.equals(100), "adoption moved another task");
                         current.moves++;
                         current.order.remove(Integer.valueOf(42));

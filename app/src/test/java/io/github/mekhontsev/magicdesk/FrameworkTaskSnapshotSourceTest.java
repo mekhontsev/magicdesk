@@ -83,6 +83,7 @@ public final class FrameworkTaskSnapshotSourceTest {
 
     public static final class TargetConfiguration {
         public final TargetWindow windowConfiguration = new TargetWindow();
+        public int densityDpi = 212;
     }
 
     public static final class TargetWindow {
@@ -109,6 +110,8 @@ public final class FrameworkTaskSnapshotSourceTest {
         assertEquals(0, service.rootReads);
         final var target = FrameworkTaskSnapshotSource.findTask(service, 7, 103);
         assertEquals(103, target.taskId);
+        assertEquals(212, target.densityDpi);
+        org.junit.Assert.assertFalse(target.taskConfigurationKnown);
         assertEquals(92, target.rootTaskId);
         assertEquals(1, service.rootReads);
     }

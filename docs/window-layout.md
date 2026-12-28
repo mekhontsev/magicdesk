@@ -89,10 +89,13 @@ under [shell layout](shell-layout.md), not independent layout columns.
 ## Layouts And Saved Positions
 
 Desktop and taskbar context menus expose **Window layouts**. Floating is the
-default for each workspace. Automatic tiling uses the existing observation
-stream and keeps occupants in stable order across focus changes. A change in
-membership or work area rebuilds the grid. A manual placement takes that
-window out of tiling. Closing the workspace discards the policy.
+default for each workspace. Automatic tiling keeps logical slots separate
+from the visible grid. A fullscreen or concealed occupant keeps its slot
+while visible windows share the available space. When all occupants return,
+the previous order and adjusted dividers return too. Changes to the work area
+or actual membership rebuild the grid. A successful manual placement removes
+that window from tiling, including a snap made directly from fullscreen.
+Closing the workspace discards the policy.
 
 After Android confirms all tile bounds, moving one internal edge resizes the
 adjoining tiles in one batch. A divider continues across T-junctions but stops
@@ -110,6 +113,10 @@ Ordinary launch preferences are separate. An application can have different
 window modes and sizes on the phone and each output profile. A stored
 application default supplies fields not yet set for that workspace. Pending
 launches and coalesced writes retain the scope of the original window.
+Moving a window saves its floating geometry on the source, not a temporary
+tile. The destination's saved fullscreen mode takes precedence over any
+remembered floating rectangle. Without a saved preference the usual transfer
+policy applies.
 
 ## Verification
 

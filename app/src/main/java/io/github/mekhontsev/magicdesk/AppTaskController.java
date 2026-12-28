@@ -1359,7 +1359,7 @@ final class AppTaskController {
         }
         try {
             final RelativeWindowBounds bounds = RelativeWindowBounds.from(
-                    task.bounds,
+                    MagicDeskRuntime.persistentWindowBounds(task),
                     FloatingWindowController.getWorkAreaBounds(
                             task.displayId));
             if (bounds != null) {
@@ -1402,7 +1402,8 @@ final class AppTaskController {
                 task,
                 targetDisplayId,
                 null,
-                savedWindowBounds(app, targetDisplayId),
+                DesktopLaunchPresentation.forTransfer(
+                        AppWindowStateStore.load(windowStateKey(app, targetDisplayId))),
                 result -> mActivity.runOnUiThread(() -> {
                     if (mActivity.isActivityUnavailable()) {
                         return;
@@ -1423,12 +1424,6 @@ final class AppTaskController {
                     MagicDeskRuntime
                             .refreshDesktopTasks();
                 }));
-    }
-
-    private static RelativeWindowBounds savedWindowBounds(
-            final AppItem app, final int displayId) {
-        final AppWindowState state = AppWindowStateStore.load(windowStateKey(app, displayId));
-        return state == null ? null : state.windowBounds;
     }
 
     private AppWindowState savedWindowState(final AppItem app) {

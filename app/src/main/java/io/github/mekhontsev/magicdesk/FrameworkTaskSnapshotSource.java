@@ -210,12 +210,15 @@ final class FrameworkTaskSnapshotSource {
             final boolean includeClientState,
             final boolean includeTaskConfiguration)
             throws ReflectiveOperationException {
-        final int windowingMode = HiddenTaskApi.getTaskWindowingMode(task);
+        // TaskInfo already contains the density. Read one configuration for mode,
+        // bounds and presentation without enabling the optional device diagnostics.
+        final Object configuration = HiddenTaskApi.getTaskConfiguration(task);
+        final Object windowConfiguration = HiddenTaskApi.windowConfigurationOf(configuration);
+        final int density = readInt(configuration, "densityDpi", -1);
+        final int windowingMode = HiddenTaskApi.windowingModeOf(windowConfiguration);
         final int displayId = HiddenTaskApi.getTaskDisplayId(task);
         final boolean visible = readBoolean(task, "isVisible", false);
         final boolean focused = readBoolean(task, "isFocused", false);
-        final Object windowConfiguration =
-                HiddenTaskApi.getWindowConfiguration(task);
         final Rect bounds = (Rect) windowConfiguration.getClass()
                 .getMethod("getBounds")
                 .invoke(windowConfiguration);
@@ -235,7 +238,7 @@ final class FrameworkTaskSnapshotSource {
                 displayId,
                 readInt(task, "displayAreaFeatureId", -1),
                 windowingMode,
-                HiddenTaskApi.getTaskActivityType(task),
+                HiddenTaskApi.activityTypeOf(windowConfiguration),
                 component,
                 topActivity,
                 flatten(component),
@@ -251,20 +254,15 @@ final class FrameworkTaskSnapshotSource {
                 visible && includeClientState
                         ? compat.readRequestedVisibleTypes(task) : null,
                 includeTaskConfiguration
-                        ? readTaskConfiguration(task) : null,
+                        ? readTaskConfiguration(task, configuration, density) : null,
                 HiddenTaskApi.getTaskUserId(task),
-                FrameworkWindowGeometry.scale(task, windowingMode));
+                FrameworkWindowGeometry.scale(task, windowingMode), density);
     }
 
     private static FrameworkTaskSnapshot.TaskConfiguration
-            readTaskConfiguration(final Object task) {
-        final Object configuration = readField(task, "configuration");
-        if (configuration == null) {
-            return null;
-        }
+            readTaskConfiguration(final Object task, Object configuration, int density) {
         final var result = new FrameworkTaskSnapshot.TaskConfiguration(
-                readInt(configuration, "densityDpi", -1),
-                readInt(configuration, "screenWidthDp", -1),
+                density, readInt(configuration, "screenWidthDp", -1),
                 readInt(configuration, "screenHeightDp", -1),
                 readInt(configuration, "smallestScreenWidthDp", -1));
         final var policy = PlatformDrivers.current().windowing().freeformMultiplicity();

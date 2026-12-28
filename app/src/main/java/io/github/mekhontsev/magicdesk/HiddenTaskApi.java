@@ -348,12 +348,20 @@ final class HiddenTaskApi {
 
     static int getTaskWindowingMode(final Object task)
             throws ReflectiveOperationException {
-        return getWindowConfigurationValue(task, "getWindowingMode");
+        return windowingModeOf(getWindowConfiguration(task));
     }
 
     static int getTaskActivityType(final Object task)
             throws ReflectiveOperationException {
-        return getWindowConfigurationValue(task, "getActivityType");
+        return activityTypeOf(getWindowConfiguration(task));
+    }
+
+    static int windowingModeOf(Object windowConfiguration) throws ReflectiveOperationException {
+        return getWindowConfigurationValue(windowConfiguration, "getWindowingMode");
+    }
+
+    static int activityTypeOf(Object windowConfiguration) throws ReflectiveOperationException {
+        return getWindowConfigurationValue(windowConfiguration, "getActivityType");
     }
 
     static Rect readBounds(final Object task)
@@ -456,16 +464,21 @@ final class HiddenTaskApi {
         return field.getBoolean(target);
     }
 
-    static Object getWindowConfiguration(
-            final Object task) throws ReflectiveOperationException {
-        final Object configuration = getField(task, "configuration");
+    static Object getTaskConfiguration(Object task) throws ReflectiveOperationException {
+        return getField(task, "configuration");
+    }
+
+    static Object windowConfigurationOf(Object configuration) throws ReflectiveOperationException {
         return getField(configuration, "windowConfiguration");
     }
 
+    static Object getWindowConfiguration(Object task) throws ReflectiveOperationException {
+        return windowConfigurationOf(getTaskConfiguration(task));
+    }
+
     private static int getWindowConfigurationValue(
-            final Object task,
+            final Object windowConfiguration,
             final String methodName) throws ReflectiveOperationException {
-        final Object windowConfiguration = getWindowConfiguration(task);
         return ((Integer) windowConfiguration.getClass()
                 .getMethod(methodName)
                 .invoke(windowConfiguration)).intValue();

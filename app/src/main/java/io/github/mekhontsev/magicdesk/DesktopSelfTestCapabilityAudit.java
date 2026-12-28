@@ -75,6 +75,9 @@ public final class DesktopSelfTestCapabilityAudit {
                 "permission.internal_system_window", "granted",
                 "API-WINDOW-001", "Internal desktop windows");
         optional(result, capabilities,
+                "framework.task_density_override", "available",
+                "API-WINDOW-002", "Per-task density overrides");
+        optional(result, capabilities,
                 "permission.device_power", "granted",
                 "API-POWER-001", "Phone display power control");
         optional(result, capabilities,

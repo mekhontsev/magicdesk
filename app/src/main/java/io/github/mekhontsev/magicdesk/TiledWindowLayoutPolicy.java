@@ -1,29 +1,28 @@
 package io.github.mekhontsev.magicdesk;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Per-workspace tiling. Android's observed geometry, not command completion, confirms a split. */
 final class TiledWindowLayoutPolicy implements WindowLayoutPolicy {
     private final Bounds area;
+    // Slots survive a temporary absence. Tiles are the projection on visible windows.
+    private final Map<Integer, Bounds> slots;
     private final Map<Integer, Bounds> tiles;
-    private final Set<Integer> manual;
     private final boolean confirmed;
 
     TiledWindowLayoutPolicy() {
-        this(null, Map.of(), Set.of(), false);
+        this(null, Map.of(), Map.of(), false);
     }
 
-    private TiledWindowLayoutPolicy(Bounds area, Map<Integer, Bounds> tiles, Set<Integer> manual,
-            boolean confirmed) {
+    private TiledWindowLayoutPolicy(Bounds area, Map<Integer, Bounds> slots,
+            Map<Integer, Bounds> tiles, boolean confirmed) {
         this.area = area;
+        this.slots = slots;
         this.tiles = tiles;
-        this.manual = Set.copyOf(manual);
         this.confirmed = confirmed;
     }
 
@@ -34,33 +33,32 @@ final class TiledWindowLayoutPolicy implements WindowLayoutPolicy {
                 workspace.requireWindow(request.taskId());
                 yield Plan.EMPTY;
             }
-            case PLACE -> {
-                // An explicit snap, maximize or resize takes this window out of automatic layout.
-                var exceptions = new HashSet<>(manual);
-                exceptions.add(request.taskId());
-                yield new Plan(List.of(request.placement()),
-                        new TiledWindowLayoutPolicy(area, tiles, exceptions, false));
-            }
+            case PLACE -> new Plan(List.of(request.placement()));
             case OBSERVE -> observe(workspace);
         };
     }
 
     private Plan observe(Workspace workspace) {
         var current = new LinkedHashMap<Integer, Window>();
-        var exceptions = new HashSet<Integer>();
+        var participating = new LinkedHashSet<Integer>();
         for (Window window : workspace.windows()) {
-            if (manual.contains(window.taskId())) exceptions.add(window.taskId());
-            else if (window.freeform() && !window.concealed() && window.bounds() != null) {
+            if (window.manual()) continue;
+            if (window.freeform() && !window.concealed() && window.bounds() != null) {
                 current.put(window.taskId(), window);
-            }
+            } else if (!slots.containsKey(window.taskId())) continue;
+            participating.add(window.taskId());
         }
-        if (!workspace.workArea().equals(area) || !current.keySet().equals(tiles.keySet())) {
+        boolean rebuild = !workspace.workArea().equals(area) || !participating.equals(slots.keySet());
+        if (rebuild || !current.keySet().equals(tiles.keySet())) {
             // Focus changes reorder TaskInfo. Keep surviving occupants in their previous slots.
-            var order = new LinkedHashSet<>(tiles.keySet());
+            var order = new LinkedHashSet<>(slots.keySet());
+            order.retainAll(participating);
+            order.addAll(participating);
+            var nextSlots = rebuild ? grid(workspace.workArea(), List.copyOf(order)) : slots;
             order.retainAll(current.keySet());
-            order.addAll(current.keySet());
-            var grid = grid(workspace.workArea(), List.copyOf(order));
-            return place(workspace.workArea(), current, grid, exceptions);
+            var visible = order.size() == nextSlots.size()
+                    ? nextSlots : grid(workspace.workArea(), List.copyOf(order));
+            return place(workspace.workArea(), current, nextSlots, visible);
         }
         Window changed = null;
         for (Window window : current.values()) {
@@ -70,15 +68,16 @@ final class TiledWindowLayoutPolicy implements WindowLayoutPolicy {
             changed = window;
         }
         if (changed == null) {
-            if (confirmed && exceptions.equals(manual)) return Plan.EMPTY;
-            return new Plan(List.of(), new TiledWindowLayoutPolicy(area, tiles, exceptions, true));
+            if (confirmed) return Plan.EMPTY;
+            return new Plan(List.of(), new TiledWindowLayoutPolicy(area, slots, tiles, true));
         }
         var resized = moveDivider(changed.taskId(), changed.bounds());
-        return resized == null ? Plan.EMPTY : place(area, current, resized, exceptions);
+        return resized == null ? Plan.EMPTY
+                : place(area, current, tiles.size() == slots.size() ? resized : slots, resized);
     }
 
-    private static Plan place(Bounds area, Map<Integer, Window> current, Map<Integer, Bounds> grid,
-            Set<Integer> exceptions) {
+    private static Plan place(Bounds area, Map<Integer, Window> current,
+            Map<Integer, Bounds> slots, Map<Integer, Bounds> grid) {
         List<Placement> placements = new ArrayList<>();
         for (var entry : grid.entrySet()) {
             Window window = current.get(entry.getKey());
@@ -86,7 +85,7 @@ final class TiledWindowLayoutPolicy implements WindowLayoutPolicy {
                 placements.add(new Placement(window.taskId(), entry.getValue(), Retention.LAYOUT));
             }
         }
-        return new Plan(placements, new TiledWindowLayoutPolicy(area, grid, exceptions, placements.isEmpty()));
+        return new Plan(placements, new TiledWindowLayoutPolicy(area, slots, grid, placements.isEmpty()));
     }
 
     private static Map<Integer, Bounds> grid(Bounds area, List<Integer> ids) {

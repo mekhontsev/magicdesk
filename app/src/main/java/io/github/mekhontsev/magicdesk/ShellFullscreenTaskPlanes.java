@@ -237,6 +237,8 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
             final Object transaction = windowing.newTransaction();
             windowing.setFocusable(transaction, acquired.token(), entering.focused);
+            // Native adoption preserves the task's override, never the previous occupant's.
+            DesktopTaskDensity.apply(windowing, transaction, acquired.token(), DesktopTaskDensity.INHERIT);
             windowing.reparent(transaction,
                     HiddenTaskApi.getTaskToken(entering.task), acquired.token(), true);
             // Replace the root with its plane in one ordered transaction.
@@ -960,16 +962,11 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                     : acquiredPlanes.entrySet()) {
                 final Object planeToken = entry.getValue().token();
                 windowing.setFocusable(transaction, planeToken, true);
-                if (forceEnteringFullscreen
-                        && entry.getKey().intValue() == enteringTaskId) {
-                    DesktopTaskDensity.apply(
-                            windowing,
-                            transaction,
-                            planeToken,
-                            densityDpi);
-                }
-                if (launchEnteringTask
-                        && entry.getKey().intValue() == enteringTaskId) {
+                boolean entering = launchEnteringTask && entry.getKey().intValue() == enteringTaskId;
+                DesktopTaskDensity.apply(windowing, transaction, planeToken,
+                        entering && densityDpi != DesktopTaskDensity.UNCHANGED
+                                ? densityDpi : DesktopTaskDensity.INHERIT);
+                if (entering) {
                     continue;
                 }
                 final Object taskToken = tasks.token(entry.getKey());
@@ -1139,8 +1136,8 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                 FrameworkRuntime.current().windowing();
         final Class<?> transactionClass = windowing.transactionClass();
         final Object transaction = windowing.newTransaction();
-        DesktopTaskDensity.apply(
-                windowing, transaction, plane.token(), densityDpi);
+        DesktopTaskDensity.apply(windowing, transaction, plane.token(),
+                densityDpi == DesktopTaskDensity.UNCHANGED ? DesktopTaskDensity.INHERIT : densityDpi);
         ShellWindowTransitionExecutor.applyAtomic(
                 service, transactionClass, transaction);
     }

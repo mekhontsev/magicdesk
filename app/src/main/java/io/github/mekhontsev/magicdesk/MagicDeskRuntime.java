@@ -527,6 +527,11 @@ public final class MagicDeskRuntime {
         return tasks != null && tasks.tilesWindows();
     }
 
+    static Rect persistentWindowBounds(TaskRepository.TaskEntry task) {
+        final DesktopTaskRuntime tasks = desktopTasks(task.displayId);
+        return tasks == null ? task.bounds : tasks.persistentWindowBounds(task);
+    }
+
     static void saveWindowLayout(int displayId, String name, TaskRepository.ActionCallback callback) {
         final DesktopTaskRuntime tasks = desktopTasks(displayId);
         if (tasks == null) callback.onComplete(new TaskRepository.ActionResult(false, "desktop unavailable"));

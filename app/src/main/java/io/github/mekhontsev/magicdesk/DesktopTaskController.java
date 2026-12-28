@@ -1262,6 +1262,11 @@ final class DesktopTaskController implements DesktopTaskRuntime {
         return state != null && state.layoutOwnership().isOwned();
     }
 
+    @Override public Rect persistentWindowBounds(TaskRepository.TaskEntry task) {
+        DesktopTaskRuntimeState state = mTaskRuntimeStates.find(task.taskId);
+        return state == null ? task.bounds : state.persistentWindowBounds(task.bounds);
+    }
+
     @Override public boolean tilesWindows() {
         return mWindowLayout.tilesWindows();
     }

@@ -50,7 +50,10 @@ public final class FullscreenSubmissionRegressionTest {
                     Object newTransaction() { return new Object(); }
                     void setFocusable(Object transaction, Object token, boolean value) {}
                     void setWindowingMode(Object transaction, Object token, int value) {}
-                    void reparent(Object transaction, Object token, Object parent, boolean top) {}
+                    final Set<Object> reset = new HashSet<>();
+                    void reparent(Object transaction, Object token, Object parent, boolean top) {
+                        check(reset.remove(parent), "recovered parent carries stale density");
+                    }
                     void setBounds(Object transaction, Object token, Rect bounds) {}
                     void reorder(Object transaction, Object token, boolean top, boolean parents) {}
                 }
@@ -67,7 +70,10 @@ public final class FullscreenSubmissionRegressionTest {
                 }
                 static class DesktopTaskDensity {
                     static final int UNCHANGED = -1;
-                    static void apply(FrameworkWindowingApi api, Object transaction, Object token, int density) {}
+                    static final int INHERIT = 0;
+                    static void apply(FrameworkWindowingApi api, Object transaction, Object token, int density) {
+                        if (density == INHERIT) api.reset.add(token);
+                    }
                 }
                 static class TaskCaptionInsetsCommand { static void addCaptionInsetOperation(Object transaction, Object token, boolean excluded) {} }
                 static class ShellWindowTransitionExecutor {

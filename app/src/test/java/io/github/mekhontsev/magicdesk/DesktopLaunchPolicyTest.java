@@ -4,6 +4,23 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public final class DesktopLaunchPolicyTest {
+    @Test public void transferUsesDestinationModeWithoutDiscardingItsFloatingHistory() {
+        var bounds = new RelativeWindowBounds(100, 200, 5100, 5200);
+        var saved = new AppWindowState(AppWindowState.Mode.FULLSCREEN, bounds);
+        var fullscreen = DesktopLaunchPresentation.forTransfer(saved);
+        assertEquals(DesktopLaunchMode.FULLSCREEN, fullscreen.mode);
+        assertNull(fullscreen.bounds);
+        assertSame(bounds, saved.windowBounds);
+        for (var mode : new AppWindowState.Mode[]{null, AppWindowState.Mode.WINDOWED}) {
+            var window = DesktopLaunchPresentation.forTransfer(saved.withMode(mode));
+            assertEquals(DesktopLaunchMode.WINDOWED, window.mode);
+            assertSame(bounds, window.bounds);
+        }
+        assertEquals(DesktopLaunchMode.WINDOWED, DesktopLaunchPresentation.forTransfer(
+                new AppWindowState(AppWindowState.Mode.WINDOWED, null)).mode);
+        assertEquals(DesktopLaunchMode.AUTO, DesktopLaunchPresentation.forTransfer(null).mode);
+    }
+
     private DesktopLaunchPolicy resolve(DesktopLaunchPresentation request, AppWindowState saved,
             DesktopLaunchMode live, boolean phone, boolean enabled) {
         return DesktopLaunchPolicy.resolve(request, saved, live, true, true, phone, enabled);

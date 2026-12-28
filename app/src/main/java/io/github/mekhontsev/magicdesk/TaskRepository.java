@@ -248,17 +248,14 @@ public final class TaskRepository {
             final TaskEntry task,
             final int targetDisplayId,
             final String targetUniqueId,
-            final RelativeWindowBounds preferredBounds,
+            final DesktopLaunchPresentation presentation,
             final ActionCallback callback) {
         if (!isTransferable(task) || targetDisplayId < 0) {
             complete(callback, false, "invalid task or target display");
             return;
         }
         final ToolLaunchTarget target = DesktopRuntimeBridge.resolveToolTarget("auto", targetDisplayId);
-        ApplicationTaskPlacement.place(task, target, targetUniqueId,
-                preferredBounds == null ? DesktopLaunchPresentation.automatic()
-                        : new DesktopLaunchPresentation(DesktopLaunchMode.WINDOWED, preferredBounds,
-                                DesktopTaskInstancePolicy.REUSE_EXISTING, -1), callback);
+        ApplicationTaskPlacement.place(task, target, targetUniqueId, presentation, callback);
     }
 
     static boolean isTransferable(final TaskEntry task) {

@@ -51,6 +51,18 @@ final class DesktopLaunchPresentation {
         return AUTO;
     }
 
+    // A move has no new-window default. Only a preference on the destination
+    // overrides the normal transfer policy; fullscreen can retain floating bounds.
+    static DesktopLaunchPresentation forTransfer(AppWindowState destination) {
+        if (destination == null) return AUTO;
+        if (destination.shouldLaunchWindowed()) {
+            return new DesktopLaunchPresentation(DesktopLaunchMode.WINDOWED, destination.windowBounds,
+                    DesktopTaskInstancePolicy.REUSE_EXISTING, -1);
+        }
+        return destination.mode == AppWindowState.Mode.FULLSCREEN
+                ? forMode(DesktopLaunchMode.FULLSCREEN) : AUTO;
+    }
+
     static DesktopLaunchPresentation forMode(final DesktopLaunchMode mode) {
         return mode == null || mode == DesktopLaunchMode.AUTO
                 ? AUTO

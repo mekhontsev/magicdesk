@@ -1835,6 +1835,8 @@ final class DesktopSelfTestWindowSuite {
                     DesktopSelfTestTaskHierarchy.inspect(displayId, taskId).featureId);
             for (int attempt = 1; attempt <= 2; attempt++) {
                 final String prefix = "NATIVE-FULLSCREEN-" + (attempt == 1 ? "FRESH" : "REUSED");
+                final int scaledArea = attempt == 2 && result.passed("API-WINDOW-002")
+                        ? releaseScaledFixture(result, displayId, taskId) : -1;
                 require(result, prefix + "-ENTER",
                         "Adopt a system fullscreen task", () -> {
                     // Enter outside MagicDesk's semantic gateway, as native
@@ -1854,6 +1856,12 @@ final class DesktopSelfTestWindowSuite {
                         throw new IOException("native fullscreen was not adopted: " + observed);
                     }
                     DesktopSelfTestInputSuite.waitForTaskInputFocus(displayId, taskId);
+                    if (scaledArea >= 0) {
+                        if (observed.featureId != scaledArea) {
+                            throw new IOException("expected scaled plane " + scaledArea + ": " + observed);
+                        }
+                        requireTaskDensity(displayId, taskId, DesktopTaskPresentationPolicy.displayDensityDpi(displayId));
+                    }
                     return observed;
                 });
                 require(result, prefix + "-RESTORE",
@@ -1877,6 +1885,29 @@ final class DesktopSelfTestWindowSuite {
     }
 
     private record FreeformPeerOrder(int taskId, Rect bounds, String order) {}
+
+    private static int releaseScaledFixture(DesktopSelfTestResult result, int displayId, int successor)
+            throws AbortSelfTest {
+        final int dpi = DesktopTaskPresentationPolicy.displayDensityDpi(displayId) + 32;
+        final int scaled = require(result, "NATIVE-FULLSCREEN-DENSITY-LAUNCH",
+                "Launch a fullscreen task with custom density", () ->
+                DesktopSelfTestInputSuite.launchDirectFullscreenFixture(displayId, dpi));
+        return require(result, "NATIVE-FULLSCREEN-DENSITY-CLOSE", "Release the scaled plane", () -> {
+            requireTaskDensity(displayId, scaled, dpi);
+            final int area = DesktopSelfTestTaskHierarchy.inspect(displayId, scaled).featureId;
+            closeTaskThroughDesktop(displayId, scaled);
+            waitForFrontTask(displayId, successor);
+            return area;
+        });
+    }
+
+    private static void requireTaskDensity(int displayId, int taskId, int expected) throws IOException {
+        var task = TaskRepository.findLiveTask(displayId, taskId);
+        if (task == null || task.densityDpi != expected) {
+            throw new IOException("task=" + taskId + " expected dpi=" + expected
+                    + ", observed=" + (task == null ? "missing" : task.densityDpi));
+        }
+    }
 
     private static FreeformPeerOrder awaitFreeformPeerOrder(
             final int displayId, final int hostTaskId, final int peerTaskId,

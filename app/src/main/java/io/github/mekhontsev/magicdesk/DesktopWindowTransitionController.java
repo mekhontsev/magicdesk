@@ -497,8 +497,9 @@ final class DesktopWindowTransitionController {
                         return;
                     }
                     if (state.windowRestoreBounds() == null) {
-                        state.setWindowRestoreBounds(geometry.target());
+                        state.setWindowRestoreBounds(state.persistentWindowBounds(geometry.target()));
                     }
+                    state.layoutOwnership().placedManually();
                     state.setArrangedWindowBounds(targetBounds);
                     state.clearFullscreenRestoreBounds();
                     state.setAppRequestedFullscreen(false);

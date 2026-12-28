@@ -211,6 +211,9 @@ Task observations, placement and transition ownership. [Fullscreen transitions](
   `FULLSCREEN-DIRECT-*` and `FULLSCREEN-REUSE-*` keep one peer fullscreen
   while a second task launches directly, switches away and back, then closes.
   The next launch must reuse the released plane and leave the peer in its own.
+  Where per-task density is supported, `NATIVE-FULLSCREEN-DENSITY-*`
+  places a scaled task between native entries. The next native entry verifies
+  the same plane is reused without inheriting its previous occupant's scale.
   `FULLSCREEN-MIXED-001` additionally verifies the durable
   fullscreen/freeform/fullscreen visual order through the production Alt+Tab
   and task-focus routes. `FULLSCREEN-PLANE-EXIT-001` through `004` additionally

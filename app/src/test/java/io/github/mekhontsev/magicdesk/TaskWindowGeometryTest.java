@@ -57,6 +57,8 @@ public final class TaskWindowGeometryTest {
 
     @Test public void typedSnapshotPublishesVisibleBoundsAndRetainsLogicalEvidence() {
         FrameworkTaskSnapshot task = snapshot(.5f);
+        assertEquals(212, task.densityDpi);
+        assertTrue(!task.taskConfigurationKnown);
         assertRect(task.bounds, 30, 40, 630, 440);
         assertRect(task.logicalBounds, 30, 40, 1230, 840);
         assertEquals(.5f, task.windowScale, 0);
@@ -69,7 +71,7 @@ public final class TaskWindowGeometryTest {
     private static FrameworkTaskSnapshot snapshot(float scale) {
         return new FrameworkTaskSnapshot(null, 42, 42, 7, 1, 5, 1,
                 null, null, "sample/.Activity", "sample/.Activity", "sample", "sample",
-                10000, "sample", rect(30, 40, 1230, 840), true, true, null, null, 0, scale);
+                10000, "sample", rect(30, 40, 1230, 840), true, true, null, null, 0, scale, 212);
     }
 
     private static Rect rect(int l, int t, int r, int b) {

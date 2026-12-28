@@ -102,6 +102,31 @@ public final class NativeWindowBoundsReconciliationTest {
     }
 
     @Test
+    public void fullscreenSnapEndsTemporaryLayoutWithoutSubmittingAnotherResize() throws Exception {
+        verify("""
+                f.sample(ordinary);
+                Rect tile = f.getSnappedBounds(false, 0);
+                f.state().layoutOwnership().acquire(DesktopWindowLayoutController.bounds(ordinary),
+                        DesktopWindowLayoutController.bounds(tile));
+                f.task.fullscreen = true;
+                f.state().setFullscreenRestoreBounds(tile);
+                Dispatch d = new Dispatch(f);
+                d.snap(f.task, true, 0);
+                d.exitCallbacks.remove().onComplete(new TaskRepository.ActionResult(false, "failed"));
+                check(f.state().layoutOwnership().isOwned(), "failure lost layout");
+                d.snap(f.task, true, 0);
+                f.task.fullscreen = false;
+                f.task.bounds = f.getSnappedBounds(true, 0);
+                d.exitCallbacks.remove().onComplete(new TaskRepository.ActionResult(true, "ok"));
+                check(!f.state().layoutOwnership().isOwned(), "automatic layout overrode snap");
+                check(f.layout.workspace(66, work, List.of(f.task), Set.of(), f.task.taskId)
+                        .requireWindow(f.task.taskId).manual(), "snap still eligible for auto-tiling");
+                check(f.state().windowRestoreBounds().equals(ordinary), "tile replaced floating origin");
+                check(f.requests.isEmpty(), "fullscreen snap resized twice");
+                """);
+    }
+
+    @Test
     public void failedOrRemovedFullscreenSnapCannotResizeAnotherTask() throws Exception {
         verify("""
                 f.sample(ordinary);

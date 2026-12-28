@@ -21,6 +21,8 @@ interface DesktopTaskRuntime {
 
     boolean tilesWindows();
 
+    Rect persistentWindowBounds(TaskRepository.TaskEntry task);
+
     void saveWindowLayout(String name, TaskRepository.ActionCallback callback);
 
     void restoreWindowLayout(SavedWindowLayout layout, TaskRepository.ActionCallback callback);
