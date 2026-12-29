@@ -53,6 +53,16 @@ public final class AutomationOperationsTest {
         }
     }
 
+    @Test public void closingBorrowedWindowObservesWorkspaceNotAndroidTaskDeath() throws Exception {
+        var request = new JSONObject("{taskId:7}");
+        var result = DesktopAutomationResult.success("accepted", new JSONObject("{taskId:7,displayId:23}"));
+        AutomationFollowUp.attach("close_task", request, result);
+        var wait = result.data.getJSONObject("followUp").getJSONObject("arguments");
+        assertEquals(23, wait.getInt("displayId"));
+        assertEquals(7, wait.getInt("taskId"));
+        assertEquals("task_absent", wait.getString("condition"));
+    }
+
     @Test public void linksAreValidObservationsNotImplicitDelegation() throws Exception {
         for (String name : java.util.List.of("app.update", "graphics.execute", "guest.start", "dialog.show",
                 "run_self_test", "graphics.start", "graphics.open_window", "close_task", "launch_app")) {

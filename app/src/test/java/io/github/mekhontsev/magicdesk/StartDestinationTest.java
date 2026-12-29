@@ -205,7 +205,7 @@ public final class StartDestinationTest {
                     DesktopAutomationUiRegistry automationUi() { return null; }
                 }
                 final Map<Window, DesktopAutomationUiRegistry> mUiWindows = new LinkedHashMap<>();
-                DesktopShellActivity usableDesktop(int id, boolean wait) { return null; }
+                DesktopShellActivity windowHost(int id, boolean wait) { return null; }
                 public static void verify() {
                     Fixture f = new Fixture();
                     Window phone = new Window(), external = new Window();

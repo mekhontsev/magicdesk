@@ -388,30 +388,41 @@ public final class ControlActivity extends Activity
                 && activity.mBlackScreen.active();
     }
 
-    static void refreshInputState() {
+    static void refreshPanel() {
         final ControlActivity activity;
         synchronized (ControlActivity.class) { activity = sActive.get(); }
         if (activity != null && !activity.isActivityUnavailable()) {
-            activity.runOnUiThread(activity::refresh);
+            activity.runOnUiThread(() -> {
+                if (activity.mResumed) activity.refresh();
+            });
         }
     }
 
     @Override
-    public void startDesktop(final DesktopDisplayInfo display) {
-        if (!RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)) { return; }
-        if (!DeviceSetupManager.isRuntimeAuthorized()) {
-            runStartupAudit(() -> startDesktop(display));
-            return;
+    public void startDesktop(DesktopDisplayInfo display, DesktopEngine engine, boolean portable) {
+        if (mDisplayOperation || !ShellAccess.isReady()) return;
+        if (engine == DesktopEngine.SYSTEM) {
+            if (!DesktopEngine.systemAvailable() || DesktopOperations.isSessionTransitionInProgress()) return;
+            if (!DeviceSetupManager.isRuntimeAuthorized()) {
+                runStartupAudit(() -> startDesktop(display, engine, portable));
+                return;
+            }
+            if (!portable && display.canHostDesktop && !display.externalOutput()
+                    && mSessionController.presentDesktopWorkspace(display.target())) return;
         }
-        if (!DisplayTableView.canStart(display, ShellAccess.isReady(),
-                mDisplayOperation || DesktopOperations.isSessionTransitionInProgress(),
-                RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT))) {
-            return;
-        }
-        if (display.requiresPortableDesktop) { startPortableDesktop(display); return; }
-        if (display.canHostDesktop && !display.externalOutput()
-                && mSessionController.presentDesktopWorkspace(display.target())) { return; }
-        DesktopOperations.showDesktop(display);
+        mDisplayOperation = true;
+        refresh();
+        try {
+            engine.launch(this, display, portable, error -> runOnUiThread(() -> desktopLaunched(error)));
+        } catch (RuntimeException error) { desktopLaunched(error); }
+    }
+
+    private void desktopLaunched(Throwable error) {
+        if (isActivityUnavailable()) return;
+        mDisplayOperation = false;
+        if (error != null) mStatus = ShellAccess.usefulMessage(error);
+        refreshCatalog();
+        refresh();
     }
 
     @Override
@@ -431,21 +442,6 @@ public final class ControlActivity extends Activity
             refreshCatalog();
             refresh();
         }));
-    }
-
-    @Override public void startPortableDesktop(final DesktopDisplayInfo output) {
-        if (!RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)) { return; }
-        if (!DeviceSetupManager.isRuntimeAuthorized()) { runStartupAudit(() -> startPortableDesktop(output)); return; }
-        if (mDisplayOperation || DesktopOperations.isSessionTransitionInProgress()) return;
-        mDisplayOperation = true;
-        refresh();
-        DesktopPresentationLauncher.start(this, output, (source, error) -> {
-            if (isActivityUnavailable()) return;
-            mDisplayOperation = false;
-            if (error != null) mStatus = error;
-            refreshCatalog();
-            refresh();
-        });
     }
 
     @Override
@@ -550,13 +546,20 @@ public final class ControlActivity extends Activity
     }
 
     @Override
-    public void closeDesktop(final DesktopDisplayInfo selected) {
-        if (!ShellAccess.isReady()) {
+    public void closeDesktop(DesktopEngine.Live desktop) {
+        if (!ShellAccess.isReady() || desktop == null) return;
+        var selected = desktop.source();
+        if (desktop.engine() == DesktopEngine.MAGICDESK) {
+            var host = BuiltInWindowRegistry.composed(selected.id, selected.uniqueId);
+            if (host != null) host.composedWindows().requestClose(factory -> {
+                factory.create(this).show();
+                return true;
+            });
+            else refresh();
             return;
         }
-        DesktopDisplayTarget target = selected == null ? null
-                : DesktopRuntimeBridge.getDesktopTarget(selected.id);
-        if (target == null && selected != null) {
+        DesktopDisplayTarget target = DesktopRuntimeBridge.getDesktopTarget(selected.id);
+        if (target == null) {
             final DesktopHomeRoleLease.State lease = DesktopHomeRoleLease.snapshot();
             target = lease == null ? null : lease.targetForDisplay(selected.id);
         }

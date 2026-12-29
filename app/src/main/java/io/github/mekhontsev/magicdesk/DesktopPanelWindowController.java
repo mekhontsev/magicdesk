@@ -60,7 +60,8 @@ final class DesktopPanelWindowController {
     private final Rect mChildBounds = new Rect();
     private List<Rect> mInteractionOwnerBounds = List.of();
 
-    private DesktopChromeActivity mHostActivity;
+    private android.app.Activity mHostActivity;
+    private final boolean mLocal;
     private WindowManager mWindowManager;
     private IBinder mWindowToken;
     private HostLaunch mPendingHostLaunch;
@@ -98,7 +99,8 @@ final class DesktopPanelWindowController {
             final Context context,
             final int displayId,
             final DesktopShellLayout layout,
-            final PanelVisibilityListener panelVisibilityListener) {
+            final PanelVisibilityListener panelVisibilityListener, boolean local) {
+        mLocal = local;
         mDisplayId = displayId;
         mLayout = layout;
         mPanelVisibilityListener = panelVisibilityListener;
@@ -117,6 +119,10 @@ final class DesktopPanelWindowController {
                     "PANEL-002", "Cannot create desktop panels",
                     "Display not found: " + displayId);
             mReleased = true;
+            return;
+        }
+        if (mLocal) {
+            mLayout.listen(mLayoutChanged);
             return;
         }
         final HostRegistration host;
@@ -741,14 +747,19 @@ final class DesktopPanelWindowController {
         return mVisibleRequested && mVisiblePanel == panel && mVisibleFocusable;
     }
 
+    void bindLocal(android.app.Activity activity, IBinder token) {
+        if (!mLocal) throw new IllegalStateException("Desktop uses a separate chrome task");
+        attachHost(activity, activity.getWindowManager(), token);
+    }
+
     private void attachHost(
-            final DesktopChromeActivity activity,
+            final android.app.Activity activity,
             final WindowManager windowManager,
             final IBinder windowToken) {
         if (mReleased) {
             return;
         }
-        final DesktopChromeActivity previous = mHostActivity;
+        final var previous = mHostActivity;
         if (previous != null && previous != activity) {
             Log.w(TAG, "rejecting duplicate desktop chrome host display="
                     + mDisplayId);
@@ -761,7 +772,7 @@ final class DesktopPanelWindowController {
         attachRequestedWindows();
     }
 
-    private void detachHost(final DesktopChromeActivity activity) {
+    private void detachHost(final android.app.Activity activity) {
         if (mHostActivity != activity) {
             return;
         }
@@ -826,6 +837,7 @@ final class DesktopPanelWindowController {
             attachRequestedWindows();
             return mWindowToken != null;
         }
+        if (mLocal) return false;
         if (mPendingHostLaunch != null) return true;
         final HostLaunch request = new HostLaunch();
         mPendingHostLaunch = request;
@@ -881,7 +893,7 @@ final class DesktopPanelWindowController {
             mKeyboardShell = null;
             previous.applyKeyboard(false);
         }
-        return mHostActivity != null && mFocusGate.require(nativeRequest || mKeyboardShell != null);
+        return mHostActivity != null && (mLocal || mFocusGate.require(nativeRequest || mKeyboardShell != null));
     }
 
     private boolean nativeKeyboardRequested() {
@@ -933,7 +945,7 @@ final class DesktopPanelWindowController {
 
     private void createDialog() {
         final DesktopDialogPresenter.Factory factory = mDialogFactory;
-        final DesktopChromeActivity activity = mHostActivity;
+        final var activity = mHostActivity;
         if (factory == null || activity == null) {
             return;
         }
@@ -1025,7 +1037,6 @@ final class DesktopPanelWindowController {
         });
     }
 
-    @android.annotation.TargetApi(35)
     static WindowManager.LayoutParams createParams(
             final int width,
             final int height,
@@ -1044,7 +1055,7 @@ final class DesktopPanelWindowController {
         params.y = top;
         params.setFitInsetsTypes(0);
         // Animate panel content, not the input window between two unrelated hit regions.
-        params.setCanPlayMoveAnimation(false);
+        if (android.os.Build.VERSION.SDK_INT >= 34) params.setCanPlayMoveAnimation(false);
         params.setTitle(title);
         return params;
     }

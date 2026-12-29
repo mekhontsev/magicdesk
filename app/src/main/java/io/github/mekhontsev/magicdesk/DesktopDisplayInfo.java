@@ -64,6 +64,11 @@ public final class DesktopDisplayInfo implements Parcelable {
         if (!canHostDesktop) {
             throw new IllegalArgumentException("display cannot host a desktop: " + id);
         }
+        return surfaceTarget();
+    }
+
+    /** The shell theme follows its physical output even without an organizer task area. */
+    DesktopDisplayTarget surfaceTarget() {
         switch (source) {
             case "phone":
             case "internal": return DesktopDisplayTarget.builtIn(id);

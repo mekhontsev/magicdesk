@@ -34,6 +34,7 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
     private final Context mContext;
     private State mState = State.IDLE;
     private Process mVideoProcess;
+    private LogicalDisplayRecording mLogicalVideo;
     private PlatformAudioCaptureDriver.Recorder mAudioRecorder;
     private IBinder mOwnerToken;
     private IBinder.DeathRecipient mOwnerDeath;
@@ -52,22 +53,21 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
     }
 
     synchronized String start(
-            final String physicalDisplayId,
+            final int displayId, final String uniqueId,
             final String outputPath,
             final int width,
             final int height,
             final int bitrateMbps,
             final String audioModeValue,
-            final IBinder ownerToken) {
+            final IRecordingOutput ownerToken) {
         if (mState != State.IDLE) {
             throw new IllegalStateException("display recording is already active");
         }
         if (ownerToken == null) {
             throw new IllegalArgumentException("missing recording owner token");
         }
-        if (!DisplayCaptureSource.isPhysicalId(physicalDisplayId)) {
-            throw new IllegalArgumentException("invalid physical display id");
-        }
+        if (displayId < 0 || uniqueId == null || uniqueId.isEmpty())
+            throw new IllegalArgumentException("missing recording display");
         validateVideoOptions(width, height, bitrateMbps);
         final RecordingAudioMode audioMode =
                 RecordingAudioMode.fromStoredValue(audioModeValue);
@@ -76,20 +76,22 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
         preparePaths(validatedOutput);
         try {
             prepareOutputDirectory();
-            linkOwner(ownerToken);
+            linkOwner(ownerToken.asBinder());
+            var source = LogicalDisplayRecording.requireDisplay(mContext, displayId, uniqueId);
             startAudio(audioMode);
-            startVideo(
-                    physicalDisplayId,
-                    width,
-                    height,
-                    bitrateMbps);
-            if (!mVideoProcess.isAlive()) {
+            if (uniqueId.startsWith("local:")) {
+                startVideo(DisplayCaptureSource.physicalIdFromSystem(uniqueId), width, height, bitrateMbps);
+            } else {
+                mLogicalVideo = new LogicalDisplayRecording();
+                mLogicalVideo.start(mContext, source, mVideoPath, width, height, bitrateMbps, ownerToken);
+                mVideoStartedNanos = awaitVideoOutput();
+            }
+            if (mVideoProcess != null && !mVideoProcess.isAlive()) {
                 throw new IOException("screenrecord stopped during startup: "
                         + readVideoLog());
             }
             mState = State.RECORDING;
-            Log.i(TAG, "recording started physicalDisplay="
-                    + physicalDisplayId
+            Log.i(TAG, "recording started display=" + displayId
                     + " audio=" + (mAudioUsable ? mAudioKind : "none")
                     + (mAudioUsable ? " videoOffsetUs="
                             + Math.max(0L, (mVideoStartedNanos
@@ -221,6 +223,10 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
             mAudioUsable = false;
             Log.w(TAG, "audio could not be finalized; saving video only",
                     error);
+        }
+        if (mLogicalVideo != null) {
+            mLogicalVideo.stop();
+            return;
         }
         final Process process = mVideoProcess;
         if (process == null) throw new IOException("recording process is missing");
@@ -363,6 +369,11 @@ final class ShellDisplayRecordingSession implements AutoCloseable {
     private void reset() {
         unlinkOwner();
         mVideoProcess = null;
+        if (mLogicalVideo != null) {
+            try { mLogicalVideo.close(); }
+            catch (RuntimeException error) { Log.w(TAG, "Cannot release video recorder", error); }
+            mLogicalVideo = null;
+        }
         mAudioRecorder = null;
         mState = State.IDLE;
         deleteTemporaryFiles();

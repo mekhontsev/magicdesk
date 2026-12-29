@@ -20,7 +20,7 @@ final class ApplicationEntryLauncher {
         Consumer<Throwable> finish = finishOnMain(alive, complete);
         TaskCommandQueue.execute(() -> {
             try {
-                target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
+                target.requireCurrent(DesktopEngine::has);
                 InteractiveActivityLaunch.requireDestination(context, target.displayId, uniqueId);
                 MAIN.post(() -> {
                     if (!alive.getAsBoolean()) return;

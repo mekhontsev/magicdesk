@@ -2,16 +2,16 @@ package io.github.mekhontsev.magicdesk;
 
 import java.io.IOException;
 
-/** Resolves the active desktop to the physical compositor output to capture. */
+/** Resolves the active desktop to the exact display to capture. */
 final class DesktopCaptureTarget {
     final int desktopDisplayId;
-    final String physicalDisplayId;
+    final String uniqueId;
 
     private DesktopCaptureTarget(
             final int desktopDisplayId,
-            final String physicalDisplayId) {
+            final String uniqueId) {
         this.desktopDisplayId = desktopDisplayId;
-        this.physicalDisplayId = physicalDisplayId;
+        this.uniqueId = uniqueId;
     }
 
     static DesktopCaptureTarget resolve(final int desktopDisplayId) throws IOException {
@@ -25,15 +25,12 @@ final class DesktopCaptureTarget {
         } catch (IllegalArgumentException | IllegalStateException error) {
             throw new IOException(error.getMessage(), error);
         }
-        final String physicalDisplayId = source.isPhysical()
-                ? source.physicalDisplayId
-                : DisplayCaptureSource.physicalIdFromSystem(DesktopDisplayCatalog.systemUniqueId(source.logicalDisplayId));
-        return new DesktopCaptureTarget(
-                desktopDisplayId,
-                physicalDisplayId);
+        return new DesktopCaptureTarget(desktopDisplayId, DesktopDisplayCatalog.systemUniqueId(source.logicalDisplayId));
     }
 
     static DisplayCaptureSource sourceForWorkspace(final int workspaceDisplayId) {
+        if (BuiltInWindowRegistry.composed(workspaceDisplayId, null) != null)
+            return DisplayCaptureSource.logical(workspaceDisplayId);
         final DesktopDisplayTarget target = workspaceDisplayId == 0
                 ? DesktopDisplayTarget.phone()
                 : DesktopRuntimeBridge.getDesktopTarget(workspaceDisplayId);
@@ -49,6 +46,6 @@ final class DesktopCaptureTarget {
 
     String diagnosticDetail() {
         return "desktopDisplay=" + desktopDisplayId
-                + ", physicalDisplay=" + physicalDisplayId;
+                + ", uniqueId=" + uniqueId;
     }
 }

@@ -81,9 +81,10 @@ or a retry through another manager after a permission or service failure.
 
 Independent **Termux integration** and **Managed Desktop** switches default to on.
 Disabling Termux blocks its RUN_COMMAND execution, PTYs and graphical executors, not shell-backed sessions or
-the installed Termux app itself. Disabling Desktop blocks setup, workspace startup
-and self-tests without blocking independent display resources or input control.
-Desktop still requires privileged access, API 35 and completed device setup.
+the installed Termux app itself. Disabling Managed Desktop blocks System workspace
+startup, setup and self-tests. Independent display resources, input control and
+the MagicDesk windowed host still require privileged access, not managed Desktop.
+System requires privileged access, API 35 and completed device setup.
 
 `RuntimeLimits` stores app-private settings and freezes them at process startup.
 Changing a limit does not interrupt current work: full Exit cleans up with the
@@ -148,6 +149,14 @@ allow it. Shell is not SystemUI and does not own another application's window
 tokens. Optional vendor methods are separately detected and allowlisted.
 
 ## Content And Launch Authorization
+
+Built-in tools, the activity relay and the private window receiver use
+`android.permission.SET_ACTIVITY_WATCHER` as a caller-side platform signature
+gate. Shell holds it on Android 11 as well as later releases. MagicDesk does
+not request this permission or install an activity watcher. This is a gate on
+the launching UID, not proof of an MCP grant or of the selected destination.
+Managed-only activities still use `MANAGE_ACTIVITY_TASKS`, which was named
+`MANAGE_ACTIVITY_STACKS` on Android 11.
 
 Files operates on paths accessible to the connected privileged service identity.
 Other Android apps receive bounded content-URI grants for selected files, never the shell

@@ -82,7 +82,7 @@ final class TaskOverviewController {
         mActivity.hideAllPanels();
         final int displayId = mActivity.getCurrentDisplayId();
         final int generation = ++mLoadGeneration;
-        TaskRepository.load(displayId, snapshot ->
+        mActivity.loadWorkspaceTasks(displayId, snapshot ->
                 mActivity.runOnUiThread(() -> {
                     if (generation != mLoadGeneration
                             || mActivity.isActivityUnavailable()

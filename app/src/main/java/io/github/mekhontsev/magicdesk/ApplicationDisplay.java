@@ -48,12 +48,13 @@ final class ApplicationDisplay implements AutoCloseable {
             throws RemoteException, java.io.IOException {
         var task = target.task();
         if (task == null) {
-            service.startWindowActivity(source.id, source.uniqueId, owner, target.component(), -1, "", -1, observer);
+            service.startWindowActivity(source.id, source.uniqueId, owner, target.component(), target.builtIn(),
+                    -1, "", -1, observer);
             return;
         }
         var original = DesktopDisplayCatalog.require(task.displayId, null);
         ApplicationTaskPlacement.release(ApplicationTaskPlacement.requireLive(task));
-        service.startWindowActivity(source.id, source.uniqueId, owner, target.component(),
+        service.startWindowActivity(source.id, source.uniqueId, owner, target.component(), null,
                 original.id, original.uniqueId, task.taskId, observer);
     }
 

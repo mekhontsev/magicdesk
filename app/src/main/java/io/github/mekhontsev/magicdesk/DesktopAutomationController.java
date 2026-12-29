@@ -84,9 +84,7 @@ final class DesktopAutomationController {
                     if (args.has("portable") && !args.has("displayId")) {
                         throw new IllegalArgumentException("portable requires displayId");
                     }
-                    result = args.has("displayId")
-                            ? startDesktopOnDisplay(args)
-                            : startDesktop(optionalString(args, "target", "auto"));
+                    result = startDesktop(args);
                     break;
                 case CREATE_DISPLAY:
                     result = createDisplay(args);
@@ -105,7 +103,11 @@ final class DesktopAutomationController {
                     break;
                 case MOVE_TASK:
                     final int movingId = requiredInt(args, "taskId");
-                    final ToolLaunchTarget moveTarget = mAndroid.launchTarget(args);
+                    if (AutomationWorkspaces.frame(movingId) != null)
+                        throw new IllegalArgumentException("Close this desktop window before moving its application");
+                    final ToolLaunchTarget moveTarget = AutomationWorkspaces.placement(args);
+                    if (moveTarget.desktop && BuiltInWindowRegistry.composed(moveTarget.displayId, null) != null)
+                        throw new IllegalArgumentException("Use launch_app to request a window on this desktop");
                     final DesktopLaunchPresentation movePresentation = AndroidIntegrationRequest.parsePresentation(
                             args, DesktopTaskInstancePolicy.REUSE_EXISTING);
                     final TaskRepository.TaskEntry moving = findActionTask(movingId);
@@ -224,7 +226,7 @@ final class DesktopAutomationController {
                     break;
                 case SHOW_START:
                     result = simpleRuntimeAction(
-                            MagicDeskRuntime.showStart(optionalDisplayId(args)), "Start menu shown");
+                            DesktopRuntimeBridge.showStart(optionalDisplayId(args)), "Start menu shown");
                     break;
                 case SHOW_DESKTOP:
                     result = toggleDesktopWorkspace(args);
@@ -374,7 +376,37 @@ final class DesktopAutomationController {
         }
     }
 
-    private DesktopAutomationResult startDesktop(final String rawTarget)
+    private DesktopAutomationResult startDesktop(JSONObject args)
+            throws JSONException, IOException, InterruptedException {
+        var engine = switch (optionalString(args, "engine", "")) {
+            case "magicdesk" -> DesktopEngine.MAGICDESK;
+            case "system" -> DesktopEngine.SYSTEM;
+            case "" -> null;
+            default -> throw new IllegalArgumentException("Unknown desktop engine");
+        };
+        if (engine == DesktopEngine.SYSTEM) RuntimeCapabilities.requireDesktop();
+        if (args.has("displayId")) {
+            if (args.has("target")) throw new IllegalArgumentException("use displayId or target, not both");
+            return startDesktopOnDisplay(args, engine, requiredInt(args, "displayId"));
+        }
+        String target = optionalString(args, "target", "auto").toLowerCase(Locale.ROOT);
+        if (engine == DesktopEngine.MAGICDESK || engine == null && !DesktopEngine.systemAvailable()) {
+            int id = switch (target) {
+                case "auto" -> Math.max(0, ExternalDisplayController.findExternalDisplayId());
+                case "phone" -> Display.DEFAULT_DISPLAY;
+                case "wired" -> ExternalDisplayController.findExternalDisplayId();
+                case "wireless" -> ExternalDisplayController.findWirelessDisplayId();
+                case "simulated" -> throw new IllegalArgumentException("Create a virtual display and use displayId");
+                default -> throw new IllegalArgumentException("Unknown display target");
+            };
+            if (id < 0 || id == 0 && ("wired".equals(target) || "wireless".equals(target)))
+                return DesktopAutomationResult.failure("No connected " + target + " display");
+            return startDesktopOnDisplay(args, engine, id);
+        }
+        return startSystemDesktop(target);
+    }
+
+    private DesktopAutomationResult startSystemDesktop(final String rawTarget)
             throws JSONException, IOException {
         RuntimeCapabilities.requireDesktop();
         if (!ShellAccess.isReady()) {
@@ -418,43 +450,56 @@ final class DesktopAutomationController {
         if (!accepted) return DesktopAutomationResult.failure("another desktop transition is in progress");
         return DesktopAutomationResult.success(
                 "desktop start accepted",
-                new JSONObject().put("target", target));
+                new JSONObject().put("target", target).put("engine", "system"));
     }
 
-    private DesktopAutomationResult startDesktopOnDisplay(final JSONObject args)
+    private DesktopAutomationResult startDesktopOnDisplay(JSONObject args, DesktopEngine requested, int id)
             throws IOException, JSONException, InterruptedException {
-        RuntimeCapabilities.requireDesktop();
-        if (args.has("target")) {
-            throw new IllegalArgumentException("use displayId or target, not both");
-        }
-        final DesktopDisplayInfo display = DesktopDisplayCatalog.require(
-                requiredInt(args, "displayId"), args.has("uniqueId") ? args.getString("uniqueId") : null);
-        if (display.requiresPortableDesktop || args.optBoolean("portable", false)) {
+        var display = DesktopDisplayCatalog.require(id, args.optString("uniqueId", null));
+        var active = DesktopEngine.on(display, DesktopRuntimeBridge.workspaceDisplayIds());
+        var engine = requested != null ? requested : active != null ? active.engine() : DesktopEngine.preferred(mContext, display);
+        String name = engine.name().toLowerCase(Locale.ROOT);
+        if (engine == DesktopEngine.SYSTEM) RuntimeCapabilities.requireDesktop();
+        if (engine.requiresPortable(display, args.optBoolean("portable", false))) {
             final CountDownLatch completed = new CountDownLatch(1);
             final DesktopDisplayInfo[] source = new DesktopDisplayInfo[1];
             final String[] failure = new String[1];
-            DesktopPresentationLauncher.start(MagicDeskApplication.applicationContext(), display, (value, error) -> {
+            DesktopPresentationLauncher.start(mContext, display, engine, (value, error) -> {
                 source[0] = value;
                 failure[0] = error;
                 completed.countDown();
             });
             final JSONObject output = new JSONObject().put("outputDisplayId", display.id)
-                    .put("outputUniqueId", display.uniqueId).put("portable", true);
+                    .put("outputUniqueId", display.uniqueId).put("portable", true).put("engine", name);
             final DesktopAutomationResult pending = AutomationCallbackWait.await(completed,
                     ACTION_TIMEOUT_MILLIS, "portable desktop launch", false, output);
             if (pending != null) return pending;
             final JSONObject data = source[0] == null ? output : DesktopDisplayCatalog.json(source[0])
-                    .put("outputDisplayId", display.id).put("outputUniqueId", display.uniqueId).put("portable", true);
+                    .put("outputDisplayId", display.id).put("outputUniqueId", display.uniqueId).put("portable", true).put("engine", name);
             return failure[0] == null ? DesktopAutomationResult.success("portable desktop presented", data)
                     : DesktopAutomationResult.failure(failure[0], data);
         }
+        if (engine == DesktopEngine.MAGICDESK) {
+            var completed = new CountDownLatch(1);
+            var failure = new Throwable[1];
+            var data = DesktopDisplayCatalog.json(display).put("engine", name);
+            engine.launch(mContext, display, false, error -> {
+                failure[0] = error;
+                completed.countDown();
+            });
+            var pending = AutomationCallbackWait.await(completed, ACTION_TIMEOUT_MILLIS, "desktop launch", false, data);
+            if (pending != null) return pending;
+            return failure[0] == null ? DesktopAutomationResult.success("desktop started", data)
+                    : DesktopAutomationResult.failure(ShellAccess.usefulMessage(failure[0]), data);
+        }
+        DesktopEngine.requireSystemDestination(id);
         if (!display.canHostDesktop) {
             throw new IllegalArgumentException("display cannot host a desktop");
         }
         if (!DesktopOperations.showDesktop(display)) {
             return DesktopAutomationResult.failure("another desktop transition is in progress");
         }
-        return DesktopAutomationResult.success("desktop start accepted", DesktopDisplayCatalog.json(display));
+        return DesktopAutomationResult.success("desktop start accepted", DesktopDisplayCatalog.json(display).put("engine", name));
     }
 
     private DesktopAutomationResult createDisplay(final JSONObject args)
@@ -542,8 +587,15 @@ final class DesktopAutomationController {
 
     private DesktopAutomationResult closeDesktop(final JSONObject args)
             throws InterruptedException {
-        final DesktopDisplayTarget target =
-                DesktopRuntimeBridge.getDesktopTarget(optionalDisplayId(args));
+        int id = optionalDisplayId(args);
+        var host = BuiltInWindowRegistry.composed(id, null);
+        if (host != null) return AutomationMainThread.await(AutomationMainThread.submit(() -> {
+            if (BuiltInWindowRegistry.composed(id, null) != host) throw new IllegalStateException("Desktop changed");
+            host.composedWindows().requestClose();
+            return new JSONObject().put("accepted", true).put("displayId", id)
+                    .put("confirmationRequired", !host.isFinishing());
+        }), "close desktop", false);
+        final DesktopDisplayTarget target = DesktopRuntimeBridge.getDesktopTarget(id);
         if (target == null) {
             return DesktopAutomationResult.failure(
                     DesktopAutomationErrorCode.DESKTOP_NOT_ACTIVE,
@@ -571,7 +623,7 @@ final class DesktopAutomationController {
         final AppIdentity application = AutomationJsonArguments.requiredApplication(mContext, args);
         final String packageName = application.packageName;
         final AppLaunchTarget target = AutomationJsonArguments.applicationTarget(application, args);
-        final ToolLaunchTarget placement = mAndroid.launchTarget(args);
+        final ToolLaunchTarget placement = AutomationWorkspaces.placement(args);
         final int displayId = placement.displayId;
         final DesktopLaunchPresentation presentation =
                 AndroidIntegrationRequest.parsePresentation(
@@ -579,7 +631,7 @@ final class DesktopAutomationController {
         if (!placement.desktop) {
             return mAndroid.launchApplication(application, target, presentation, placement);
         }
-        placement.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
+        placement.requireCurrent(DesktopEngine::has);
         final DesktopActivityLaunchResult result =
                 DesktopRuntimeBridge.launchApplicationObserved(
                         application, target,
@@ -636,8 +688,9 @@ final class DesktopAutomationController {
         if (args.has("bounds")) {
             data.put("requestedBounds", args.getJSONObject("bounds"));
         }
+        AutomationWorkspaces.describe(data, AutomationWorkspaces.frame(launchedTask.taskId));
         data.put("health", DesktopWindowObservation.capture()
-                .health(launchedTask)
+                .health(AutomationWorkspaces.client(launchedTask))
                 .toJson());
         return DesktopAutomationResult.success(
                 "application launched",
@@ -686,7 +739,7 @@ final class DesktopAutomationController {
             throws IOException, JSONException {
         final String desktopPath = requiredString(args, "desktopPath");
         final DesktopEntrySource source = DesktopEntrySource.parse(optionalString(args, "source", "desktop"));
-        final ToolLaunchTarget target = mAndroid.launchTarget(args);
+        final ToolLaunchTarget target = AutomationWorkspaces.placement(args);
         final DesktopEntry entry = source.read(mContext, desktopPath);
         if (entry instanceof DesktopFolderShortcut) {
             JSONObject launch = new JSONObject(args.toString()).put("intentUri",
@@ -763,6 +816,8 @@ final class DesktopAutomationController {
 
     private DesktopAutomationResult focusTask(final int taskId)
             throws IOException, InterruptedException {
+        var frame = AutomationWorkspaces.frame(taskId);
+        if (frame != null) return AutomationWorkspaces.act(frame, window -> window.workspace.activate(window));
         final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
@@ -789,6 +844,12 @@ final class DesktopAutomationController {
     private DesktopAutomationResult toggleDesktopWorkspace(final JSONObject args)
             throws InterruptedException {
         final int displayId = optionalDisplayId(args);
+        var host = BuiltInWindowRegistry.composed(displayId, null);
+        if (host != null) return AutomationMainThread.await(AutomationMainThread.submit(() -> {
+            if (BuiltInWindowRegistry.composed(displayId, null) != host) throw new IllegalStateException("Desktop changed");
+            host.composedWindows().showDesktop();
+            return new JSONObject().put("transitionPath", "magicdesk").put("workspaceOperation", "toggle-desktop");
+        }), "show desktop", false);
         final DesktopAutomationResult result = awaitTaskAction(callback -> {
             if (!MagicDeskRuntime.toggleDesktopWorkspace(displayId, callback)) {
                 callback.onComplete(new TaskRepository.ActionResult(
@@ -812,6 +873,8 @@ final class DesktopAutomationController {
 
     private DesktopAutomationResult closeTask(final int taskId)
             throws IOException, InterruptedException {
+        var frame = AutomationWorkspaces.frame(taskId);
+        if (frame != null) return AutomationWorkspaces.act(frame, window -> window.apply(DesktopWindowAction.CLOSE));
         final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
@@ -839,6 +902,8 @@ final class DesktopAutomationController {
     private DesktopAutomationResult setRawWindowMode(final JSONObject args)
             throws IOException, JSONException, InterruptedException {
         final int taskId = requiredInt(args, "taskId");
+        if (AutomationWorkspaces.frame(taskId) != null)
+            throw new IllegalArgumentException("The private application stays fullscreen. Use arrange_task for its frame.");
         final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
@@ -872,6 +937,12 @@ final class DesktopAutomationController {
     private DesktopAutomationResult setWindowBounds(final JSONObject args)
             throws IOException, JSONException, InterruptedException {
         final int taskId = requiredInt(args, "taskId");
+        var frame = AutomationWorkspaces.frame(taskId);
+        if (frame != null) {
+            var bounds = readExplicitBounds(requiredObject(args, "bounds"));
+            return AutomationWorkspaces.act(frame, window ->
+                    window.windowed(RelativeWindowBounds.from(bounds, window.workspace.area)));
+        }
         final TaskRepository.TaskEntry task = findActionTask(taskId);
         if (task == null) {
             return taskNotFound(taskId);
@@ -897,10 +968,7 @@ final class DesktopAutomationController {
     private DesktopAutomationResult arrangeTask(final JSONObject args)
             throws IOException, JSONException {
         final int taskId = requiredInt(args, "taskId");
-        final TaskRepository.TaskEntry task = findActionTask(taskId);
-        if (task == null) {
-            return taskNotFound(taskId);
-        }
+        var frame = AutomationWorkspaces.frame(taskId);
         final String arrangement = requiredString(args, "arrangement")
                 .toLowerCase(Locale.ROOT);
         final DesktopWindowAction shortcut;
@@ -923,17 +991,26 @@ final class DesktopAutomationController {
             case "bottom_right":
                 shortcut = DesktopWindowAction.SNAP_BOTTOM_RIGHT;
                 break;
-            case "maximize":
+            case "minimize":
+                if (frame == null) throw new IllegalArgumentException("minimize requires a MagicDesk window");
+                return AutomationWorkspaces.act(frame, window -> window.workspace.minimize(window));
+            case "fullscreen":
                 shortcut = DesktopWindowAction.FULLSCREEN;
                 break;
+            case "maximize":
+                shortcut = frame == null ? DesktopWindowAction.FULLSCREEN : DesktopWindowAction.MAXIMIZE;
+                break;
             case "restore":
-                shortcut = DesktopWindowAction.RESTORE;
+                shortcut = frame == null ? DesktopWindowAction.RESTORE : DesktopWindowAction.UNMAXIMIZE;
                 break;
             default:
                 throw new IllegalArgumentException(
                         "arrangement must be left, right, top_left, top_right, "
-                                + "bottom_left, bottom_right, maximize, or restore");
+                                + "bottom_left, bottom_right, minimize, maximize, fullscreen, or restore");
         }
+        if (frame != null) return AutomationWorkspaces.act(frame, window -> window.apply(shortcut));
+        final TaskRepository.TaskEntry task = findActionTask(taskId);
+        if (task == null) return taskNotFound(taskId);
         if (!DesktopManagedTaskPolicy.acceptsWindowAction(task, shortcut)) {
             return DesktopAutomationResult.failure(DesktopAutomationErrorCode.ACTION_FAILED,
                     "Task " + taskId + " does not support " + arrangement
@@ -1248,6 +1325,9 @@ final class DesktopAutomationController {
                         .put("matched", "display_present".equals(condition) == present);
             }
             case "desktop_active": {
+                if (args.has("displayId") ? BuiltInWindowRegistry.composed(requiredInt(args, "displayId"), null) != null
+                        : !BuiltInWindowRegistry.composedWorkspaces().isEmpty())
+                    return observation.put("matched", true).put("transitioning", false).put("engine", "magicdesk");
                 final java.util.List<DesktopSessionSnapshot> sessions = args.has("displayId")
                         ? java.util.List.of(DesktopRuntimeBridge.getSessionSnapshot(requiredInt(args, "displayId")))
                         : DesktopRuntimeBridge.getWorkspaces();
@@ -1258,8 +1338,8 @@ final class DesktopAutomationController {
             }
             case "desktop_inactive": {
                 final boolean present = args.has("displayId")
-                        ? DesktopRuntimeBridge.hasWorkspace(requiredInt(args, "displayId"))
-                        : DesktopRuntimeBridge.hasWorkspaces();
+                        ? DesktopEngine.has(requiredInt(args, "displayId"))
+                        : !AutomationWorkspaces.ids().isEmpty();
                 final boolean transitioning = DesktopOperations.isSessionTransitionInProgress();
                 return observation.put("transitioning", transitioning)
                         .put("matched", !present && !transitioning);
@@ -1287,7 +1367,7 @@ final class DesktopAutomationController {
                 final DesktopWindowObservation windows =
                         DesktopWindowObservation.capture();
                 final DesktopWindowObservation.TaskHealth health =
-                        windows.health(task);
+                        windows.health(AutomationWorkspaces.client(task));
                 final DesktopProcessHealthRegistry.Failure failure =
                         task == null
                                 ? DesktopProcessHealthRegistry.find(taskId, waitDisplayId(args))
@@ -1465,6 +1545,13 @@ final class DesktopAutomationController {
             throws JSONException {
         final String condition = requiredString(args, "condition");
         final Integer displayId = waitDisplayId(args);
+        var frame = args.has("taskId") ? AutomationWorkspaces.frame(requiredInt(args, "taskId")) : null;
+        if (frame != null) {
+            observation.put("taskObservationAvailable", true).put("taskObservationState", "available")
+                    .put("taskObservationSource", "published").put("taskObservationScope", "window")
+                    .put("taskObservationRecheck", false);
+            return filterWaitTasks(new TaskRepository.Snapshot(java.util.List.of(frame.task()), true, ""), displayId);
+        }
         final java.util.Map<Integer, TaskRepository.TaskEntry> observed = new java.util.LinkedHashMap<>();
         boolean available = false;
         boolean unknownWorkspace = false;
@@ -1667,7 +1754,7 @@ final class DesktopAutomationController {
 
     private int optionalDisplayId(final JSONObject args) {
         final int displayId = args.has("displayId")
-                ? requiredInt(args, "displayId") : DesktopRuntimeBridge.requireSingleDesktopDisplay();
+                ? requiredInt(args, "displayId") : AutomationWorkspaces.single();
         if (displayId < Display.DEFAULT_DISPLAY) {
             throw new IllegalArgumentException(
                     "no active desktop display");

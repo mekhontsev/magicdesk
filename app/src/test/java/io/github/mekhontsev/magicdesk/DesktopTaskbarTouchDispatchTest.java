@@ -52,7 +52,7 @@ public final class DesktopTaskbarTouchDispatchTest {
                     int mDisplayId;
                     final Dock dock = new Dock();
                     void dispatchEdgeInput(MotionEvent event) { DesktopTaskbarHost.dispatchEdgeInput(mDisplayId,event); }
-                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "dispatchTouchEvent") + """
+                """ + RuntimeSourceFixture.methods("DesktopChromePanels", "dispatchTouchEvent") + """
                 }
                 static void drain() { while (!queue.isEmpty()) queue.remove().run(); }
                 static void reset() { drain(); events.clear(); attached = true; }

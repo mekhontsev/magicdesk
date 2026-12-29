@@ -23,7 +23,11 @@ final class AutomationFollowUp {
             case "graphics.close_window" -> (args, data) -> waitFor(data, "graphics_window_absent", args, "sessionId", "windowId");
             case "graphics.open_window" -> (args, data) -> waitFor(data, "graphics_host_attached", args, "sessionId", "windowId");
             case "set_task_state" -> (args, data) -> waitFor(data, "task_state", data, "workspaceId", "taskId", "state", "enabled");
-            case "close_task" -> (args, data) -> waitFor(data, "task_absent", args, "taskId");
+            case "close_task" -> (args, data) -> {
+                if (!data.isNull("displayId") && !data.isNull("taskId"))
+                    waitFor(data, "task_absent", data, "taskId", "displayId");
+                else waitFor(data, "task_absent", args, "taskId");
+            };
             case "remove_display" -> (args, data) -> waitFor(data, "display_absent", args, "displayId");
             case "terminal.open", "terminal.attach", "terminal.detach" -> (args, data) -> {
                 if (!data.isNull("terminalId")) link(data, "state", "terminal.status",

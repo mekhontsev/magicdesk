@@ -22,17 +22,30 @@ public final class WallpaperPlaybackTest {
             record WallpaperAsset(int width, int height) {}
             static class ShellResources { enum WallpaperFit { COVER, CONTAIN } }
             ShellResources.WallpaperFit fit;
+            static class Build { static class VERSION { static int SDK_INT; } }
             static class SurfaceView {
                 static final int SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT = 1;
-                int w,h; SurfaceView(Context c) {} void setSurfaceLifecycle(int policy) {}
+                int w,h,order,lifecycle;
+                SurfaceView(Context c) {}
+                void setSurfaceLifecycle(int policy) { lifecycle = policy; }
+                void setCompositionOrder(int layer) { order = layer; }
                 protected void onMeasure(int w, int h) { setMeasuredDimension(w,h); }
                 void setMeasuredDimension(int w,int h) { this.w=w; this.h=h; }
                 int getMeasuredWidth(){return w;} int getMeasuredHeight(){return h;}
             }
-            """ + RuntimeSourceFixture.nestedClass("WallpaperView", "VideoSurface") + """
+            """ + RuntimeSourceFixture.nestedClass("WallpaperView", "VideoSurface")
+                    .replace("android.os.Build", "Build") + """
             public static void verify() {
                 var host = new Fixture();
+                Build.VERSION.SDK_INT = 30;
+                var legacy = host.new VideoSurface(new Context(), new WallpaperAsset(1600,900));
+                check(legacy.lifecycle == 0 && legacy.order == 0, "API 30 invoked modern SurfaceView operations");
+                Build.VERSION.SDK_INT = 34;
+                var middle = host.new VideoSurface(new Context(), new WallpaperAsset(1600,900));
+                check(middle.lifecycle == 1 && middle.order == 0, "API 34 surface policy");
+                Build.VERSION.SDK_INT = 36;
                 var surface = host.new VideoSurface(new Context(), new WallpaperAsset(1600,900));
+                check(surface.lifecycle == 1 && surface.order < -2, "wallpaper overlaps app surfaces");
                 for(var mode:ShellResources.WallpaperFit.values()) {
                     host.fit=mode;
                     for(int[] size:new int[][]{{400,800,400,225},{800,400,711,400},{400,800,400,225},{0,0,0,0}}) {

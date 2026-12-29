@@ -16,6 +16,79 @@ public final class AltTabPanelContractTest {
     @Rule
     public final TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void sharedSelectionCommitsOnceForImmediateAndDeferredTasks() throws Exception {
+        RuntimeSourceFixture.verify("static " + RuntimeSourceFixture.nestedClass("AltTabController", "AltTabController")
+                + """
+            static class AppItem {}
+            static class R { static class string { static int status_switch_failed; } }
+            static class TaskRepository {
+                record TaskEntry(int taskId, boolean active, String packageName) {}
+                record Snapshot(List<TaskEntry> tasks, boolean available, String error) {}
+                interface SnapshotCallback { void onLoaded(Snapshot snapshot); }
+            }
+            static class DesktopSelfTestHostObserver {
+                static void noteAltTabSelectionChanged(DesktopShellActivity host, int id) {}
+                static void noteAltTabPanelShown(DesktopShellActivity host, int id) {}
+            }
+            static class DesktopShellActivity {
+                final AltTabController mAltTabController = new AltTabController(this);
+                final TaskRepository.Snapshot snapshot = new TaskRepository.Snapshot(List.of(
+                        new TaskRepository.TaskEntry(17, true, "android"),
+                        new TaskRepository.TaskEntry(32, false, "linux"),
+                        new TaskRepository.TaskEntry(44, false, "android")), true, "");
+                int focused = -1, shown;
+                boolean visible, defer;
+                Runnable deliver;
+                boolean hasVisiblePanel() { return visible; }
+                boolean isActivityUnavailable() { return false; }
+                int getCurrentDisplayId() { return 7; }
+                void runOnUiThread(Runnable r) { r.run(); }
+                void captureInteractionStackForPanel() {}
+                void clearInteractionVisibleTasks() {}
+                void hideAllPanels() { visible = false; }
+                boolean showAltTabPanel() { shown++; return visible = true; }
+                void populateTaskOverview(TaskRepository.Snapshot list) {}
+                TaskRepository.Snapshot getTaskSnapshot() { return snapshot; }
+                TaskRepository.Snapshot setTaskSnapshot(TaskRepository.Snapshot s) { return s; }
+                boolean isAltTabTask(TaskRepository.TaskEntry task) { return true; }
+                List<AppItem> getLauncherApps() { return List.of(); }
+                AppItem findOrLoadApp(List<AppItem> apps, TaskRepository.TaskEntry task) { return new AppItem(); }
+                void focusTask(AppItem app, TaskRepository.TaskEntry task) {
+                    check(!visible && !mAltTabController.isActive() && focused==-1, "wrong commit ownership");
+                    focused = task.taskId;
+                }
+                void loadWorkspaceTasks(int id, TaskRepository.SnapshotCallback callback) {
+                    deliver = () -> callback.onLoaded(snapshot);
+                    if (!defer) deliver.run();
+                }
+                String getString(int id, String error) { return error; }
+                void setStatus(String error) { throw new AssertionError(error); }
+            """ + RuntimeSourceFixture.methods("DesktopShellActivity", "acceptsWorkspaceKeys") + """
+            }
+            public static void verify() {
+                for (boolean defer : List.of(false,true)) {
+                    var host = new DesktopShellActivity();
+                    host.defer = defer;
+                    var controller = host.mAltTabController;
+                    controller.advance(false);
+                    check(host.acceptsWorkspaceKeys(), "overview blocked Alt release");
+                    controller.advance(false);
+                    controller.finish();
+                    if (defer) host.deliver.run();
+                    controller.finish();
+                    check(host.focused==44 && host.shown==(defer?0:1), "selection or delayed panel");
+                    host.focused = -1;
+                    controller.advance(true);
+                    controller.reset();
+                    host.visible = true;
+                    if (defer) host.deliver.run();
+                    controller.finish();
+                    check(host.focused==-1 && !host.acceptsWorkspaceKeys(), "cancelled selection captured panel keys");
+                }
+            }
+            """);
+    }
+
     @Test
     public void finishDismissesPanelBeforeSubmittingActivation() throws Exception {
         final String source = source("AltTabController");

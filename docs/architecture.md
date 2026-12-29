@@ -178,6 +178,38 @@ Use one focused reference for each ownership boundary:
 | Displays And Desktop Sessions | [architecture-displays.md](architecture-displays.md) |
 | Application Windows And Transitions | [architecture-windows.md](architecture-windows.md) |
 
+## Windowed Desktop
+
+`DesktopShellActivity` owns the shared shell: Desktop folder and widgets,
+wallpaper, themed panels, Start, dialogs and task presentation. Managed Desktop
+binds its panels to the independent chrome task. `ComposedDesktopActivity`
+binds the same panels to its own Activity token and does not register a HOME
+surface or enter a task organizer session. Both hosts use the same taskbar,
+overview and Alt+Tab controller. Windowed desktop retains the observed Android
+task IDs for titles and previews. Each task is on its own private display, so
+the frame stack supplies order, bounds, minimization and focus on the output.
+This projected list must not be used to move Android tasks by display ID.
+
+`DesktopEngine` selects window ownership, not placement. Manual and connection
+actions use the same output preference for new workspaces. An existing workspace
+is authoritative, including when its source is shown on another output.
+`DesktopPresentationLauncher` selects a compatible source and waits for the
+selected host before attaching the existing fullscreen Viewer. Closing a Viewer
+never closes a host. Automation selects the same engines. It reads frame
+geometry and focus from the UI publication, but checks application health on
+the private display. Only System registers organizer workspaces.
+
+`ApplicationWindow` owns the private-display lifetime for both Linux-hosted
+Android windows and local frames. It validates the target, observes task
+ownership, applies the app scale and releases the display, including the
+return of a borrowed task. Linux owns its protocol and frame delivery.
+Local frames use `DisplayViewerConnection` to attach an output and deliver
+input directly. On API 36+ SurfaceView layers follow stacking order; earlier
+releases use a TextureView so overlapping siblings follow the view hierarchy.
+Moving a frame does not resize its display. Only a committed change in size
+or density reconfigures it. Detaching a surface releases the viewer, not
+the application. The stack and its displays end with the host Activity.
+
 ## Implementation Constraints
 
 These constraints define the supported implementation paths:
@@ -185,10 +217,10 @@ These constraints define the supported implementation paths:
 - A custom caption overlay cannot stay atomically attached to a task leash.
 - Public freeform launch from an ordinary app UID is normalized to fullscreen
   on the verified firmware.
-- Every configured desktop uses standard-workspace freeform tasks and
+- Every managed desktop uses standard-workspace freeform tasks and
   independent per-task fullscreen planes. Session cleanup drains every owned
   plane and its structural anchor.
-- Every desktop target hosts the taskbar in one root-level, always-on-top
+- Every managed desktop target hosts the taskbar in one root-level, always-on-top
   organizer area beside the standard workspace. Its chrome task accepts focus
   only for a requested focusable panel or dialog; application tasks never enter
   that area.

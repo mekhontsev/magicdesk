@@ -1,8 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.os.Binder;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
 
@@ -48,7 +46,7 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
                 return thread;
             });
     private final Set<Listener> mListeners = new CopyOnWriteArraySet<>();
-    private final IBinder mOwnerToken = new Binder();
+    private RecordingOutput mOutput;
 
     private Snapshot mSnapshot = new Snapshot(State.IDLE, "");
     private String mCaptureDetail;
@@ -102,12 +100,14 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
     private boolean requestTransition(final State operation, final int displayId, final Snapshot observed) {
         final Snapshot snapshot;
         final long generation;
+        final RecordingOutput owner;
         synchronized (this) {
             if (mSnapshot.state != operation || (observed != null && mSnapshot != observed)) {
                 return false;
             }
             switch (operation) {
                 case IDLE:
+                    mOutput = new RecordingOutput(displayId);
                     snapshot = setSnapshotLocked(
                             State.STARTING,
                             "Starting screen recording...");
@@ -123,14 +123,15 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
                     return false;
             }
             generation = ++mOperationGeneration;
+            owner = mOutput;
         }
         dispatchSnapshot(snapshot);
         switch (operation) {
             case IDLE:
-                start(generation, displayId);
+                start(generation, displayId, owner);
                 break;
             case RECORDING:
-                stop(generation);
+                stop(generation, owner);
                 break;
             case STARTING:
             case FINALIZING:
@@ -164,7 +165,7 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
         dispatchSnapshot(snapshot);
     }
 
-    private void start(final long generation, final int displayId) {
+    private void start(final long generation, final int displayId, RecordingOutput owner) {
         mExecutor.execute(() -> {
             String outputPath = null;
             DesktopCaptureTarget capture = null;
@@ -194,13 +195,13 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
                         + " bitrateMbps=" + settings.bitrateMbps
                         + " audioMode=" + settings.audioMode.storedValue());
                 final String startedPath = ShellAccess.startDisplayRecording(
-                        capture.physicalDisplayId,
+                        capture.desktopDisplayId, capture.uniqueId,
                         outputPath,
                         width,
                         height,
                         settings.bitrateMbps,
                         settings.audioMode.storedValue(),
-                        mOwnerToken);
+                        owner);
                 if (!outputPath.equals(startedPath)) {
                     throw new IOException(
                             "unexpected recording response: " + startedPath);
@@ -245,12 +246,12 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
         });
     }
 
-    private void stop(final long generation) {
+    private void stop(final long generation, RecordingOutput owner) {
         showStatus("Finalizing recording...", true);
         mExecutor.execute(() -> {
             try {
                 final String outputPath =
-                        ShellAccess.stopDisplayRecording(mOwnerToken);
+                        ShellAccess.stopDisplayRecording(owner);
                 DesktopCaptureFile.RECORDING.notifyGallery(MagicDeskApplication.applicationContext(), outputPath);
                 final String message = "Saved to " + outputPath;
                 final String captureDetail;
@@ -317,7 +318,13 @@ final class DisplayRecordingController implements ShellAccess.StateListener {
             final State state,
             final String message) {
         final Snapshot snapshot = new Snapshot(state, message);
+        if (state == State.IDLE && mOutput != null) {
+            mOutput.close();
+            mOutput = null;
+        }
         mSnapshot = snapshot;
+        if (state == State.RECORDING)
+            mOutput.watch(() -> requestTransition(State.RECORDING, -1, snapshot));
         return snapshot;
     }
 

@@ -93,7 +93,11 @@ public final class DisplaySwitchControllerTest {
                     static Snapshot loadAllNow() { return new Snapshot(); }
                 }
                 static class DesktopManagedTaskPolicy { static boolean isControllableApplicationTask(TaskRepository.Task task) { return true; } }
-                static class DesktopRuntimeBridge { static boolean hasWorkspace(int id) { return true; } }
+                static class DesktopRuntimeBridge { static Set<Integer> workspaceDisplayIds() { return Set.of(0, 1); } }
+                static class DesktopEngine {
+                    static Object on(DesktopDisplayInfo d, Set<Integer> ids) { return d; }
+                    static String status(Context context, Object live) { return "label"; }
+                }
                 static class DisplayPresentations {
                     static Session viewer;
                     record Session(DesktopDisplayInfo source, DesktopDisplayInfo output) { static final boolean visible = true; }

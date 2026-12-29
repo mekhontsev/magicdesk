@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-@android.annotation.TargetApi(35)
 final class DesktopWidgetPickerController {
     interface Listener {
         void onWidgetSelected(AppWidgetProviderInfo info);
@@ -181,6 +180,7 @@ final class DesktopWidgetPickerController {
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         final TextView detail = text(
                 choice.detail, 12, UiColor.MUTED);
+        if (choice.detail.isEmpty()) detail.setVisibility(View.GONE);
         detail.setSingleLine(true);
         detail.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(detail, new LinearLayout.LayoutParams(
@@ -245,7 +245,8 @@ final class DesktopWidgetPickerController {
             final AppWidgetProviderInfo info,
             final PackageManager packageManager) {
         try {
-            final ActivityInfo activityInfo = info.getActivityInfo();
+            final ActivityInfo activityInfo = android.os.Build.VERSION.SDK_INT >= 31
+                    ? info.getActivityInfo() : packageManager.getReceiverInfo(info.provider, 0);
             if (activityInfo != null && activityInfo.applicationInfo != null) {
                 final CharSequence label = activityInfo.applicationInfo
                         .loadLabel(packageManager);
@@ -253,7 +254,7 @@ final class DesktopWidgetPickerController {
                     return label.toString();
                 }
             }
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException | PackageManager.NameNotFoundException ignored) {
             // Fall back to the package when provider resources are incomplete.
         }
         return info.provider.getPackageName();
@@ -270,7 +271,7 @@ final class DesktopWidgetPickerController {
     }
 
     private String description(final AppWidgetProviderInfo info) {
-        if (info.descriptionRes == 0) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || info.descriptionRes == 0) {
             return "";
         }
         try {
@@ -281,6 +282,7 @@ final class DesktopWidgetPickerController {
     }
 
     private String size(final AppWidgetProviderInfo info) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return "";
         final int columns = Math.max(1, info.targetCellWidth);
         final int rows = Math.max(1, info.targetCellHeight);
         return mActivity.getString(R.string.widget_recommended_size, columns, rows);

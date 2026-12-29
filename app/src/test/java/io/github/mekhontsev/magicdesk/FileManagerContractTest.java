@@ -482,6 +482,6 @@ public final class FileManagerContractTest {
     private static void assertProtectedActivity(String name) throws Exception {
         var activity = TestManifest.component("activity", name);
         TestManifest.assertAttribute(activity, "exported", "true");
-        TestManifest.assertAttribute(activity, "permission", "android.permission.MANAGE_ACTIVITY_TASKS");
+        TestManifest.assertAttribute(activity, "permission", "android.permission.SET_ACTIVITY_WATCHER");
     }
 }

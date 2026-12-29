@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">System</string>
+    <string name="composed_desktop">Windowed desktop</string>
+    <string name="window_minimize">Minimize</string>
+    <string name="window_maximize">Maximize</string>
+    <string name="window_resize">Resize</string>
+    <string name="workspace_confirm_close">Close the desktop and its windows? Moved tasks return to their original display.</string>
+</resources>

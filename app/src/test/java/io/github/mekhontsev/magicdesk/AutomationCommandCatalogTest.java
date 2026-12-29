@@ -658,6 +658,10 @@ public final class AutomationCommandCatalogTest {
         final JSONArray tools = AutomationCommandCatalog.create();
         final JSONObject raw = tool(tools, "set_window_mode");
         final JSONObject managed = tool(tools, "arrange_task");
+        final var engines = tool(tools, "start_desktop").getJSONObject("inputSchema")
+                .getJSONObject("properties").getJSONObject("engine").getJSONArray("enum");
+        assertTrue(contains(engines, "system"));
+        assertTrue(contains(engines, "magicdesk"));
 
         assertTrue(raw.getString("description").contains(
                 "without MagicDesk fullscreen-plane ownership"));
@@ -673,7 +677,7 @@ public final class AutomationCommandCatalogTest {
                 .getJSONObject("properties").getJSONObject("arrangement")
                 .getJSONArray("enum");
         for (final String arrangement : new String[]{"left", "right", "top_left",
-                "top_right", "bottom_left", "bottom_right", "maximize", "restore"}) {
+                "top_right", "bottom_left", "bottom_right", "minimize", "maximize", "fullscreen", "restore"}) {
             assertTrue(contains(arrangements, arrangement));
         }
     }

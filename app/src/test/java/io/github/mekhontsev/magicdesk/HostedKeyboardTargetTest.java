@@ -59,13 +59,13 @@ public final class HostedKeyboardTargetTest {
 
     @Test public void admissionUsesTheFocusedTaskOnTheSelectedDisplayNotGlobalPhoneFocus() throws Exception {
         RuntimeSourceFixture.verify("""
-            static class HostedKeyboardShortcuts { interface Target {} }
+            static class HostedKeyboardShortcuts {
+                interface Target {}
+                interface Host { boolean acceptsHostedShortcuts(); Target keyboardShortcuts(); }
+            }
             static class Surface {
                 HostedKeyboardShortcuts.Target target=new HostedKeyboardShortcuts.Target() {};
                 HostedKeyboardShortcuts.Target keyboardShortcuts() { return target; }
-            }
-            static class HostedWindowPresentation {
-                interface ContentHost { boolean wholeDesktopViewer(); Surface hostedSurface(); }
             }
             record Display(int getDisplayId) {}
             record Component(String flattenToShortString) {}
@@ -76,10 +76,10 @@ public final class HostedKeyboardTargetTest {
                 Display getDisplay() { return new Display(display); }
                 Component getComponentName() { return new Component("app/.Host"); }
             }
-            static class Host extends Activity implements HostedWindowPresentation.ContentHost {
+            static class Host extends Activity implements HostedKeyboardShortcuts.Host {
                 boolean desktop=true; Surface surface=new Surface();
-                public boolean wholeDesktopViewer() { return desktop; }
-                public Surface hostedSurface() { return surface; }
+                public boolean acceptsHostedShortcuts() { return desktop; }
+                public HostedKeyboardShortcuts.Target keyboardShortcuts() { return surface.keyboardShortcuts(); }
             }
             static class AppProfile {
                 static AppProfile current(Activity a) { return new AppProfile(); }

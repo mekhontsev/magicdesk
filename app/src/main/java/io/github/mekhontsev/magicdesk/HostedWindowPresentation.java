@@ -16,10 +16,17 @@ import io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout;
 
 /** Session-owned presentation reservations, independent of which viewer currently has focus. */
 final class HostedWindowPresentation {
-    interface ContentHost {
+    interface ContentHost extends HostedKeyboardShortcuts.Host {
         long hostedWindowId();
         HostedSurfaceView hostedSurface();
         boolean wholeDesktopViewer();
+
+        @Override default boolean acceptsHostedShortcuts() {
+            return wholeDesktopViewer() && hostedSurface() != null;
+        }
+        @Override default HostedKeyboardShortcuts.Target keyboardShortcuts() {
+            return hostedSurface().keyboardShortcuts();
+        }
     }
     record Observation(int taskId, int displayId, long windowId, boolean focused,
             boolean attached, boolean wholeDesktop, HostedSurfaceView.Geometry geometry) { }

@@ -60,8 +60,10 @@ final class DesktopTaskLaunchObservation {
         long observedEventId = DesktopAutomationEventJournal.latestId();
         String lastError = "launched task did not appear";
         while (true) {
+            var frame = AutomationWorkspaces.frame(preferredTaskId);
             final Evaluation evaluation = evaluate(
-                    TaskRepository.loadAllNow(),
+                    frame == null ? TaskRepository.loadAllNow()
+                            : new TaskRepository.Snapshot(java.util.List.of(frame.task()), true, ""),
                     target,
                     requestedMode,
                     displayId,

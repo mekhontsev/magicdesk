@@ -31,6 +31,7 @@ on the Samsung SM-A528B with Shizuku UID 2000.
 | Screenshots | Authorized service, `READ_FRAME_BUFFER` and the respective framework capture API. Logical display capture via WindowManager targets API 34+. Fresh task capture never substitutes a Recent thumbnail. |
 | Android UI automation | Authorized service and a free UiAutomation connection. Task selection needs the platform's window owner accessor. Unknown ownership cannot satisfy a task query. |
 | Physical input routing | Privileged input association and viewport support. Android 14 uses a shared pointer target; API 35+ supports per-device routes. Input inside a Linux viewer does not require global physical routing. |
+| Windowed desktop | API 30+, authorized Shell service, private display creation and per-display input. Runs as an ordinary task and does not provision managed Desktop. |
 | Managed Desktop | API 35+, Desktop provisioning, task/window/input APIs. Independent freeform still depends on firmware. |
 | Sparse shell panels | Managed Desktop plus `ACCESS_SURFACE_FLINGER`, trusted overlays, exact input-region observation and InputDispatcher acknowledgement. Missing capabilities reject panel admission only. |
 
@@ -55,8 +56,9 @@ optional windowing APIs. Their profile is detected once, on first use, in
 involved. Stale-HOME recovery remains an app-startup responsibility; independent
 service startup never acquires a new HOME lease.
 
-The control panel disables **Start desktop** below API 35 but retains display
-creation, selection and ordinary tools. `get_state.readiness.selfTestReady`
+Below API 35 the control panel omits the window manager selector. **Start desktop**
+and **Start portable desktop here** use the MagicDesk windowed host; neither
+requests managed Desktop. `get_state.readiness.selfTestReady`
 includes the Desktop SDK prerequisite; `selfTestUnavailableReason` distinguishes
 an unsupported test from a locked phone. MCP and UI test entry points reject
 before session/display preparation. Device readiness and client grants remain
@@ -207,6 +209,13 @@ RM11 / API 36 with a system overlay display: new windows and same-display reuse
 worked with privileged startup disabled, no Desktop, no HOME lease and no input
 routing acquisition. Display removal/recreation invalidated the connection address;
 background MCP placement remained unavailable. This is not API 34 device coverage.
+
+On NX809J / API 36 with the Shell service (UID 2000), the MagicDesk windowed
+host ran directly and through a portable display. Stopping and resuming output
+on the phone retained the same host task, LXTerminal X11 session and window.
+After closing System, MagicDesk reused its virtual display and fullscreen Viewer.
+These checks do not qualify physical HDMI reconnection or the pre-API 36
+TextureView path.
 
 `scripts/audit-android-api.py` can inspect an explicitly requested SDK through
 an isolated copy of Lint's Gradle model and merged manifest. Source sets,

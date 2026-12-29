@@ -139,9 +139,9 @@ final class AutomationCommandCatalog {
                 .put(readTool("inspect_workspace", "Inspect workspace layout",
                         "Read the selected workspace's common shell model: native and Linux surfaces, layers, layout bounds, reservations, work area and managed tasks. Layout input bounds are not exact touch regions or proof of presented pixels. Does not start Desktop or create hosts.",
                         objectSchema(new JSONObject().put("workspaceId", stringProperty("Exact live workspace residency ID.")), "workspaceId")))
-                .put(actionTool("set_task_state", "Set managed task state",
-                        "Set maximized, fullscreen or concealed state through the same gateway as Linux panels. Maximized fills the work area while remaining windowed; fullscreen uses the existing task plane. Concealment changes only ordering. Returns acceptance; observe task_state. Requires an existing managed task, never starts Desktop.",
-                        objectSchema(new JSONObject().put("taskId", integerProperty("Managed Android task id."))
+                .put(actionTool("set_task_state", "Set desktop task state",
+                        "Set maximized, fullscreen or concealed state on either desktop through the same gateway as Linux panels. Maximize fills the work area. Concealment lowers a System task or minimizes a MagicDesk window. Returns acceptance; observe task_state. Never starts Desktop.",
+                        objectSchema(new JSONObject().put("taskId", integerProperty("Android task ID on the desktop."))
                                 .put("state", enumProperty("State to set.", "maximized", "fullscreen", "concealed"))
                                 .put("enabled", booleanProperty("Explicit desired state, not a toggle.")), "taskId", "state", "enabled")))
                 .put(destructiveTool("graphics.close_window", "Close graphical client",
@@ -220,7 +220,7 @@ final class AutomationCommandCatalog {
                 .put(readTool(
                         "list_tasks",
                         "List tasks",
-                        "List Android tasks and native window state on all or one display.",
+                        "List tasks on all displays or one display. A MagicDesk window appears once on its desktop with its Android task ID, frame bounds and contentBounds in desktop pixels.",
                         objectSchema(new JSONObject()
                                 .put("displayId", integerProperty(
                                         "Optional Android display id."))
@@ -291,8 +291,9 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "start_desktop",
                         "Start desktop",
-                        "Start MagicDesk on the requested display. Explicit untrusted public outputs use a portable workspace. Portable launch reuses its current output Viewer or selects a compatible unassigned owned virtual display before creating one. OUTCOME_UNKNOWN does not cancel startup; inspect workspaces and presentations.",
+                        "Start a desktop. With displayId, defaults to the current or preferred engine. Only system requires a portable workspace for untrusted public outputs. OUTCOME_UNKNOWN does not cancel startup; inspect workspaces and presentations.",
                         objectSchema(new JSONObject()
+                                .put("engine", enumProperty("Window owner: system (Android 15+) or magicdesk (Android 11+).", "system", "magicdesk"))
                                 .put("displayId", integerProperty("Exact display ID returned by list_displays."))
                                 .put("uniqueId", stringProperty("Optional exact display identity."))
                                 .put("portable", booleanProperty("Use a portable workspace even on a trusted output. Requires displayId; default false. Result id is the logical source, outputDisplayId is its presentation output."))
@@ -328,7 +329,7 @@ final class AutomationCommandCatalog {
                         objectSchema(new JSONObject().put("displayId", integerProperty(
                                 "Destination display ID, or -1 to release input.")), "displayId")))
                 .put(actionTool("move_task", "Move task",
-                        "Place an existing task on a display with explicit Desktop or independent ownership. auto follows Desktop availability; mode selects windowed/fullscreen. Independent freeform requires supporting firmware (not stock Nubia). Can change ownership on the same display. Reuses the task; does not route input.",
+                        "Move a native task to a System desktop or independent display without routing input. For a MagicDesk window use launch_app on the desktop; close the frame before moving its task.",
                         objectSchema(new JSONObject().put("taskId", integerProperty("Existing task ID."))
                                 .put("uniqueId", stringProperty("Optional exact destination display identity."))
                                 .put("placement", enumProperty("Task owner; auto follows Desktop availability.", "auto", "desktop", "display"))
@@ -337,7 +338,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "close_desktop",
                         "Close desktop",
-                        "Close the selected Desktop without removing its display. Managed apps become independent fullscreen on the same live display; display-loss recovery returns them to the phone.",
+                        "Close the selected desktop without removing its display. System tasks become independent fullscreen. MagicDesk requests confirmation if windows are open; check confirmationRequired and wait for desktop_inactive.",
                         objectSchema(new JSONObject().put("displayId", integerProperty(
                                 "Desktop display ID. Required when multiple workspaces are active.")))))
                 .put(actionTool(
@@ -385,12 +386,12 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "focus_task",
                         "Focus task",
-                        "Activate a task through MagicDesk's managed workspace path and return only after hierarchy and input focus converge.",
+                        "Activate a desktop task, restoring a minimized MagicDesk window if necessary. Observe task_focused to confirm focus.",
                         taskIdSchema()))
                 .put(destructiveTool(
                         "close_task",
                         "Close task",
-                        "Request closure of an application task without force-stopping its package. Hosted graphical clients receive their protocol's close request and keep their Android window for save/cancel confirmation. Acceptance does not mean task removal; observe task_absent separately.",
+                        "Request closure without force-stopping the package. Graphical clients can ask to save or cancel. Wait for task_absent on the desktop display: a borrowed task may return to its original display.",
                         taskIdSchema()))
                 .put(actionTool(
                         "set_window_mode",
@@ -408,7 +409,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "set_window_bounds",
                         "Set window bounds",
-                        "Resize a native freeform task to explicit display coordinates.",
+                        "Move and resize a native freeform task or MagicDesk window using outer bounds in desktop pixels.",
                         objectSchema(new JSONObject()
                                         .put("taskId", integerProperty(
                                                 "Android task id."))
@@ -504,7 +505,7 @@ final class AutomationCommandCatalog {
                                         "files", "console", "termux",
                                         "task_manager", "settings",
                                         "app_profiles",
-                                        "diagnostics", "activity_explorer", "display_viewer", "graphics", "linux_install"))
+                                        "diagnostics", "activity_explorer", "display_viewer", "composed_desktop", "graphics", "linux_install"))
                                 .put("viewer", objectSchema(new JSONObject()
                                         .put("sourceDisplayId", integerProperty("Viewer source, including 0. Omit for interactive source selection."))
                                         .put("mode", enumProperty("Viewer only: mirror (default) opens a separate copy using normal placement; output reuses one independent fullscreen Viewer per output and connects owned virtual sources directly. Output requires sourceDisplayId and independent placement; use placement=display to avoid inheriting Desktop.", "mirror", "output"))
@@ -513,7 +514,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "arrange_task",
                         "Arrange task",
-                        "Apply the same managed task transition used by MagicDesk window shortcuts. Maximize and restore preserve fullscreen-plane ownership.",
+                        "Arrange the task on its owning desktop. System maximize and restore preserve fullscreen-plane ownership. MagicDesk maximize keeps the title bar; fullscreen hides it. Minimize requires a MagicDesk frame; focus_task brings it back.",
                         objectSchema(new JSONObject()
                                         .put("taskId", integerProperty(
                                                 "Android task id."))
@@ -522,7 +523,7 @@ final class AutomationCommandCatalog {
                                                 "left", "right",
                                                 "top_left", "top_right",
                                                 "bottom_left", "bottom_right",
-                                                "maximize", "restore")),
+                                                "minimize", "maximize", "fullscreen", "restore")),
                                 "taskId", "arrangement")))
                 .put(readTool(
                         "query_intent_handlers",

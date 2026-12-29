@@ -19,22 +19,21 @@ import java.util.Set;
 /** View-local display selection; commands capture its identity without claiming input. */
 final class DisplayTableView {
     interface Actions {
-        void startDesktop(DesktopDisplayInfo display);
-        void closeDesktop(DesktopDisplayInfo display);
+        void startDesktop(DesktopDisplayInfo display, DesktopEngine engine, boolean portable);
+        void closeDesktop(DesktopEngine.Live desktop);
         void controlDisplay(DesktopDisplayInfo display);
         void openApplications(DesktopDisplayInfo display);
         void openIndependentApplications(DesktopDisplayInfo display);
         void openOutputSettings(DesktopDisplayInfo display);
         void createDisplay(VirtualDisplaySpec spec, boolean preview);
         void removeDisplay(DesktopDisplayInfo display);
-        void startPortableDesktop(DesktopDisplayInfo output);
     }
 
     private final Activity mActivity;
     private final DesktopUiFactory mUi;
     private final Actions mActions;
     private final LinearLayout mRoot;
-    private final RadioGroup mRows;
+    private final RadioGroup mRows, mEngines;
     private final LinearLayout mCommands;
     private final DisplayCreationDialog mCreationDialog;
     private final Button mStart, mClose, mApps, mIndependent, mInput, mOutput, mRemove;
@@ -66,6 +65,27 @@ final class DisplayTableView {
         mCommands.setOrientation(LinearLayout.VERTICAL);
         mRoot.addView(mCommands, new LinearLayout.LayoutParams(-1, -2));
         separator(mCommands);
+        mEngines = new RadioGroup(activity);
+        mEngines.setOrientation(LinearLayout.HORIZONTAL);
+        mEngines.setBackground(mUi.rounded(UiColor.SURFACE_LOW, 8, UiColor.TRANSPARENT));
+        for (var engine : DesktopEngine.values()) {
+            var choice = new RadioButton(activity);
+            choice.setId(View.generateViewId());
+            choice.setTag(engine);
+            choice.setBackground(null);
+            choice.setText(engine.label);
+            choice.setTextSize(14);
+            choice.setButtonDrawable((android.graphics.drawable.Drawable) null);
+            choice.setGravity(android.view.Gravity.CENTER);
+            choice.setOnClickListener(v -> {
+                engine.remember(activity, mSelectedDisplay);
+                renderCommands(mSelectedDisplay, mDesktops, mShellReady, mBusy, mOutputAvailable);
+            });
+            var params = new RadioGroup.LayoutParams(0, dp(44), 1);
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            mEngines.addView(choice, params);
+        }
+        mCommands.addView(mEngines, new LinearLayout.LayoutParams(-1, -2));
         final GridLayout commands = new GridLayout(mActivity);
         commands.setColumnCount(2);
         mStart = button(commands, R.drawable.ic_play, R.string.display_start);
@@ -92,7 +112,11 @@ final class DisplayTableView {
         final DesktopDisplayInfo[] next = orderedDisplays(displays);
         final DesktopDisplayInfo added = newlyAvailableDisplay(mDisplays, next);
         mDisplays = next;
-        mSelectedDisplay = added != null ? added : selectedDisplay(mDisplays,
+        // A portable source is an implementation detail of the selected output, not a new destination.
+        final boolean selectAdded = added != null && !(added.owned && mSelectedDisplay != null
+                && (DesktopPresentationLauncher.startingFor(mSelectedDisplay)
+                        || DisplayPresentations.forSource(added.id) != null));
+        mSelectedDisplay = selectAdded ? added : selectedDisplay(mDisplays,
                 mSelectedDisplay == null ? null : mSelectedDisplay.uniqueId, mActivity.getDisplay().getDisplayId());
         mRendering = true;
         try {
@@ -156,11 +180,11 @@ final class DisplayTableView {
     }
 
     private CharSequence rowLabel(DesktopDisplayInfo display, Set<Integer> desktops, TaskRepository.Snapshot tasks) {
-        final boolean active = desktops.contains(display.id);
+        final var desktop = DesktopEngine.visible(display, desktops);
         final SpannableStringBuilder label = new SpannableStringBuilder(display.name + " [" + display.id + "]");
         final int titleEnd = label.length();
-        final String state = mActivity.getString(active ? R.string.display_desktop_active : R.string.display_no_desktop);
-        label.append('\n').append(state).append("  |  ").append(display.width + " x " + display.height);
+        label.append('\n').append(DesktopEngine.status(mActivity, desktop));
+        label.append("  |  ").append(display.width + " x " + display.height);
         final var output = DisplayPresentations.forOutput(display.id);
         if (output != null) {
             label.append('\n').append(mActivity.getString(R.string.display_viewing,
@@ -172,7 +196,7 @@ final class DisplayTableView {
                     source.output.name, source.output.id));
         }
         if (mShellReady) {
-            final var independent = ApplicationTaskPlacement.independentSnapshot(tasks, display.id, active);
+            final var independent = ApplicationTaskPlacement.independentSnapshot(tasks, display.id, desktops.contains(display.id));
             label.append('\n').append(independent.available
                     ? mActivity.getString(R.string.display_independent_count, independent.tasks.size())
                     : mActivity.getString(R.string.display_tasks_unknown));
@@ -188,15 +212,34 @@ final class DisplayTableView {
 
     private void renderCommands(DesktopDisplayInfo display, Set<Integer> desktops,
             boolean shellReady, boolean busy, boolean outputAvailable) {
-        final boolean active = display != null && desktops.contains(display.id);
+        final var desktop = DesktopEngine.visible(display, desktops);
+        final boolean active = desktop != null;
+        final var engine = active ? desktop.engine() : DesktopEngine.preferred(mActivity, display);
+        final var source = active ? desktop.source() : display;
         final boolean enabled = display != null && shellReady && !busy;
         final boolean input = display != null && MagicDeskRuntime.readyInputDisplayId() == display.id;
         updateActionLabels(active, input);
-        updateButton(mStart,
-                canStart(display, shellReady, busy, RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)),
-                () -> mActions.startDesktop(display));
+        mEngines.setVisibility(DesktopEngine.systemAvailable() ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < mEngines.getChildCount(); ++i) {
+            RadioButton choice = (RadioButton) mEngines.getChildAt(i);
+            boolean selected = choice.getTag() == engine;
+            boolean editable = display != null && !active && !busy;
+            choice.setEnabled(editable || selected);
+            choice.setClickable(editable);
+            choice.setFocusable(editable);
+            if (choice.getBackground() == null || choice.isSelected() != selected) {
+                choice.setSelected(selected);
+                choice.setBackground(mUi.rounded(selected ? UiColor.ACCENT_CONTAINER : UiColor.TRANSPARENT,
+                        6, UiColor.TRANSPARENT));
+                UiAppearance.text(choice, selected ? UiColor.ON_ACCENT_CONTAINER : UiColor.TEXT);
+            }
+            if (selected) mEngines.check(choice.getId());
+        }
+        updateButton(mStart, canStart(source, shellReady, busy,
+                        engine == DesktopEngine.MAGICDESK || DesktopEngine.systemAvailable()),
+                () -> mActions.startDesktop(source, engine, false));
         updateButton(mClose,
-                canClose(active, shellReady, busy), () -> mActions.closeDesktop(display));
+                canClose(active, shellReady, busy), () -> mActions.closeDesktop(desktop));
         updateButton(mApps, display != null && !busy,
                 () -> mActions.openApplications(display));
         updateButton(mIndependent, enabled,
@@ -212,10 +255,10 @@ final class DisplayTableView {
                         .setTitle(R.string.display_remove).setMessage(display.name + " [" + display.id + "]")
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.action_delete, (dialog, which) -> mActions.removeDisplay(display)).show());
-        renderPresentationActions(display, enabled, android.os.Build.VERSION.SDK_INT);
+        renderPresentationActions(display, enabled, active, engine);
     }
 
-    private void renderPresentationActions(DesktopDisplayInfo display, boolean enabled, int sdk) {
+    private void renderPresentationActions(DesktopDisplayInfo display, boolean enabled, boolean active, DesktopEngine engine) {
         final DisplayPresentations.Session session = display == null ? null : DisplayPresentations.forOutput(display.id);
         updateButton(mShowDisplay,
                 enabled && Arrays.stream(mDisplays).anyMatch(d -> d.id != display.id),
@@ -223,9 +266,9 @@ final class DisplayTableView {
         updateButton(mStopShowing,
                 enabled && session != null, () -> DisplayPresentations.detach(session));
         updateButton(mPortable,
-                enabled && RuntimeCapabilities.allowsDesktop(sdk)
+                enabled && !active
                         && DisplayPresentationMode.forSource(display) != DisplayPresentationMode.DIRECT,
-                () -> mActions.startPortableDesktop(display));
+                () -> mActions.startDesktop(display, engine, true));
     }
 
     private void separator(LinearLayout parent) {

@@ -51,7 +51,18 @@ final class DesktopAutomationStateReader {
         for (final DesktopSessionSnapshot session : DesktopRuntimeBridge.getWorkspaces()) {
             final DesktopDisplayTarget target = session.target();
             if (target == null) { continue; }
-            workspaces.put(sessionJson(session, target));
+            workspaces.put(sessionJson(session, target).put("engine", "system"));
+        }
+        for (var workspace : BuiltInWindowRegistry.composedWorkspaces()) {
+            int id = workspace.output.id;
+            var viewer = DisplayPresentations.forSource(id);
+            var ui = DesktopRuntimeBridge.getAutomationUiSnapshot(id);
+            workspaces.put(new JSONObject().put("id", workspace.id).put("displayId", id).put("engine", "magicdesk")
+                    .put("outputDisplayId", viewer == null ? id : viewer.output.id)
+                    .put("hostTaskId", workspace.host.getTaskId()).put("active", true).put("starting", false)
+                    .put("controlsInput", id == MagicDeskRuntime.inputDisplayId()).put("ui", uiJson(ui))
+                    .put("desktopWindowFocused", DesktopRuntimeBridge.isDesktopWindowFocused(id))
+                    .put("taskbarVisible", ui.available ? ui.taskbarVisible : JSONObject.NULL));
         }
         final int inputDisplayId = MagicDeskRuntime.inputDisplayId();
         final DesktopWindowObservation windows =
@@ -254,7 +265,8 @@ final class DesktopAutomationStateReader {
         final String query = normalized(args, "query").toLowerCase(Locale.ROOT);
         final int limit = pageLimit(args);
         final int offset = pageOffset(args);
-        final TaskRepository.Snapshot snapshot = TaskRepository.loadAllNow();
+        var frames = AutomationWorkspaces.frames();
+        final TaskRepository.Snapshot snapshot = AutomationWorkspaces.project(TaskRepository.loadAllNow(), frames);
         final DesktopWindowObservation windows = DesktopWindowObservation.capture();
         final List<TaskRepository.TaskEntry> filtered = new ArrayList<>();
         if (snapshot.available) {
@@ -288,9 +300,10 @@ final class DesktopAutomationStateReader {
         for (int index = Math.min(offset, filtered.size());
                 index < end; index++) {
             final TaskRepository.TaskEntry task = filtered.get(index);
-            tasks.put(taskJson(task, windows.health(task))
+            var frame = frames.get(task.taskId);
+            tasks.put(AutomationWorkspaces.describe(taskJson(task, windows.health(AutomationWorkspaces.client(task, frame))), frame)
                     .put("graphics", AutomationGraphics.nullable(graphicalTasks.get(task.taskId)))
-                    .put("ownership", ApplicationTaskPlacement.ownership(task, snapshot)));
+                    .put("ownership", frame == null ? ApplicationTaskPlacement.ownership(task, snapshot) : "magicdesk"));
         }
         return new JSONObject()
                 .put("generatedAtMillis", System.currentTimeMillis())
@@ -413,8 +426,7 @@ final class DesktopAutomationStateReader {
                 ? new JSONObject() : arguments;
         final Integer requested = optionalInteger(args, "displayId");
         final int displayId = requested == null
-                ? DesktopRuntimeBridge.hasWorkspaces()
-                    ? DesktopRuntimeBridge.requireSingleDesktopDisplay() : Display.DEFAULT_DISPLAY
+                ? AutomationWorkspaces.singleOr(Display.DEFAULT_DISPLAY)
                 : requested.intValue();
         if (displayId < Display.DEFAULT_DISPLAY) {
             throw new IllegalArgumentException("no active desktop display");
@@ -575,7 +587,7 @@ final class DesktopAutomationStateReader {
                 .put("health", health.toJson());
     }
 
-    private static JSONObject rectJson(final Rect rect)
+    static JSONObject rectJson(final Rect rect)
             throws JSONException {
         return new JSONObject()
                 .put("left", rect.left)

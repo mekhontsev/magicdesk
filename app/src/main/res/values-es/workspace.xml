@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">Sistema</string>
+    <string name="composed_desktop">Escritorio con ventanas</string>
+    <string name="window_minimize">Minimizar</string>
+    <string name="window_maximize">Maximizar</string>
+    <string name="window_resize">Cambiar tamaño</string>
+    <string name="workspace_confirm_close">¿Cerrar el escritorio y sus ventanas? Las tareas movidas volverán a su pantalla original.</string>
+</resources>

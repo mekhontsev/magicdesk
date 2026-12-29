@@ -37,6 +37,29 @@ public final class DesktopAutomationWaitTest {
                 """ + RuntimeSourceFixture.methods("DesktopAutomationController", "findActionTask", "findTask"));
     }
 
+    @Test public void projectedTaskAppearsOnceAndHealthUsesItsRealDisplay() throws Exception {
+        var nativeTask = task(41, 90, false);
+        var desktopTask = task(41, 7, true);
+        var other = task(52, 4, false);
+        var content = new Rect();
+        content.top = 37;
+        var frame = new ComposedWorkspace.Frame(null, desktopTask, content, 90, DesktopWindowAction.SNAP_LEFT);
+        var frames = java.util.Map.of(41, frame);
+        var raw = new TaskRepository.Snapshot(List.of(nativeTask, other), true, "");
+        var snapshot = AutomationWorkspaces.project(raw, frames);
+        assertEquals(List.of(desktopTask, other), snapshot.tasks);
+        assertEquals(List.of(nativeTask, other), raw.tasks);
+        var client = AutomationWorkspaces.client(desktopTask, frame);
+        assertEquals(90, client.displayId);
+        assertEquals(41, client.taskId);
+        var description = AutomationWorkspaces.describe(new JSONObject(), frame);
+        assertEquals(37, description.getJSONObject("contentBounds").getInt("top"));
+        assertEquals("left", description.getString("arrangement"));
+        assertEquals(90, description.getInt("sourceDisplayId"));
+        var offline = new TaskRepository.Snapshot(List.of(), false, "offline");
+        assertFalse(AutomationWorkspaces.project(offline, frames).available);
+    }
+
     @Test public void visibilityRequiresAnObservationForEitherExpectation() throws Exception {
         for (boolean expected : new boolean[]{true, false}) {
             for (Boolean visible : new Boolean[]{null, false, true}) {
@@ -270,6 +293,10 @@ public final class DesktopAutomationWaitTest {
                     }
                     static Snapshot loadAllNow() { queries++; return global; }
                 }
+                static class AutomationWorkspaces {
+                    record Frame(TaskRepository.TaskEntry task) {}
+                    static Frame frame(int id) { return id == 72 ? new Frame(new TaskRepository.TaskEntry(72, 7)) : null; }
+                }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> workspaceDisplayIds() { return activeDisplay < 0 ? Set.of() : Set.of(activeDisplay); }
                 }
@@ -294,7 +321,11 @@ public final class DesktopAutomationWaitTest {
                     published = new TaskRepository.Snapshot(List.of(desktop), List.of(phone), true, "");
                     global = new TaskRepository.Snapshot(List.of(desktop, phone, other), true, "");
                     JSONObject observation = new JSONObject();
-                    TaskRepository.Snapshot result = observedWaitTasks("task_present", args(41, 4), observation);
+                    TaskRepository.Snapshot result = observedWaitTasks("task_present", args(72, 7), observation);
+                    check(result.tasks.size() == 1 && queries == 0, "window observed on desktop without a global query");
+                    result = observedWaitTasks("task_present", args(72, 8), observation);
+                    check(result.tasks.isEmpty(), "private task does not leak onto another workspace");
+                    result = observedWaitTasks("task_present", args(41, 4), observation);
                     check(findTask(result, 41) == desktop && queries == 0, "scoped wait did not reuse provider");
                     result = observedWaitTasks("task_present", args(10, null), observation);
                     check(findTask(result, 10) == phone && queries == 0, "known phone task caused global query");

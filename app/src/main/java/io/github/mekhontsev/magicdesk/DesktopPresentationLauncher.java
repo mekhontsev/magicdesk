@@ -14,32 +14,40 @@ final class DesktopPresentationLauncher {
     private static Request sPending;
     private DesktopPresentationLauncher() { }
 
-    static void start(Context context, DesktopDisplayInfo output, Callback callback) {
+    static void start(Context context, DesktopDisplayInfo output, DesktopEngine engine, Callback callback) {
         final Handler main = new Handler(Looper.getMainLooper());
         final Context application = context.getApplicationContext();
         main.post(() -> {
             if (sPending != null) {
-                if (sameDisplay(sPending.output, output)) sPending.callbacks.add(callback);
+                if (sameDisplay(sPending.output, output) && sPending.engine == engine)
+                    sPending.callbacks.add(callback);
                 else callback.onComplete(null, "Another portable desktop launch is in progress");
                 return;
             }
-            final Request request = new Request(main, output, callback);
+            final Request request = new Request(main, output, engine, callback);
             sPending = request;
             prepare(application, request);
         });
     }
 
+    static boolean startingFor(DesktopDisplayInfo output) {
+        return sPending != null && output != null && sameDisplay(sPending.output, output);
+    }
+
     private static void prepare(Context context, Request request) {
         TaskCommandQueue.execute(() -> {
             try {
-                RuntimeCapabilities.requireDesktop();
-                if (DesktopOperations.isSessionTransitionInProgress()) {
-                    throw new IllegalStateException("Another desktop transition is in progress");
-                }
+                if (request.engine == DesktopEngine.SYSTEM) {
+                    RuntimeCapabilities.requireDesktop();
+                    if (DesktopOperations.isSessionTransitionInProgress())
+                        throw new IllegalStateException("Another desktop transition is in progress");
+                } else if (!ShellAccess.isReady()) throw new IllegalStateException("Shell service is unavailable");
                 final var catalog = DesktopDisplayCatalog.read();
                 final DesktopDisplayInfo reference = DesktopDisplayCatalog.require(catalog, request.output.id, request.output.uniqueId);
                 request.attachment = DisplayPresentations.forOutput(reference.id);
                 if (request.attachment != null) {
+                    if (!sameDisplay(reference, request.attachment.output))
+                        throw new IllegalStateException("Presentation output changed");
                     final var attached = request.attachment.source;
                     request.source = DesktopDisplayCatalog.require(catalog, attached.id, attached.uniqueId);
                     request.main.post(() -> launch(context, request));
@@ -47,7 +55,7 @@ final class DesktopPresentationLauncher {
                 }
                 final DisplayProfiles.CreationDefaults defaults = DisplayProfiles.desktopCreationDefaults(reference,
                         DisplayMetrics.DENSITY_DEVICE_STABLE);
-                request.source = selectSource(reference, catalog, defaults.originProfileKey);
+                request.source = selectSource(reference, catalog, defaults.originProfileKey, request.engine);
                 if (request.source != null) {
                     request.main.post(() -> launch(context, request));
                     return;
@@ -65,7 +73,8 @@ final class DesktopPresentationLauncher {
     }
 
     private static DesktopDisplayInfo selectSource(DesktopDisplayInfo output,
-            DesktopDisplayInfo[] catalog, String origin) throws IOException {
+            DesktopDisplayInfo[] catalog, String origin, DesktopEngine engine) throws IOException {
+        final var parked = engine == DesktopEngine.MAGICDESK ? DisplayPresentations.parkedFor(output) : null;
         DesktopDisplayInfo best = null;
         int bestCount = Integer.MAX_VALUE;
         boolean bestOrigin = false;
@@ -74,8 +83,12 @@ final class DesktopPresentationLauncher {
             if (!candidate.owned || !"virtual".equals(candidate.source) || !candidate.canHostDesktop
                     || candidate.width != output.width || candidate.height != output.height
                     || !DisplayPresentations.canAttachOutput(candidate, output)) continue;
+            boolean composed = BuiltInWindowRegistry.composed(candidate.id, candidate.uniqueId) != null;
+            boolean managedDesktop = DesktopRuntimeBridge.hasWorkspace(candidate.id);
+            if (engine == DesktopEngine.SYSTEM ? composed : managedDesktop) continue;
+            if (composed && parked != null && sameDisplay(parked, candidate)) return candidate;
             int count = 0;
-            if (DesktopRuntimeBridge.hasWorkspace(candidate.id)) {
+            if (managedDesktop) {
                 if (all == null) all = TaskRepository.loadAllNow();
                 if (!all.available) throw new IOException(all.error);
                 final TaskRepository.Snapshot managed = MagicDeskRuntime.selectDesktopTaskSnapshot(candidate.id, all);
@@ -85,6 +98,8 @@ final class DesktopPresentationLauncher {
             }
             final boolean sameOrigin = origin.equals(DisplayProfiles.origin(
                     DisplayProfileStore.load(DisplayProfiles.key(candidate), candidate.densityDpi)));
+            // A live windowed shell from this output beats an empty source, but not its exact parked binding.
+            if (composed && sameOrigin) count = -1;
             if (best == null || count < bestCount || count == bestCount
                     && (sameOrigin && !bestOrigin || sameOrigin == bestOrigin && candidate.id < best.id)) {
                 best = candidate;
@@ -97,9 +112,9 @@ final class DesktopPresentationLauncher {
 
     private static void launch(Context context, Request request) {
         try {
-            DesktopOperations.showDesktop(request.source, result -> request.main.post(() -> {
-                if (!result.success) { request.finish(result.message); return; }
-                // Startup owns HOME and automatic phone UI. Attach comes last.
+            request.engine.show(context, request.source, failure -> request.main.post(() -> {
+                if (failure != null) { request.finish(ShellAccess.usefulMessage(failure)); return; }
+                // The selected engine must own a live workspace before the viewer takes the output.
                 DisplayPresentations.attachForDesktop(context, request.source, request.output, request.attachment,
                         error -> request.main.post(() -> request.finish(error == null ? null : ShellAccess.usefulMessage(error))));
             }));
@@ -113,12 +128,14 @@ final class DesktopPresentationLauncher {
     private static final class Request {
         final Handler main;
         final DesktopDisplayInfo output;
+        final DesktopEngine engine;
         final List<Callback> callbacks = new ArrayList<>();
         DesktopDisplayInfo source;
         DisplayPresentations.Session attachment;
         boolean finished;
-        Request(Handler main, DesktopDisplayInfo output, Callback callback) {
+        Request(Handler main, DesktopDisplayInfo output, DesktopEngine engine, Callback callback) {
             this.main = main;
+            this.engine = engine;
             this.output = output;
             callbacks.add(callback);
         }

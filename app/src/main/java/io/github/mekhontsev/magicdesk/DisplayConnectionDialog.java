@@ -27,10 +27,8 @@ final class DisplayConnectionDialog {
         boolean available = ShellAccess.isReady();
         if (available) {
             choices.add(DisplayConnectionAction.Choice.RESUME);
-            if (RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT)) {
-                choices.add(DisplayConnectionAction.Choice.DESKTOP);
-                choices.add(DisplayConnectionAction.Choice.PORTABLE);
-            }
+            choices.add(DisplayConnectionAction.Choice.DESKTOP);
+            choices.add(DisplayConnectionAction.Choice.PORTABLE);
         }
         var labels = new ArrayList<String>();
         for (var option : choices) labels.add(option.title(activity));

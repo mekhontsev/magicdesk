@@ -105,7 +105,7 @@ public final class NativePanelInteractionTest {
                     f.mPanels.get("top").added=false;
                     check(!f.containsInput(100,200),"detached window retained input");
                 }
-                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "containsInput"));
+                """ + RuntimeSourceFixture.methods("DesktopChromePanels", "containsInput"));
     }
 
     @Test public void popupInteractionOwnersUseIndependentDefensivelyCopiedRectangles() throws Exception {

@@ -18,7 +18,12 @@ public final class HostedWindowPresentationTest {
                 void addOnAttachStateChangeListener(OnAttachStateChangeListener listener) { listeners++; }
                 void removeOnAttachStateChangeListener(OnAttachStateChangeListener listener) { listeners--; }
             }
+            static class HostedKeyboardShortcuts {
+                interface Target {}
+                interface Host { boolean acceptsHostedShortcuts(); Target keyboardShortcuts(); }
+            }
             static class HostedSurfaceView extends View {
+                HostedKeyboardShortcuts.Target keyboardShortcuts() { return null; }
                 record Geometry() { }
                 boolean isAttachedToWindow() { return true; }
                 Geometry geometry() { return new Geometry(); }

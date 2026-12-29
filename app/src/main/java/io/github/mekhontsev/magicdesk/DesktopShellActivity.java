@@ -106,6 +106,10 @@ public abstract class DesktopShellActivity extends BackActionActivity
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        initializeHost(savedInstanceState);
+    }
+
+    void initializeHost(Bundle savedInstanceState) {
         if (!RuntimeCapabilities.supportsDesktop(android.os.Build.VERSION.SDK_INT) || !acceptsHomeIntent(getIntent())) {
             finishAndRemoveTask();
             return;
@@ -226,6 +230,22 @@ public abstract class DesktopShellActivity extends BackActionActivity
             overridePendingTransition(0, 0);
             return;
         }
+        initializeShell(savedInstanceState, registrationTarget);
+    }
+
+    private DesktopChromePanels mLocalPanels;
+    private ComposedWorkspace mWindows;
+
+    final ComposedWorkspace composedWindows() { return mWindows; }
+
+    final void initializeLocalShell(Bundle state, DesktopDisplayInfo output) {
+        mExpectedDisplayId = output.id;
+        mDisplayTarget = output.surfaceTarget();
+        mWindows = new ComposedWorkspace(this, output);
+        initializeShell(state, mDisplayTarget);
+    }
+
+    private void initializeShell(Bundle savedInstanceState, DesktopDisplayTarget registrationTarget) {
         final String appearanceKey = registrationTarget.preferenceScope();
         if (appearanceKey != null) AppearanceStore.bindScope(this, getCurrentDisplayId(), appearanceKey);
         mUi = new DesktopUiFactory(this);
@@ -277,12 +297,12 @@ public abstract class DesktopShellActivity extends BackActionActivity
                         if (mTaskbarRevealController != null) {
                             mTaskbarRevealController.updateViewport();
                         }
-                        MagicDeskRuntime.refreshDesktopTasks();
+                        workspaceChanged();
                     }
 
                     @Override
                     public void onWorkAreaChanged() {
-                        MagicDeskRuntime.refreshDesktopTasks();
+                        workspaceChanged();
                     }
                 });
         mCalendarController = new CalendarPanelController(
@@ -330,20 +350,22 @@ public abstract class DesktopShellActivity extends BackActionActivity
         setBackAction(this::handleDesktopBack);
         setDesktopWindowFocusable(true);
         setContentView(createDesktopContentView());
-        observeDesktopHomeReady();
-        DesktopSelfTestHostObserver.hostCreated(this);
+        if (mWindows == null) {
+            observeDesktopHomeReady();
+            DesktopSelfTestHostObserver.hostCreated(this);
+        }
         mTaskbarRevealController.start();
         mNotifications.start();
         mDesktopControls.start();
         mDisplayProfiles.start();
-        MagicDeskRuntime.start(this);
-        if (ShellAccess.isReady()) {
+        if (mWindows == null) MagicDeskRuntime.start(this);
+        if (mWindows == null && ShellAccess.isReady()) {
             DesktopOperations.refreshHardwareKeyboardLayout();
         }
         renderApps();
         updateDesktopControls();
         handleLaunchAction(getIntent());
-        ensurePreferredDesktopDensity();
+        if (mWindows == null) ensurePreferredDesktopDensity();
         if (savedInstanceState != null
                 && savedInstanceState.getBoolean(STATE_TOOLS_VISIBLE)) {
             mDesktopRoot.post(this::toggleToolsMenu);
@@ -425,7 +447,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
                 () -> { if (mDisplayDensityController != null) mDisplayDensityController.close(); },
                 () -> { if (mStartMenuController != null) mStartMenuController.release(); },
                 this::releaseDesktopUiWindows, () -> AppearanceStore.unbindScope(this),
-                () -> DesktopRuntimeBridge.unregister(this),
+                () -> { if (mWindows == null) DesktopRuntimeBridge.unregister(this); else mWindows.close(); },
                 () -> { if (mDesktopControls != null) mDesktopControls.stop(); },
                 () -> { if (!isChangingConfigurations()) EXPECTED_DISPLAY_BY_TASK.remove(Integer.valueOf(getTaskId())); });
     }
@@ -449,6 +471,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
     @Override
     public boolean dispatchKeyEvent(final KeyEvent event) {
         if (HostedPointerInput.navigationKey(event)) return true;
+        if (mWindows != null && acceptsWorkspaceKeys() && mWindows.key(event)) return true;
         if (mInputController != null && mInputController.handleKeyEvent(event)) {
             return true;
         }
@@ -458,6 +481,13 @@ public abstract class DesktopShellActivity extends BackActionActivity
     void handleSecondaryClick(final float x, final float y) {
         mContextMenuController.handleSecondaryClick(x, y);
     }
+
+    final boolean acceptsWorkspaceKeys() {
+        // The switcher is non-focusable. Keep Tab and the committing Alt release on its route.
+        return !hasVisiblePanel() || mAltTabController.isActive();
+    }
+
+    final boolean selectingTask() { return mAltTabController.isActive(); }
 
     boolean hasVisiblePanel() {
         return mDesktopPanelWindowController != null
@@ -536,6 +566,10 @@ public abstract class DesktopShellActivity extends BackActionActivity
         mAppTasks.clearInteractionStack();
     }
 
+    void loadWorkspaceTasks(int displayId, TaskRepository.SnapshotCallback callback) {
+        TaskRepository.load(displayId, callback);
+    }
+
     TaskRepository.Snapshot setTaskSnapshot(
             final TaskRepository.Snapshot snapshot) {
         return mTaskSnapshots.setSnapshot(snapshot);
@@ -580,7 +614,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
         if (isFinishing()) {
             return;
         }
-        MagicDeskRuntime.refreshNotification();
+        if (mWindows == null) MagicDeskRuntime.refreshNotification();
         refreshDisplayProfile();
         setDesktopWindowFocusable(true);
         if (mLastApps.isEmpty()) {
@@ -591,7 +625,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
         refreshDesktopFolder(true);
         updateDesktopControls();
         mNotifications.refresh();
-        ensurePreferredDesktopDensity();
+        if (mWindows == null) ensurePreferredDesktopDensity();
     }
 
     @Override
@@ -620,7 +654,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
             final boolean inMultiWindowMode,
             final Configuration newConfig) {
         super.onMultiWindowModeChanged(inMultiWindowMode, newConfig);
-        DesktopSelfTestHostObserver.modeChanged(this);
+        if (mWindows == null) DesktopSelfTestHostObserver.modeChanged(this);
     }
 
     @Override
@@ -743,6 +777,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
         if (mUi == null) {
             return;
         }
+        if (!hasFocus && mWindows != null) mWindows.releaseInput();
         if (hasFocus) {
             refreshDisplayProfile();
         }
@@ -757,6 +792,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
             hideTopPanel();
             return;
         }
+        if (mWindows != null) { mWindows.back(); return; }
         Log.i(TAG, "ignored Back on desktop host display="
                 + getCurrentDisplayId());
     }
@@ -764,6 +800,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
     @Override
     protected void onNewIntent(final Intent intent) {
         super.onNewIntent(intent);
+        if (mWindows != null) return;
         // A misrouted request must neither replace nor finish an already valid HOME instance.
         if (!acceptsHomeIntent(intent)) { return; }
         if (mHomeStart != null) {
@@ -933,7 +970,19 @@ public abstract class DesktopShellActivity extends BackActionActivity
                 this,
                 getCurrentDisplayId(),
                 mDesktopLayout.shellLayout(),
-                this::onPanelVisibilityChanged);
+                this::onPanelVisibilityChanged, mWindows != null);
+        if (mWindows != null) {
+            mLocalPanels = new DesktopChromePanels(root, getWindowManager(), getCurrentDisplayId(),
+                    this::finishAndRemoveTask, mTaskbarHost);
+            mTaskbarHost.bindLocal(mLocalPanels);
+            root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) {
+                    mDesktopPanelWindowController.bindLocal(DesktopShellActivity.this, view.getWindowToken());
+                    mLocalPanels.applyPresentation();
+                }
+                @Override public void onViewDetachedFromWindow(View view) { mLocalPanels.removePanelWindows(); }
+            });
+        }
         mShellObservation = this::publishShellObservation;
         mDesktopPanelWindowController.shellScope().listen(mShellObservation);
         mShellPresentation.listen(mShellObservation);
@@ -991,6 +1040,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
                     public boolean onDown(final MotionEvent event) {
                         hideAllPanels();
                         mDesktopWorkspaceController.cancelEditMode();
+                        if (mWindows != null) mWindows.deactivate();
                         clearInteractionVisibleTasks();
                         return true;
                     }
@@ -1040,6 +1090,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
         final FrameLayout shellBottom = new FrameLayout(this);
         root.addView(shellBottom, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (mWindows != null) mWindows.attach(root);
         root.bringChildToFront(statusBarBackdrop);
         root.bringChildToFront(navigationBarBackdrop);
         mHomeSurfaceHost = new DesktopHomeSurfaceHost(shellBackground, shellBottom);
@@ -1610,7 +1661,7 @@ public abstract class DesktopShellActivity extends BackActionActivity
     }
 
     public void refreshTaskSnapshot() {
-        mTaskSnapshots.refresh();
+        if (mWindows == null) mTaskSnapshots.refresh();
     }
 
     boolean isTaskbarTask(final TaskRepository.TaskEntry task) {
@@ -2152,14 +2203,14 @@ public abstract class DesktopShellActivity extends BackActionActivity
     void launchShortcut(
             final AppItem app,
             final AppShortcutAction shortcut) {
-        mAppTasks.launchShortcut(app, shortcut);
+        launchShortcut(app, shortcut, DesktopLaunchMode.AUTO, null);
     }
 
     void launchShortcut(
             final AppItem app,
             final AppShortcutAction shortcut,
             final DesktopLaunchMode launchMode) {
-        mAppTasks.launchShortcut(app, shortcut, launchMode);
+        launchShortcut(app, shortcut, launchMode, null);
     }
 
     void launchShortcut(
@@ -2174,8 +2225,11 @@ public abstract class DesktopShellActivity extends BackActionActivity
             final AppItem app,
             final AppShortcutAction shortcut,
             final DesktopActivityLaunchResult.Completion completion) {
-        mAppTasks.launchShortcut(
-                app, shortcut, DesktopLaunchMode.AUTO, completion);
+        launchShortcut(app, shortcut, DesktopLaunchMode.AUTO, completion);
+    }
+
+    boolean launchEntry(DesktopLaunchRequest request, DesktopActivityLaunchResult.Completion completion) {
+        return mLaunchCoordinator.launch(request, completion);
     }
 
     boolean launchDesktopShortcut(
@@ -2294,6 +2348,15 @@ public abstract class DesktopShellActivity extends BackActionActivity
 
     boolean isTaskbarPolicyVisible() {
         return mTaskbarPolicyVisible;
+    }
+
+    private void workspaceChanged() {
+        if (mWindows == null) MagicDeskRuntime.refreshDesktopTasks();
+        else mWindows.layout();
+    }
+
+    final void presentWindows(TaskRepository.Snapshot snapshot) {
+        mTaskSnapshots.presentWindows(snapshot);
     }
 
     void refreshSettings() {

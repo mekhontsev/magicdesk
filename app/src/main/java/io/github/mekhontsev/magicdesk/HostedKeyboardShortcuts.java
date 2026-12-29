@@ -6,6 +6,11 @@ import java.util.Set;
 
 /** One physical keyboard's chord lease. Ordinary typing stays in InputDispatcher. */
 final class HostedKeyboardShortcuts {
+    interface Host {
+        boolean acceptsHostedShortcuts();
+        Target keyboardShortcuts();
+    }
+
     interface Target {
         boolean key(KeyEvent event);
         void release();

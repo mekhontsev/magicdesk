@@ -7,23 +7,13 @@ import java.nio.ByteBuffer;
 import java.util.function.Consumer;
 
 /** An authorized Android task and its replaceable output into a Linux toplevel. */
-final class AndroidWindow implements AutoCloseable {
+final class AndroidWindow extends ApplicationWindow {
     static final int PACKET_BYTES = 4 * Integer.BYTES;
     private static final int SIZE = 10;
-    private final Handler handler;
     private final int socket;
-    private final AndroidWindowTarget grant;
-    private final Consumer<Throwable> end;
-    private final Runnable ready;
-    private final java.util.function.IntConsumer fullscreen;
     private final AndroidWindowContent contentChannel;
-    private int immersive;
-    private int output = -1, generation, observedTask = -1;
-    private boolean focused, clientFocus, visible = true, started, suspended, closed;
-    private ApplicationDisplay display;
-    private AppPresentationProfileStore.Watch profileWatch;
-    private AppPresentationProfile profile;
-    private VirtualDisplaySpec requested, size;
+    private int output = -1, generation;
+    private boolean focused, clientFocus, visible = true;
     private IDisplayViewer viewer;
     private AndroidWindowFrames frames;
     private AndroidWindowInput input;
@@ -43,12 +33,8 @@ final class AndroidWindow implements AutoCloseable {
 
     AndroidWindow(Handler handler, int socket, AndroidWindowTarget grant,
             Consumer<Throwable> end, Runnable ready, java.util.function.IntConsumer fullscreen, AndroidWindowContent contentChannel) {
-        this.handler = handler;
+        super(handler, grant, end, ready, fullscreen);
         this.socket = socket;
-        this.grant = grant;
-        this.end = end;
-        this.ready = ready;
-        this.fullscreen = fullscreen;
         this.contentChannel = contentChannel;
     }
 
@@ -66,7 +52,10 @@ final class AndroidWindow implements AutoCloseable {
 
     void receive(int type, int a, int b, int c) throws Exception {
         switch (type) {
-            case SIZE -> configure(a, b, c);
+            case SIZE -> {
+                if ((long) a * b > 4_194_304) throw new IOException("Window exceeds the frame budget");
+                configure(new VirtualDisplaySpec(a, b, c));
+            }
             case 11 -> { if (frames != null) frames.release(a, b); }
             case 12 -> {
                 clientFocus = a == 1;
@@ -120,47 +109,16 @@ final class AndroidWindow implements AutoCloseable {
         else input.blur();
     }
 
-    private void configure(int width, int height, int dpi) throws Exception {
-        requested = new VirtualDisplaySpec(width, height, dpi);
-        if ((long)width * height > 4_194_304) throw new IOException("Window exceeds the frame budget");
-        if (profileWatch == null) {
-            var app = grant.app().identity;
-            profileWatch = AppPresentationProfileStore.watch(app, () -> handler.post(this::refreshProfile));
-            profile = AppPresentationProfileStore.load(app);
-        }
-        applySize();
-    }
-
-    private void refreshProfile() {
-        if (closed) return;
-        try {
-            profile = AppPresentationProfileStore.load(grant.app().identity);
-            applySize();
-        } catch (Exception | LinkageError error) { end.accept(error); }
-    }
-
-    private void applySize() throws Exception {
-        // Keep the client's unscaled DPI even when two requests hit the same display limit.
-        var next = profile == null ? requested
-                : requested.withScaledDensity(profile.scaledDensityDpi(requested.densityDpi));
-        if (display == null) {
-            size = next;
-            launch();
-            return;
-        }
-        boolean pixelsChanged = size.width != next.width || size.height != next.height;
-        if (!pixelsChanged && size.densityDpi == next.densityDpi) return;
+    @Override void beforeResize() throws RemoteException {
         if (input != null) input.blur();
-        display.resize(next);
-        size = next;
+    }
+
+    @Override void resized(boolean pixelsChanged) throws IOException, RemoteException {
         if (pixelsChanged && viewer != null) attach();
         publish();
     }
 
-    private void launch() throws Exception {
-        grant.revalidate();
-        display = DisplayOperations.openWindow(size, grant, () -> handler.post(
-                () -> end.accept(new IOException("Display service disconnected"))));
+    @Override void prepare() {
         display.prepareDrop(contentChannel.drag, handler, () -> {
             if (closed) return;
             try { startApp(); }
@@ -168,64 +126,7 @@ final class AndroidWindow implements AutoCloseable {
         });
     }
 
-    private void startApp() throws Exception {
-        grant.revalidate();
-        display.start(grant, new IWindowDisplayObserver.Stub() {
-            @Override public void changed(int taskId, int userId, String name, int immersive) {
-                handler.post(() -> observe(taskId, userId, name, immersive));
-            }
-            @Override public void failed(String reason) {
-                handler.post(() -> end.accept(new IOException(reason)));
-            }
-            @Override public void suspended() {
-                handler.post(AndroidWindow.this::suspend);
-            }
-        });
-    }
-
-    private void suspend() {
-        if (closed || !started || suspended) return;
-        suspended = true;
-        try {
-            detach();
-            publish();
-        } catch (RuntimeException | LinkageError error) { end.accept(error); }
-    }
-
-    private void observe(int taskId, int userId, String packageName, int mode) {
-        if (closed) return;
-        if (taskId < 0 || display.receiver(taskId)) {
-            if (started) end.accept(null);
-            return;
-        }
-        var item = grant.app();
-        if (!item.profile.owns(userId) || !item.packageName.equals(packageName)
-                || grant.task() != null && grant.task().taskId != taskId
-                || started && observedTask != taskId) {
-            end.accept(new IOException("The window no longer belongs to the selected application"));
-            return;
-        }
-        if (mode >= 0 && mode != immersive) {
-            immersive = mode;
-            fullscreen.accept(mode);
-        }
-        if (closed || started && !suspended) return;
-        suspended = false;
-        if (!started) {
-            observedTask = taskId;
-            started = true;
-            ready.run();
-        }
-        try { syncViewer(); }
-        catch (Exception | LinkageError error) { end.accept(error); }
-    }
-
-    boolean hosts(TaskRepository.TaskEntry task) {
-        return started && observedTask == task.taskId && display.contains(task.displayId)
-                && grant.app().profile.owns(task.userId) && grant.app().packageName.equals(task.packageName);
-    }
-
-    private void syncViewer() throws IOException, RemoteException {
+    @Override void syncViewer() throws IOException, RemoteException {
         if (!started || suspended || !visible || output < 0) detach();
         else if (viewer == null) {
             viewer = display.viewer(DesktopDisplayCatalog.require(output, null));
@@ -259,12 +160,9 @@ final class AndroidWindow implements AutoCloseable {
         }
     }
 
-    @Override public void close() {
-        closed = true;
-        if (profileWatch != null) profileWatch.close();
+    @Override void releaseOutput() {
         contentChannel.drag.close();
         link = null;
-        try { detach(); }
-        finally { if (display != null) display.close(); }
+        detach();
     }
 }

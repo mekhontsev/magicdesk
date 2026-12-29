@@ -126,8 +126,7 @@ final class DesktopAutomationCapture {
     }
 
     private static int defaultDisplayId() {
-        return DesktopRuntimeBridge.hasWorkspaces()
-                ? DesktopRuntimeBridge.requireSingleDesktopDisplay() : Display.DEFAULT_DISPLAY;
+        return AutomationWorkspaces.singleOr(Display.DEFAULT_DISPLAY);
     }
 
     private static JSONObject metadata(final CaptureService.Frame display)

@@ -12,12 +12,13 @@ MagicDesk runs on **ARM64 devices with Android 11 or later**.
 - **[Open Android apps inside Linux](#android-apps-in-linux)** from a desktop
   hosted by MagicDesk, including a native Termux desktop. You choose and
   approve each app on Android.
-- **[Start a managed Android Desktop](docs/getting-started.md#prepare-and-start-desktop)**
-  on Android 15+ to arrange Android and Linux windows across displays.
+- **[Open a windowed desktop](#windowed-desktop)** on Android 11+ or
+  **[start managed Desktop](docs/getting-started.md#prepare-and-start-desktop)**
+  on Android 15+ to use native Android windows across displays.
 - **[Create a capsule](#linux-and-native-capsules)** to give a Linux distribution
   or a native terminal its own Android app, UID and private files.
 
-Managed Desktop and Android windows inside Linux need the
+Both Android desktop modes and Android windows inside Linux need the
 [privileged service](#shizuku-or-direct-root). Linux sessions under **User**
 or **Termux** do not.
 
@@ -64,8 +65,9 @@ Ubuntu/PRoot and a full Xfce desktop.
 
 ## Native Android Desktop
 
-Applications remain real Android tasks. Android and WMShell own their rendering,
-native captions, input and lifecycle. Shared Android mechanisms provide the core;
+Both desktop modes use real Android tasks. With **System** selected, Android
+and WMShell own their rendering, native captions, input and lifecycle.
+Shared Android mechanisms provide the core;
 focused firmware and SoC adapters add optional capabilities.
 
 Resize, snap, maximize, restore and move tasks between displays. True fullscreen
@@ -79,6 +81,27 @@ independent application. **Apps** opens the same Start without Desktop.
 Windowed launch without Desktop requires Shell access and supporting firmware;
 stock Nubia windowing requires managed Desktop. Opening an app does not
 redirect mouse or keyboard input.
+
+### Windowed desktop
+
+Select a display in the control panel, choose **MagicDesk**, then press
+**Start desktop** or **Start portable desktop here**. On Android 11–14,
+MagicDesk is the only window manager, so there is no selector. MagicDesk
+draws its own window frames instead of using Android freeform. This opens one ordinary
+Activity, without replacing HOME or provisioning managed Desktop. It uses
+the same wallpaper, theme, widgets, Desktop folder, Start and taskbar.
+Launch Android apps or X11 and Wayland entries from Start. Drag a title to
+move a window, drag its lower corner to resize it, or use **Arrange**. Back
+leaves fullscreen first. Long-press Start and choose **Close desktop** to exit.
+
+Available from Android 11. Each window uses a private virtual display.
+Moving an existing single-instance task requires confirmation. Closing the
+window returns a borrowed task to its original display; minimizing keeps
+the task. This mode needs the privileged
+service and firmware support for virtual displays and input. It cannot force
+an app to support secondary displays. Keyboard shortcuts work on events
+Android delivers to the host. Native task areas, saved WMShell layouts and
+cross-display window moves remain features of managed Desktop.
 
 To use MagicDesk as your regular launcher, open **Settings > Android system**,
 enable **List MagicDesk as a Home app**, then **Choose default Home app**.
@@ -550,8 +573,9 @@ Displays, viewers and Desktop sessions have independent lifetimes.
 
 ### Portable Workspaces And Parking
 
-A direct Desktop lives on its monitor's Android display. A portable Desktop
-lives on a retained virtual display, shown through a fullscreen viewer.
+Either **System** or **MagicDesk** can run directly on a display or on a
+retained virtual display shown through a fullscreen viewer. The control panel
+remembers the window manager per output. Close the desktop before changing it.
 
 Choose **Start portable desktop here** on the connected output. Disconnecting
 the monitor or choosing **Stop showing** parks that live workspace without
@@ -625,17 +649,19 @@ See [contribution workflow](CONTRIBUTING.md#branches-and-releases).
 | Files, Shell console, privileged capture and actions | Authorized shell/root service and operation-specific capabilities |
 | Linux environments with Shroot | [Kernel and executor requirements](docs/shroot.md#requirements). User needs only app access; Shell needs the privileged service. |
 | Android windows inside Linux | Full desktop session, visible viewer, privileged service and user approval |
+| Windowed desktop | Privileged service, private virtual displays and input; no freeform requirement |
 | Managed Desktop | Android 15+, privileged service, setup and working framework windowing |
 | External output | Hardware/firmware exposing a usable Android secondary display |
 
 Install the APK, open Phone Control Panel and configure only the integrations
 you need. Use **Apps** or the terminal picker for independent tools. For managed
-Desktop, complete **Settings > Device setup**, then select the display and
+Desktop, complete **Settings > Device setup**, then select the display, **System** and
 **Start desktop**. Reboot only if setup requests it, and restart Shizuku afterward.
 
 Follow [Getting started](docs/getting-started.md) for the complete sequence.
-On Android 11-14, use **Apps** to open terminals and Linux applications
-without managed Desktop. See [device compatibility](docs/compatibility.md)
+On Android 11-14, use **Apps** for independent tools or
+**[Windowed desktop](#windowed-desktop)** for a shared workspace.
+See [device compatibility](docs/compatibility.md)
 and [requirements by Android version](docs/runtime-api-levels.md#supported-contract).
 
 ## Input And Optional Features

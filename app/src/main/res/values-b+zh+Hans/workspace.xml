@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">系统</string>
+    <string name="composed_desktop">窗口式桌面</string>
+    <string name="window_minimize">最小化</string>
+    <string name="window_maximize">最大化</string>
+    <string name="window_resize">调整大小</string>
+    <string name="workspace_confirm_close">关闭桌面及其窗口？移动的任务将返回原来的显示屏。</string>
+</resources>

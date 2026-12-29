@@ -31,7 +31,7 @@ final class DisplaySourceDialog {
     }
 
     private static String label(Activity activity, DesktopDisplayInfo display) {
-        return display.name + " [" + display.id + "]\n" + activity.getString(
-                DesktopRuntimeBridge.hasWorkspace(display.id) ? R.string.display_desktop_active : R.string.display_no_desktop);
+        return display.name + " [" + display.id + "]\n" + DesktopEngine.status(activity,
+                DesktopEngine.on(display, DesktopRuntimeBridge.workspaceDisplayIds()));
     }
 }

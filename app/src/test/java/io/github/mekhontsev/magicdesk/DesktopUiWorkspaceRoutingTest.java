@@ -8,12 +8,17 @@ public final class DesktopUiWorkspaceRoutingTest {
         RuntimeSourceFixture.verify("""
                 static class DesktopShellActivity {
                     int displayId = 7;
-                    boolean finishing, destroyed;
+                    boolean finishing, destroyed, local;
+                    Object composedWindows() { return local ? this : null; }
                     Runnable queued;
                     int getCurrentDisplayId() { return displayId; }
                     boolean isFinishing() { return finishing; }
                     boolean isDestroyed() { return destroyed; }
                     void runOnUiThread(Runnable action) { queued = action; }
+                }
+                static class BuiltInWindowRegistry {
+                    static DesktopShellActivity host;
+                    static DesktopShellActivity composed(int id, String unique) { return host; }
                 }
                 static class DesktopWorkspaceRuntime {
                     DesktopShellActivity host;
@@ -52,6 +57,17 @@ public final class DesktopUiWorkspaceRoutingTest {
                     gateway.mSession.current = null;
                     replacement.queued.run();
                     check(calls[0] == 1, "closed workspace ran a UI action");
+
+                    DesktopShellActivity local = new DesktopShellActivity();
+                    local.local = true;
+                    BuiltInWindowRegistry.host = local;
+                    gateway.postToHost(local, () -> calls[0]++);
+                    local.queued.run();
+                    check(calls[0] == 2, "composed workspace rejected its host");
+                    gateway.postToHost(local, () -> calls[0]++);
+                    BuiltInWindowRegistry.host = new DesktopShellActivity();
+                    local.queued.run();
+                    check(calls[0] == 2, "composed action followed replacement");
 
                     workspace.host = first;
                     gateway.mSession.current = workspace;

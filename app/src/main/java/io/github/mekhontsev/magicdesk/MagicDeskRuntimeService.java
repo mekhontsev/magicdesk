@@ -530,7 +530,7 @@ public final class MagicDeskRuntimeService extends Service
         if (mDisplayInput == null) {
             final var input = new RuntimeDisplayInputCoordinator(this, mHandler, mInputRequests, () -> {
                 updateNotification();
-                ControlActivity.refreshInputState();
+                ControlActivity.refreshPanel();
                 MagicDeskTouchpadActivity.refreshInputControls();
             });
             try {

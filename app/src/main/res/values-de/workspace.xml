@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">System</string>
+    <string name="composed_desktop">Fensterdesktop</string>
+    <string name="window_minimize">Minimieren</string>
+    <string name="window_maximize">Maximieren</string>
+    <string name="window_resize">Größe ändern</string>
+    <string name="workspace_confirm_close">Desktop und Fenster schließen? Verschobene Aufgaben kehren zum ursprünglichen Bildschirm zurück.</string>
+</resources>

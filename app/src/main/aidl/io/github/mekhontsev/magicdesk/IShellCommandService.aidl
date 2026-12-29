@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import io.github.mekhontsev.magicdesk.DisplayWindowingSnapshot;
 import io.github.mekhontsev.magicdesk.DesktopDisplayInfo;
+import io.github.mekhontsev.magicdesk.IRecordingOutput;
 import io.github.mekhontsev.magicdesk.DesktopCompatibilityPolicy;
 
 import android.app.PendingIntent;
@@ -103,13 +104,13 @@ interface IShellCommandService {
     int[] getRoutedKeyboardDeviceIds(int displayId) = 23;
 
     String startDisplayRecording(
-        String physicalDisplayId,
+        int displayId, String uniqueId,
         String outputPath,
         int width,
         int height,
         int bitrateMbps,
         String audioMode,
-        IBinder ownerToken) = 24;
+        IRecordingOutput ownerToken) = 24;
 
     String stopDisplayRecording(IBinder ownerToken) = 25;
 
@@ -515,7 +516,7 @@ interface IShellCommandService {
     void resizeWindowDisplay(int displayId, String uniqueId, IBinder ownerToken,
         int width, int height, int densityDpi) = 169;
     void startWindowActivity(int displayId, String uniqueId, IBinder ownerToken, in ComponentName activity,
-        int sourceDisplayId, String sourceUniqueId, int taskId,
+        in Intent builtIn, int sourceDisplayId, String sourceUniqueId, int taskId,
         io.github.mekhontsev.magicdesk.IWindowDisplayObserver observer) = 170;
     void deliverWindowContent(int displayId, String uniqueId, IBinder ownerToken, int taskId,
         in Intent content) = 171;

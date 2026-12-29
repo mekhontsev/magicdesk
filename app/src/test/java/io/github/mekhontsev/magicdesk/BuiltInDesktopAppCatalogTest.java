@@ -24,6 +24,21 @@ public final class BuiltInDesktopAppCatalogTest {
             assertEquals(RuntimeCapabilities.Service.BUILTIN_UI, BuiltInDesktopAppCatalog.requiredService(target));
         }
     }
+    @Test public void windowedDesktopIsAnIndependentHostNotItsOwnClient() throws Exception {
+        var host = BuiltInDesktopAppCatalog.findComponent(ComposedDesktopActivity.class.getName());
+        assertNotNull(host);
+        assertEquals(RuntimeCapabilities.Service.SHELL, BuiltInDesktopAppCatalog.requiredService(host.launchTarget));
+        assertFalse(BuiltInDesktopAppCatalog.launcherEntries().contains(host));
+        assertFalse(BuiltInDesktopAppCatalog.searchEntries().contains(host));
+        var app = TestManifest.application();
+        for (var type : java.util.List.of(ComposedDesktopActivity.class, X11Activity.class, WaylandActivity.class,
+                CommandConsoleActivity.class, AndroidWindowDropActivity.class, AndroidActivityRelayActivity.class)) {
+            var activity = TestManifest.child(app, "activity", "." + type.getSimpleName());
+            TestManifest.assertAttribute(activity, "exported", "true");
+            TestManifest.assertAttribute(activity, "permission", "android.permission.SET_ACTIVITY_WATCHER");
+        }
+    }
+
     @Test public void viewerIsAnOrdinaryLaunchableMultiWindowTool() {
         final var viewer = BuiltInDesktopAppCatalog.findComponent(DisplayViewerActivity.class.getName());
         assertNotNull(viewer);

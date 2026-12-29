@@ -313,7 +313,9 @@ public final class AndroidWindowTest {
                     }
                     void cancel() { allowed = false; }
                 }
-                """ + "static " + RuntimeSourceFixture.nestedClass("AndroidWindow", "AndroidWindow")
+                """ + "static " + RuntimeSourceFixture.nestedClass("ApplicationWindow", "ApplicationWindow")
+                        .replace("Consumer<", "java.util.function.Consumer<")
+                    + "static " + RuntimeSourceFixture.nestedClass("AndroidWindow", "AndroidWindow")
                         .replace("Consumer<", "java.util.function.Consumer<")
                         .replace("ByteBuffer batch", "java.nio.ByteBuffer batch") + """
                 static final List<Throwable> errors = new ArrayList<>();

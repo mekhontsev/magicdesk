@@ -20,7 +20,7 @@ final class AndroidUiAutomation implements AutoCloseable {
             case "input.key_chord": {
                 final boolean single = operation.equals("send_key");
                 final int display = single && !args.has("displayId")
-                        ? DesktopRuntimeBridge.requireSingleDesktopDisplay() : AutomationJsonArguments.requiredInt(args, "displayId");
+                        ? AutomationWorkspaces.single() : AutomationJsonArguments.requiredInt(args, "displayId");
                 final String key = single ? args.getString("keyCode").toUpperCase(java.util.Locale.ROOT) : null;
                 DisplayOperations.sendKeys(display, AutomationInputSequence.keyCodes(
                         single ? new org.json.JSONArray().put(key) : args.getJSONArray("keys")));

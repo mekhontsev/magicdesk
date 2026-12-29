@@ -14,6 +14,7 @@ public final class ApplicationEntryLauncherTest {
                     int displayId = 7; boolean desktop;
                     void requireCurrent(java.util.function.IntPredicate active) { }
                 }
+                static class DesktopEngine { static boolean has(int id) { return false; } }
                 static class DesktopRuntimeBridge {
                     static boolean hasWorkspace(int id) { return false; }
                     static DesktopActivityLaunchResult.Completion pending;

@@ -58,7 +58,7 @@ final class DesktopUiGateway {
         // Global keyboard focus can be on another display. A sole visible Start
         // still owns its local controls; multiple unfocused windows are ambiguous.
         if (!ambiguous && visible != null) { return visible; }
-        final DesktopShellActivity desktop = usableDesktop(displayId, false);
+        final DesktopShellActivity desktop = windowHost(displayId, false);
         return desktop != null && desktop.getCurrentDisplayId() == displayId
                 ? desktop.automationUi() : null;
     }
@@ -293,7 +293,7 @@ final class DesktopUiGateway {
     }
 
     boolean showStart(final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, true);
+        final DesktopShellActivity activity = windowHost(displayId, true);
         if (activity == null) {
             return false;
         }
@@ -331,7 +331,7 @@ final class DesktopUiGateway {
 
     void launchAutomationRequest(final DesktopLaunchRequest request, final int displayId,
             final DesktopActivityLaunchResult.Completion completion) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        final DesktopShellActivity activity = windowHost(displayId, false);
         dispatchLaunch(activity, displayId, completion, () -> activity.launchAutomationRequest(request, completion));
     }
 
@@ -375,7 +375,7 @@ final class DesktopUiGateway {
             final AppLaunchTarget target,
             final DesktopLaunchPresentation presentation,
             final int displayId, final DesktopActivityLaunchResult.Completion completion) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        final DesktopShellActivity activity = windowHost(displayId, false);
         if (activity == null
                 || application == null
                 || application.profileSerialNumber != activity.appProfile().serialNumber
@@ -750,7 +750,7 @@ final class DesktopUiGateway {
     }
 
     boolean isDesktopWindowFocused(final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        final DesktopShellActivity activity = windowHost(displayId, false);
         return activity != null
                 && activity.getCurrentDisplayId() == displayId
                 && activity.hasWindowFocus();
@@ -769,7 +769,7 @@ final class DesktopUiGateway {
     }
 
     private <T> T readHostUi(int displayId, java.util.function.Function<DesktopShellActivity, T> read, T unavailable) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        final DesktopShellActivity activity = windowHost(displayId, false);
         if (activity == null) return unavailable;
         return callUi(() -> isCurrentHost(activity) && !activity.isActivityUnavailable()
                 && activity.getCurrentDisplayId() == displayId ? read.apply(activity) : unavailable, unavailable);
@@ -868,6 +868,12 @@ final class DesktopUiGateway {
                 () -> activity.syncTaskbarWithSnapshot(display, workspace));
     }
 
+    private DesktopShellActivity windowHost(int displayId, boolean requirePanels) {
+        var composed = BuiltInWindowRegistry.composed(displayId, null);
+        return composed == null ? usableDesktop(displayId, requirePanels)
+                : requirePanels && composed.panels() == null ? null : composed;
+    }
+
     private DesktopShellActivity usableDesktop(final int displayId, final boolean requirePanels) {
         synchronized (mHostLock) {
             return usableDesktopLocked(displayId, requirePanels);
@@ -910,6 +916,8 @@ final class DesktopUiGateway {
 
     private boolean isCurrentHost(final DesktopShellActivity activity) {
         if (!isUsable(activity)) { return false; }
+        if (activity.composedWindows() != null)
+            return BuiltInWindowRegistry.composed(activity.getCurrentDisplayId(), null) == activity;
         synchronized (mHostLock) {
             final DesktopWorkspaceRuntime workspace = mSession.workspace(activity.getCurrentDisplayId());
             return workspace != null && workspace.host() == activity;

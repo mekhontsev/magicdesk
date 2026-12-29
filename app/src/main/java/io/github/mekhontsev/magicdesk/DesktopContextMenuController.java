@@ -256,7 +256,7 @@ final class DesktopContextMenuController {
                 UiColor.ACCENT,
                 true,
                 view -> mActivity.toggleDesktopWorkspace());
-        addSubmenuAction(R.string.window_layouts, view -> showLayouts(x, y, true));
+        if (mActivity.composedWindows() == null) addSubmenuAction(R.string.window_layouts, view -> showLayouts(x, y, true));
         addAction(
                 R.string.task_manager_title,
                 UiColor.SURFACE,
@@ -347,7 +347,7 @@ final class DesktopContextMenuController {
                 UiColor.SURFACE,
                 true,
                 view -> mActivity.addDesktopWidget());
-        addSubmenuAction(R.string.window_layouts, view -> showLayouts(x, y, false));
+        if (mActivity.composedWindows() == null) addSubmenuAction(R.string.window_layouts, view -> showLayouts(x, y, false));
         addAction(
                 R.string.action_choose_wallpaper,
                 UiColor.SURFACE,
@@ -910,20 +910,15 @@ final class DesktopContextMenuController {
     private void showArrangeMenu(final AppMenuState state) {
         prepareSubmenuTitle(mActivity.getString(R.string.action_arrange_window),
                 view -> showWindowMenu(state));
-        final GridLayout grid = new GridLayout(mActivity);
-        grid.setColumnCount(2);
-        addArrangement(grid, state, DesktopWindowAction.SNAP_LEFT,
-                R.drawable.ic_snap_left, R.string.arrange_left);
-        addArrangement(grid, state, DesktopWindowAction.SNAP_RIGHT,
-                R.drawable.ic_snap_right, R.string.arrange_right);
-        addArrangement(grid, state, DesktopWindowAction.SNAP_TOP_LEFT,
-                R.drawable.ic_snap_top_left, R.string.arrange_top_left);
-        addArrangement(grid, state, DesktopWindowAction.SNAP_TOP_RIGHT,
-                R.drawable.ic_snap_top_right, R.string.arrange_top_right);
-        addArrangement(grid, state, DesktopWindowAction.SNAP_BOTTOM_LEFT,
-                R.drawable.ic_snap_bottom_left, R.string.arrange_bottom_left);
-        addArrangement(grid, state, DesktopWindowAction.SNAP_BOTTOM_RIGHT,
-                R.drawable.ic_snap_bottom_right, R.string.arrange_bottom_right);
+        var grid = WindowArrangement.grid(mActivity, mUi, action -> {
+            mActivity.hideAllPanels();
+            mActivity.arrangeTask(state.task, action);
+        }, (button, label) -> {
+            mMenuNavigator.prefer(button);
+            mActivity.registerAutomationUiElement(button,
+                    "context.arrange." + mActivity.getResources().getResourceEntryName(label),
+                    "button", mActivity.getString(label));
+        });
         mPanel.addView(grid, new LinearLayout.LayoutParams(-1, -2));
         positionAndShow(state.x, state.y);
     }
@@ -963,26 +958,6 @@ final class DesktopContextMenuController {
             if (choice != current) mActivity.setWallpaperFit(choice);
             done.run();
         });
-    }
-
-    private void addArrangement(final GridLayout grid, final AppMenuState state,
-            final DesktopWindowAction arrangement, final int icon, final int label) {
-        final ImageButton button = mUi.menuIconButton(icon, label);
-        button.setTooltipText(mActivity.getString(label));
-        button.setOnClickListener(view -> {
-            mActivity.hideAllPanels();
-            mActivity.arrangeTask(state.task, arrangement);
-        });
-        final GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-        params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-        params.width = 0;
-        params.height = dp(56);
-        params.setMargins(dp(2), dp(2), dp(2), dp(2));
-        grid.addView(button, params);
-        mMenuNavigator.prefer(button);
-        mActivity.registerAutomationUiElement(button,
-                "context.arrange." + mActivity.getResources().getResourceEntryName(label),
-                "button", mActivity.getString(label));
     }
 
     private void launchApp(AppMenuState state, DesktopLaunchPresentation presentation) {

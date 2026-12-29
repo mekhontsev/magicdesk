@@ -58,7 +58,9 @@ public final class DesktopPanelHostLaunchTest {
 
     private static void verify(String body) throws Exception {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
-            static class DesktopChromeActivity {}
+            static class android { static class app { static class Activity {} } }
+            static class DesktopChromeActivity extends android.app.Activity {}
+            boolean mLocal;
             static class WindowManager {}
             static class IBinder {}
             static class Log { static void w(String tag, String message) {} }
@@ -81,7 +83,7 @@ public final class DesktopPanelHostLaunchTest {
             }
             boolean mReleased, mClearingHost;
             HostLaunch mPendingHostLaunch;
-            DesktopChromeActivity mHostActivity;
+            android.app.Activity mHostActivity;
             WindowManager mWindowManager;
             IBinder mWindowToken;
             static class Child { void close() {} }

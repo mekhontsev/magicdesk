@@ -18,6 +18,7 @@ final class ToolApplications {
             case "app_profiles" -> AppPresentationSettingsActivity.createIntent(context);
             case "diagnostics" -> DiagnosticsActivity.createIntent(context);
             case "activity_explorer" -> ActivityExplorerActivity.createIntent(context);
+            case "composed_desktop" -> new Intent(context, ComposedDesktopActivity.class);
             case "display_viewer" -> DisplayViewerActivity.createIntent(context);
             case "graphics" -> GraphicalSessionsActivity.createIntent(context);
             case "linux_install" -> LinuxInstallActivity.createIntent(context);
@@ -42,6 +43,35 @@ final class ToolApplications {
         if (entry == null) { throw new IllegalArgumentException("unknown built-in application"); }
         RuntimeCapabilities.current(context).require(context,
                 BuiltInDesktopAppCatalog.requiredService(entry.launchTarget));
+        if (component.getClassName().equals(ComposedDesktopActivity.class.getName())) {
+            if (target.desktop) throw new IllegalArgumentException("Select an independent display");
+            TaskCommandQueue.execute(() -> {
+                try {
+                    var display = DesktopDisplayCatalog.require(target.displayId, uniqueId);
+                    if (!display.canHostDesktop && !display.requiresPortableDesktop)
+                        throw new IllegalStateException("Select a public display");
+                    if (DesktopRuntimeBridge.hasWorkspace(display.id))
+                        throw new IllegalStateException("Display already has a managed desktop");
+                    ComposedDesktopActivity.show(context, intent, entry.launchTarget, display, presentation, callback);
+                } catch (java.io.IOException | RuntimeException error) {
+                    BuiltInWindowLauncher.complete(context, callback, error);
+                }
+            });
+            return;
+        }
+        var host = target.desktop ? BuiltInWindowRegistry.composed(target.displayId, uniqueId)
+                : context instanceof ComposedDesktopActivity local && local.getCurrentDisplayId() == target.displayId
+                        && local.composedWindows() != null ? local : null;
+        if (host != null) {
+            var policy = presentation == null ? DesktopLaunchPresentation.automatic() : presentation;
+            host.runOnUiThread(() -> host.composedWindows().openBuiltIn(intent, host.getString(entry.fallbackLabelResId),
+                    policy, result -> {
+                        if (result.succeeded()) RecentApplications.recordBuiltIn(host, intent, entry.launchTarget,
+                                RecentLaunchScope.DESKTOP);
+                        BuiltInWindowLauncher.complete(context, callback, result.succeeded() ? null : result.asException());
+                    }));
+            return;
+        }
         BuiltInWindowLauncher.launch(context, intent, entry.launchTarget, target, uniqueId, presentation, callback);
     }
 

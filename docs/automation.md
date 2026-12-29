@@ -727,8 +727,9 @@ unfocused registered windows are not selected arbitrarily.
 ## Display Preparation
 
 `get_state.workspaces` contains one record per admitted workspace. Each record
-has a residency `id`, `displayId`, `outputDisplayId`, `active`, `starting`,
-`hostTaskId`, `controlsInput`, and its local `ui` snapshot. The IDs remain
+has a residency `id`, `engine`, `displayId`, `outputDisplayId`, `active`, `starting`,
+`hostTaskId`, `controlsInput`, and its local `ui` snapshot. A MagicDesk workspace
+exists for the lifetime of its window host. For System, the IDs remain
 available during preparation before host registration. The residency ID survives
 host recreation, not Close. A `target` contains `workspaceDisplayId` and an
 `output` object with `displayId`, `kind`, `profileKey`, and `activationSource`.
@@ -796,7 +797,7 @@ independent keyguard-exempt creation permission using the same unknown/error con
 `canHostDesktop=false` rejects only direct managed Desktop startup, not ordinary
 tool placement or Viewer output. In particular, untrusted public displays may
 accept a privileged Viewer launch but cannot host organizer-created task areas.
-`start_desktop(displayId=...)` uses the portable launcher when
+`start_desktop(displayId=..., engine="system")` uses the portable launcher when
 `requiresPortableDesktop=true`; `portable=true` explicitly requests it on other
 outputs and requires `displayId`. It keeps the existing output Viewer, otherwise selects
 an unassigned owned virtual source of the same resolution with the fewest managed
@@ -866,6 +867,13 @@ keyboard addressing. Commands neither acquire focus nor redirect keys.
   It first closes any session on that display, releases its selected input and
   waits for window transitions.
   Then wait for `display_absent`; a removal request is not a display-loss event.
+- `start_desktop(displayId, engine="magicdesk")` opens Windowed desktop
+  directly or, with `portable=true`, in a Viewer. With an explicit display
+  and no engine, the live desktop wins, then the panel preference. Select
+  `system` explicitly when testing WMShell. Use `desktop_active` and
+  `desktop_inactive` for both. When a window is still open, closing a
+  MagicDesk workspace requests confirmation. Inspect `confirmationRequired`.
+  Close the windows first for unattended cleanup.
 - `open_builtin(builtin="display_viewer", displayId, placement, viewer)` uses
   the ordinary built-in launch command. The optional `viewer` object contains
   `sourceDisplayId`, `mode` and `immersive`; it is rejected for other built-ins.
@@ -1108,7 +1116,7 @@ disconnects clients without waiting for their confirmation.
 These operations do not require Desktop. Android focus, arrangement and closure
 continue to use `focus_task`, `arrange_task` and `close_task` with the host task ID.
 `set_task_state` explicitly sets fullscreen, work-area maximization or concealment
-on an existing managed task through the same catalog gateway as Linux panels.
+on either desktop through the same catalog gateway as Linux panels.
 It returns acceptance; `wait_for_state` confirms actual state. No command starts
 Desktop implicitly, and CLI commands come from the same schema and executor.
 
@@ -1162,6 +1170,21 @@ The same `arrange_task` command accepts `left`, `right`, `top_left`, `top_right`
 These use the Desktop work area, excluding the taskbar and system insets;
 Android still enforces application minimum sizes. `restore` returns to the
 pre-snap window geometry. MCP and the generated CLI share these arrangements.
+
+On Windowed desktop, use `launch_app`, `open_builtin` or an application
+entry with `placement="desktop"` and the workspace display ID. A transfer of
+an existing single-instance app can require confirmation. `list_tasks` reports
+the Android task ID once, with the frame's display, pixel bounds, focus,
+`contentBounds`, `arrangement` and `minimized` state. `sourceDisplayId` identifies the private
+application display for health checks. Android may omit private displays from
+accessibility inspection. Use `capture_screenshot(taskId)` for the client and
+the workspace's `contentBounds` for gestures; keyboard input goes to the
+focused frame. Use `focus_task`, `close_task`,
+`set_window_bounds`, `show_desktop` and task waits as on System. Here
+`arrange_task` distinguishes `maximize` (keep the title bar), `fullscreen`,
+`minimize` and `restore`. Raw `set_window_mode` and `move_task` cannot
+reconfigure the private display. Closing a borrowed window returns its task;
+wait for absence on the workspace, not necessarily global task termination.
 
 Commands with input, content, or shell permissions include:
 

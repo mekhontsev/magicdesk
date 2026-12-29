@@ -43,6 +43,7 @@ final class DesktopSessionController {
         }
         RuntimeCapabilities.requireDesktop();
         target.requireSupportedBinding();
+        DesktopEngine.requireSystemDestination(target.workspaceDisplayId);
         final DesktopDisplayTarget preparedTarget =
                 DisplayProfileController.prepareTarget(
                         MagicDeskApplication.applicationContext(), target);

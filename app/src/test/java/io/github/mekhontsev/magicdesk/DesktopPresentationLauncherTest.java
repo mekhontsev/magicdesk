@@ -80,7 +80,7 @@ public final class DesktopPresentationLauncherTest {
                 start(); start();
                 check(DesktopOperations.starts == 1 && DisplayOperations.created == 0, "repeat did not join launch");
                 check(DesktopOperations.source == retained, "replaced current attachment with emptier source");
-                DesktopPresentationLauncher.start(new Context(), new DesktopDisplayInfo(4), callback);
+                DesktopPresentationLauncher.start(new Context(), new DesktopDisplayInfo(4), DesktopEngine.SYSTEM, callback);
                 check(ids.get(0) == -1 && errors.get(0) != null, "concurrent launch was accepted");
                 complete(true);
                 check(ids.equals(List.of(-1, 5, 5)) && errors.get(1) == null && errors.get(2) == null,
@@ -112,21 +112,103 @@ public final class DesktopPresentationLauncherTest {
                 """);
     }
 
+    @Test public void currentAttachmentCannotBeTakenOverByAnotherEngine() throws Exception {
+        verify("""
+                var existing = source(5, 144);
+                BuiltInWindowRegistry.windows.add(5);
+                DisplayPresentations.outputs.put(3, new DisplayPresentations.Session(existing));
+                start();
+                check(errors.get(0) != null && DesktopOperations.starts == 0 && DisplayPresentations.opens == 0,
+                        "managed startup replaced a windowed host");
+                output.requiresPortableDesktop = true;
+                check(DesktopEngine.SYSTEM.requiresPortable(output, false)
+                        && !DesktopEngine.MAGICDESK.requiresPortable(output, false)
+                        && DesktopEngine.MAGICDESK.requiresPortable(output, true), "confused frame and output policy");
+                """);
+    }
+
+    @Test public void portableUsesTheChosenOwnerAndDoesNotBorrowOtherDesktops() throws Exception {
+        verify("""
+                var context = new Context();
+                check(DesktopEngine.preferred(context, output) == DesktopEngine.SYSTEM, "changed default");
+                DesktopEngine.MAGICDESK.remember(context, output);
+                check(DesktopEngine.preferred(context, output) == DesktopEngine.MAGICDESK, "lost choice");
+                var system = source(4, 160);
+                check(DesktopEngine.preferred(context, system) == DesktopEngine.SYSTEM, "choice leaked");
+                RuntimeCapabilities.supported = false;
+                check(DesktopEngine.preferred(context, system) == DesktopEngine.MAGICDESK, "old SDK chose managed");
+                DesktopRuntimeBridge.active.add(4);
+                var other = source(5, 144);
+                DisplayProfileStore.origins.put(other.uniqueId, "origin:3");
+                BuiltInWindowRegistry.windows.add(5);
+                var parked = source(6, 160);
+                BuiltInWindowRegistry.windows.add(6);
+                DisplayPresentations.parked = parked;
+                DesktopPresentationLauncher.start(context, output, DesktopEngine.MAGICDESK, callback);
+                check(DesktopPresentationLauncher.startingFor(output) && !DesktopPresentationLauncher.startingFor(parked),
+                        "launcher changed the current output to its source");
+                start();
+                check(ids.equals(List.of(-1)) && errors.get(0) != null, "different engines joined");
+                check(ToolApplications.display == 6 && TaskRepository.reads == 0 && DesktopOperations.starts == 0,
+                        "used managed tasks or created another desktop");
+                check(DisplayPresentations.opens == 0, "viewer opened before shell was ready");
+                ToolApplications.opened.onComplete(null);
+                check(!DesktopPresentationLauncher.startingFor(output), "finished launch kept output reserved");
+                var live = DesktopEngine.visible(output, Set.of(4));
+                check(live.source() == parked && live.engine() == DesktopEngine.MAGICDESK, "wrong command target");
+                check(DesktopEngine.visible(output, Set.of(3, 4)).source() == parked, "viewer covered direct host");
+                DisplayPresentations.outputs.clear();
+                check(DesktopEngine.visible(output, Set.of(3, 4)).source() == output, "direct workspace lost");
+                check(DesktopEngine.visible(output, Set.of(4)) == null, "detached viewer still owned output");
+                RuntimeCapabilities.supported = true;
+                start();
+                check(DesktopOperations.source != parked && ToolApplications.display == 6, "managed stole windowed");
+                complete(true);
+                check(DesktopEngine.preferred(context, system) == DesktopEngine.SYSTEM, "SDK fallback persisted");
+                """);
+    }
+
     private static void verify(String body) throws Exception {
         RuntimeSourceFixture.verify("""
-                static class Context { Context getApplicationContext() { return this; } }
+                static class Context {
+                    static final int MODE_PRIVATE = 0;
+                    Map<String,Boolean> choices = new HashMap<>();
+                    String getString(int resource) { return String.valueOf(resource); }
+                    Context getApplicationContext() { return this; }
+                    Context getSharedPreferences(String name, int mode) { return this; }
+                    Context edit() { return this; }
+                    Context putBoolean(String key, boolean value) { choices.put(key, value); return this; }
+                    void apply() {}
+                    boolean getBoolean(String key, boolean fallback) { return choices.getOrDefault(key, fallback); }
+                }
+                static class R { static class string { static int desktop_engine_system, app_name, display_desktop_active, display_no_desktop; } }
+                static class Build { static class VERSION { static int SDK_INT = 35; } }
+                static class BuiltInWindowRegistry {
+                    static Set<Integer> windows = new HashSet<>();
+                    static Object composed(int id, String key) { return windows.contains(id) ? id : null; }
+                }
+                static class ToolLaunchTarget { static int display(int id) { return id; } }
+                static class ToolApplications {
+                    static int display;
+                    static BuiltInWindowLauncher.Callback opened;
+                    static String intent(Context context, String name) { return name; }
+                    static void open(Context c, String name, int id, String key, BuiltInWindowLauncher.Callback callback) {
+                        display = id; opened = callback;
+                    }
+                }
                 static class Handler { Handler(Object looper) {} void post(Runnable r) { r.run(); } }
                 static class Looper { static Object getMainLooper() { return null; } }
                 static class DisplayMetrics { static final int DENSITY_DEVICE_STABLE = 420; }
                 static class TaskCommandQueue { static void execute(Runnable r) { r.run(); } }
                 static class RuntimeCapabilities {
                     static boolean supported = true;
+                    static boolean allowsDesktop(int sdk) { return supported; }
                     static void requireDesktop() { if (!supported) throw new IllegalStateException("API 35 required"); }
                 }
                 static class DesktopDisplayInfo {
                     int id, width = 1280, height = 720, densityDpi = 160;
                     String uniqueId, source = "virtual";
-                    boolean owned = true, canHostDesktop = true, secure;
+                    boolean owned = true, canHostDesktop = true, secure, requiresPortableDesktop;
                     DesktopDisplayInfo(int id) { this.id = id; uniqueId = "display:" + id; }
                 }
                 static class DesktopDisplayCatalog {
@@ -191,7 +273,11 @@ public final class DesktopPresentationLauncherTest {
                     }
                 }
                 static class DisplayPresentations {
-                    static class Session { DesktopDisplayInfo source; Session(DesktopDisplayInfo d) { source = d; } }
+                    static DesktopDisplayInfo parked;
+                    static DesktopDisplayInfo parkedFor(DesktopDisplayInfo d) { return parked; }
+                    static Session forSource(int id) { return null; }
+                    static void showForSource(int id, BuiltInWindowLauncher.Callback cb) { cb.onComplete(null); }
+                    static class Session { DesktopDisplayInfo source, output = Fixture.output; Session(DesktopDisplayInfo d) { source = d; } }
                     static Map<Integer, Session> outputs = new HashMap<>();
                     static Set<Integer> rejected = new HashSet<>();
                     static Session forOutput(int id) { return outputs.get(id); }
@@ -220,7 +306,7 @@ public final class DesktopPresentationLauncherTest {
                         starts++; source = d; pending = callback; return true;
                     }
                 }
-                static class ShellAccess { static String usefulMessage(Throwable e) { return e.getMessage(); } }
+                static class ShellAccess { static boolean isReady() { return true; } static String usefulMessage(Throwable e) { return e.getMessage(); } }
                 static DesktopDisplayInfo source(int id, int dpi) {
                     var d = new DesktopDisplayInfo(id); d.densityDpi = dpi; DesktopDisplayCatalog.displays.put(id, d); return d;
                 }
@@ -228,7 +314,7 @@ public final class DesktopPresentationLauncherTest {
                 static TaskRepository.Snapshot snapshot(Task... tasks) {
                     return new TaskRepository.Snapshot(List.of(tasks), true, "");
                 }
-                static void start() { DesktopPresentationLauncher.start(new Context(), output, callback); }
+                static void start() { DesktopPresentationLauncher.start(new Context(), output, DesktopEngine.SYSTEM, callback); }
                 static void complete(boolean success) {
                     var r = new Result(); r.success = success; DesktopOperations.pending.accept(r);
                 }
@@ -242,6 +328,7 @@ public final class DesktopPresentationLauncherTest {
                     output = new DesktopDisplayInfo(3); output.source = "wired"; output.owned = false;
                     DesktopDisplayCatalog.displays.put(3, output);
                 """ + body + "\n}\nstatic "
-                + RuntimeSourceFixture.nestedClass("DesktopPresentationLauncher", "DesktopPresentationLauncher"));
+                + RuntimeSourceFixture.nestedClass("DesktopPresentationLauncher", "DesktopPresentationLauncher")
+                + RuntimeSourceFixture.nestedClass("DesktopEngine", "DesktopEngine"));
     }
 }

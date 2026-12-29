@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">システム</string>
+    <string name="composed_desktop">ウィンドウデスクトップ</string>
+    <string name="window_minimize">最小化</string>
+    <string name="window_maximize">最大化</string>
+    <string name="window_resize">サイズ変更</string>
+    <string name="workspace_confirm_close">デスクトップとウィンドウを閉じますか？移動したタスクは元の画面に戻ります。</string>
+</resources>

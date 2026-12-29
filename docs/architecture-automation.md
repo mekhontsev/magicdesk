@@ -310,8 +310,9 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   lifecycle: Android task handoff may instantiate the relay Activity twice, but
   only the first instance can execute the payload. Claimed tokens remain in the
   same bounded store without retaining their Intent payload. The exported
-  relay Activity requires `MANAGE_ACTIVITY_TASKS`, so only the same privileged
-  task-launch boundary can consume those one-shot ids. Broadcast and service
+  relay Activity requires the same platform signature permission as other
+  shared tools (`SET_ACTIVITY_WATCHER`). Ordinary applications cannot consume
+  those one-shot ids. Broadcast and service
   starts require the shell grant because they have no visible UI.
 - `AndroidLaunchSpec` keeps the task's semantic target separate from the
   Activity used to execute a launch. `AppTaskController` derives task reuse

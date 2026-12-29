@@ -265,6 +265,7 @@ final class PhoneControlPanelController {
         mTermux.setOnClickListener(view -> mActions.showTermuxInfo());
         mDesktop = integrationButton(R.string.control_desktop_title);
         mDesktop.setOnClickListener(view -> mActions.showDesktopInfo());
+        if (!RuntimeCapabilities.supportsDesktop(android.os.Build.VERSION.SDK_INT)) mDesktop.setVisibility(View.GONE);
         integrations.addView(mRuntime, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         integrations.addView(mTermux, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         integrations.addView(mDesktop, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));

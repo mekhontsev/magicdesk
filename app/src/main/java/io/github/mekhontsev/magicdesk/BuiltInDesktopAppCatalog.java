@@ -134,6 +134,9 @@ final class BuiltInDesktopAppCatalog {
             AppLaunchTarget.explicit(PACKAGE_NAME, UserPromptActivity.class.getName(), ""),
             R.string.script_dialog, false, true, false, false,
             new RelativeWindowBounds(5000, 5000, 4000, 5500));
+    private static final Entry COMPOSED_DESKTOP = new Entry(
+            AppLaunchTarget.explicit(PACKAGE_NAME, ComposedDesktopActivity.class.getName(), ""),
+            R.string.composed_desktop, false, false, false, false, null);
     private static final Entry DISPLAY_VIEWER = new Entry(
             AppLaunchTarget.explicit(PACKAGE_NAME, DisplayViewerActivity.class.getName(), ""),
             R.string.display_viewer, true, true, true, true,
@@ -165,7 +168,7 @@ final class BuiltInDesktopAppCatalog {
                     LOG_VIEWER,
                     GUEST_ACTIVITY,
                     ACTIVITY_EXPLORER,
-                    USER_PROMPT, DISPLAY_VIEWER, GRAPHICS, LINUX_INSTALL, X11_WINDOW, WAYLAND_WINDOW));
+                    USER_PROMPT, COMPOSED_DESKTOP, DISPLAY_VIEWER, GRAPHICS, LINUX_INSTALL, X11_WINDOW, WAYLAND_WINDOW));
 
     private BuiltInDesktopAppCatalog() {
     }
@@ -227,7 +230,7 @@ final class BuiltInDesktopAppCatalog {
     static List<Entry> searchEntries() {
         final List<Entry> result = new ArrayList<>();
         for (final Entry entry : ENTRIES) {
-            if (entry != LOG_VIEWER && entry != GUEST_ACTIVITY && entry != USER_PROMPT
+            if (entry != COMPOSED_DESKTOP && entry != LOG_VIEWER && entry != GUEST_ACTIVITY && entry != USER_PROMPT
                     && entry != X11_WINDOW && entry != WAYLAND_WINDOW) {
                 result.add(entry);
             }
@@ -282,7 +285,7 @@ final class BuiltInDesktopAppCatalog {
         // These tools operate on shared privileged storage, tasks or displays.
         // Terminal/X11 hosts can also present an already retained session.
         return entry == FILES || entry == APP_PRESENTATION_SETTINGS || entry == TASK_MANAGER
-                || entry == LOG_VIEWER || entry == DISPLAY_VIEWER
+                || entry == LOG_VIEWER || entry == DISPLAY_VIEWER || entry == COMPOSED_DESKTOP
                 ? RuntimeCapabilities.Service.SHELL : RuntimeCapabilities.Service.BUILTIN_UI;
     }
 

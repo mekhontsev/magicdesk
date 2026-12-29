@@ -154,6 +154,29 @@ final class BuiltInWindowRegistry {
                 app.fullscreenReason, icon, app.launchTarget).withReference(identity);
     }
 
+    static java.util.List<ComposedWorkspace> composedWorkspaces() {
+        var result = new java.util.ArrayList<ComposedWorkspace>();
+        synchronized (WINDOWS) {
+            for (var reference : WINDOWS) {
+                if (reference.get() instanceof ComposedDesktopActivity host && !host.isDestroyed()
+                        && !host.isFinishing() && host.composedWindows() != null) result.add(host.composedWindows());
+            }
+        }
+        return result;
+    }
+
+    static ComposedDesktopActivity composed(int id, String uniqueId) {
+        synchronized (WINDOWS) {
+            for (var reference : WINDOWS) {
+                if (!(reference.get() instanceof ComposedDesktopActivity host)
+                        || host.isDestroyed() || host.isFinishing() || host.composedWindows() == null) continue;
+                var output = host.composedWindows().output;
+                if (output.id == id && (uniqueId == null || uniqueId.equals(output.uniqueId))) return host;
+            }
+        }
+        return null;
+    }
+
     static boolean needsSeparateTask(final AppLaunchTarget target, final int displayId) {
         boolean otherDisplay = false;
         synchronized (WINDOWS) {
@@ -190,8 +213,8 @@ final class BuiltInWindowRegistry {
                 Activity activity = reference.get();
                 if (activity != null && !activity.isDestroyed() && !activity.isFinishing()
                         && activity.getDisplay() != null && activity.getDisplay().getDisplayId() == displayId
-                        && activity instanceof HostedWindowPresentation.ContentHost host && host.wholeDesktopViewer()
-                        && host.hostedSurface() != null) candidates.add(activity);
+                        && activity instanceof HostedKeyboardShortcuts.Host host
+                        && host.acceptsHostedShortcuts()) candidates.add(activity);
             }
         }
         if (candidates.isEmpty()) return null;
@@ -202,12 +225,12 @@ final class BuiltInWindowRegistry {
                     if (activity.getTaskId() == task.taskId && activity.getPackageName().equals(task.packageName)
                             && AppProfile.current(activity).owns(task.userId)
                             && activity.getComponentName().flattenToShortString().equals(task.topActivityName))
-                        return ((HostedWindowPresentation.ContentHost) activity).hostedSurface().keyboardShortcuts();
+                        return ((HostedKeyboardShortcuts.Host) activity).keyboardShortcuts();
                 }
                 return null;
             }
         } catch (java.io.IOException error) {
-            CompatibilityDiagnostics.record("INPUT-HOSTED-001", "Could not resolve Linux keyboard target",
+            CompatibilityDiagnostics.record("INPUT-HOSTED-001", "Could not resolve hosted keyboard target",
                     ShellAccess.usefulMessage(error), error);
         }
         return null;

@@ -428,7 +428,13 @@ public final class PhoneControlPanelControllerTest {
                     static DesktopDisplayInfo output;
                     static void show(Object activity, DesktopDisplayInfo d, DesktopDisplayInfo[] catalog) { output = d; }
                 }
-                static class Actions { DesktopDisplayInfo output; void startPortableDesktop(DesktopDisplayInfo d) { output = d; } }
+                enum DesktopEngine { SYSTEM, MAGICDESK }
+                static class Actions {
+                    DesktopDisplayInfo output; DesktopEngine selected;
+                    void startDesktop(DesktopDisplayInfo d, DesktopEngine engine, boolean portable) {
+                        check(portable, "started a direct desktop"); output = d; selected = engine;
+                    }
+                }
                 Object mActivity = new Object();
                 Actions mActions = new Actions();
                 Button mShowDisplay = new Button(), mStopShowing = new Button(), mPortable = new Button();
@@ -439,26 +445,30 @@ public final class PhoneControlPanelControllerTest {
                 public static void verify() {
                     Fixture f = new Fixture();
                     var source = f.mDisplays[0]; var output = f.mDisplays[1];
-                    f.renderPresentationActions(output, true, 35);
+                    f.renderPresentationActions(output, true, false, DesktopEngine.SYSTEM);
                     check(f.mShowDisplay.enabled && f.mStopShowing.enabled && f.mPortable.enabled, "missing direct actions");
                     f.mShowDisplay.action.run(); f.mStopShowing.action.run(); f.mPortable.action.run();
                     check(DisplaySourceDialog.output == output && f.mActions.output == output,
                             "presentation action used source instead of selected output");
                     check(DisplayPresentations.detached == DisplayPresentations.active, "stopped another presentation");
-                    f.renderPresentationActions(source, true, 35);
+                    f.renderPresentationActions(source, true, false, DesktopEngine.SYSTEM);
                     check(!f.mStopShowing.enabled && f.mStopShowing.visibility == View.VISIBLE,
                             "unavailable Stop showing must stay visible but disabled");
                     check(!f.mPortable.enabled, "portable action enabled for a direct virtual source");
-                    f.renderPresentationActions(output, true, 34);
-                    check(f.mShowDisplay.enabled && f.mStopShowing.enabled && !f.mPortable.enabled,
-                            "ordinary Viewer actions required Desktop SDK");
-                    f.renderPresentationActions(output, false, 35);
+                    f.renderPresentationActions(output, true, false, DesktopEngine.MAGICDESK);
+                    check(f.mShowDisplay.enabled && f.mStopShowing.enabled && f.mPortable.enabled,
+                            "windowed viewer required managed Desktop");
+                    f.mPortable.action.run();
+                    check(f.mActions.selected == DesktopEngine.MAGICDESK, "lost engine");
+                    f.renderPresentationActions(output, true, true, DesktopEngine.MAGICDESK);
+                    check(!f.mPortable.enabled && f.mStopShowing.enabled, "portable replaced an active desktop");
+                    f.renderPresentationActions(output, false, false, DesktopEngine.SYSTEM);
                     check(!f.mShowDisplay.enabled && !f.mStopShowing.enabled && !f.mPortable.enabled, "busy/unavailable actions enabled");
-                    f.renderPresentationActions(null, false, 35);
+                    f.renderPresentationActions(null, false, false, DesktopEngine.SYSTEM);
                     check(!f.mStopShowing.enabled && f.mStopShowing.visibility == View.VISIBLE,
                             "empty selection changed the action grid");
                     f.mDisplays = new DesktopDisplayInfo[]{output};
-                    f.renderPresentationActions(output, true, 35);
+                    f.renderPresentationActions(output, true, false, DesktopEngine.SYSTEM);
                     check(!f.mShowDisplay.enabled, "Show offered a nonexistent source");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayTableView", "renderPresentationActions"));
@@ -506,7 +516,7 @@ public final class PhoneControlPanelControllerTest {
         final String render = RuntimeSourceFixture.methods("DisplayTableView", "render");
         assertTrue(render.contains("reconcileRows()"));
         assertTrue(render.contains("newlyAvailableDisplay(mDisplays, next)"));
-        assertTrue(render.contains("mSelectedDisplay = added != null ? added : selectedDisplay("));
+        assertTrue(render.contains("mSelectedDisplay = selectAdded ? added : selectedDisplay("));
         assertTrue(render.contains("mRows.check(checkedId)"));
         assertTrue(render.contains("renderCommands(mSelectedDisplay, desktops, shellReady, busy, outputAvailable)"));
         assertFalse(render.contains("button("));
@@ -531,12 +541,21 @@ public final class PhoneControlPanelControllerTest {
                 static class DesktopDisplayInfo {
                     final int id;
                     final String uniqueId, name;
+                    boolean owned;
                     DesktopDisplayInfo(int id, String uid, String name) {
                         this.id = id; uniqueId = uid; this.name = name;
                     }
                     boolean isBuiltIn() { return id == 0; }
                 }
                 static class TaskRepository { static class Snapshot { } }
+                static class DesktopPresentationLauncher {
+                    static DesktopDisplayInfo output;
+                    static boolean startingFor(DesktopDisplayInfo d) { return d == output; }
+                }
+                static class DisplayPresentations {
+                    static int source = -1;
+                    static Object forSource(int id) { return id == source ? "attached" : null; }
+                }
                 static class View {
                     static final int NO_ID = -1, VISIBLE = 0, GONE = 8;
                     static int nextId;
@@ -659,6 +678,20 @@ public final class PhoneControlPanelControllerTest {
                     f.render(new DesktopDisplayInfo[]{phone, replacement}, Set.of(), false, false, false, null);
                     f.mRows.check(f.mRows.getChildAt(1).id);
                     check(f.mSelectedDisplay == phone && f.commandDisplay == phone, "app-only row cannot be selected");
+                    var backing = new DesktopDisplayInfo(12, "portable", "Backing");
+                    backing.owned = true;
+                    DesktopPresentationLauncher.output = phone;
+                    f.render(new DesktopDisplayInfo[]{phone, backing}, Set.of(), true, true, false, null);
+                    check(f.mSelectedDisplay == phone, "portable creation took selection from its output");
+                    DesktopPresentationLauncher.output = null;
+                    f.render(new DesktopDisplayInfo[]{phone}, Set.of(), true, false, false, null);
+                    DisplayPresentations.source = backing.id;
+                    f.render(new DesktopDisplayInfo[]{phone, backing}, Set.of(), true, false, false, null);
+                    check(f.commandDisplay == phone, "late catalog selected the attached source");
+                    DisplayPresentations.source = -1;
+                    f.render(new DesktopDisplayInfo[]{phone}, Set.of(), true, false, false, null);
+                    f.render(new DesktopDisplayInfo[]{phone, backing}, Set.of(), true, false, false, null);
+                    check(f.commandDisplay == backing, "explicit creation stopped selecting the new display");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayTableView", "render", "reconcileRows", "selectDisplay",
                         "sameDisplay", "orderedDisplays", "newlyAvailableDisplay", "selectedDisplay"));

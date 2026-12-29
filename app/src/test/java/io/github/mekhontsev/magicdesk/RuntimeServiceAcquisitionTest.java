@@ -68,7 +68,7 @@ public final class RuntimeServiceAcquisitionTest {
                 static Values load(){return new Values();}
             }
             static class Log {static void w(String tag,String message,Throwable error){}}
-            static class ControlActivity {static void refreshInputState(){}}
+            static class ControlActivity {static void refreshPanel(){}}
             static class MagicDeskTouchpadActivity {static void refreshInputControls(){}}
             static class DesktopOperations {static void updateProjectionState(){}}
             static class DesktopSessionWakeLock {

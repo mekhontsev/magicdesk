@@ -3,8 +3,28 @@ package io.github.mekhontsev.magicdesk;
 final class DesktopShortcutActions {
     private DesktopShortcutActions() {}
 
+    static DesktopWindowAction windowAction(KeyboardShortcutStateMachine.Action action) {
+        return switch (action) {
+            case CLOSE -> DesktopWindowAction.CLOSE;
+            case FULLSCREEN -> DesktopWindowAction.FULLSCREEN;
+            case RESTORE -> DesktopWindowAction.RESTORE;
+            case SNAP_LEFT -> DesktopWindowAction.SNAP_LEFT;
+            case SNAP_RIGHT -> DesktopWindowAction.SNAP_RIGHT;
+            case SNAP_TOP_LEFT -> DesktopWindowAction.SNAP_TOP_LEFT;
+            case SNAP_TOP_RIGHT -> DesktopWindowAction.SNAP_TOP_RIGHT;
+            case SNAP_BOTTOM_LEFT -> DesktopWindowAction.SNAP_BOTTOM_LEFT;
+            case SNAP_BOTTOM_RIGHT -> DesktopWindowAction.SNAP_BOTTOM_RIGHT;
+            default -> null;
+        };
+    }
+
     static void dispatch(
             final KeyboardShortcutStateMachine.Action action) {
+        var window = windowAction(action);
+        if (window != null) {
+            DesktopOperations.manageActiveWindow(window);
+            return;
+        }
         switch (action) {
             case ALT_TAB_FORWARD:
                 DesktopOperations.advanceAltTab(false);
@@ -21,10 +41,6 @@ final class DesktopShortcutActions {
             case DISMISS:
                 MagicDeskRuntime.dismissTransientActivity();
                 break;
-            case CLOSE:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.CLOSE);
-                break;
             case BACK:
                 DesktopOperations.sendSystemBack();
                 break;
@@ -39,38 +55,6 @@ final class DesktopShortcutActions {
                 break;
             case SETTINGS:
                 DesktopOperations.openSettings();
-                break;
-            case FULLSCREEN:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.FULLSCREEN);
-                break;
-            case RESTORE:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.RESTORE);
-                break;
-            case SNAP_LEFT:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.SNAP_LEFT);
-                break;
-            case SNAP_RIGHT:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.SNAP_RIGHT);
-                break;
-            case SNAP_TOP_LEFT:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.SNAP_TOP_LEFT);
-                break;
-            case SNAP_TOP_RIGHT:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.SNAP_TOP_RIGHT);
-                break;
-            case SNAP_BOTTOM_LEFT:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.SNAP_BOTTOM_LEFT);
-                break;
-            case SNAP_BOTTOM_RIGHT:
-                DesktopOperations.manageActiveWindow(
-                        DesktopWindowAction.SNAP_BOTTOM_RIGHT);
                 break;
             case SHOW_DESKTOP:
                 DesktopOperations.toggleDesktopWorkspace();

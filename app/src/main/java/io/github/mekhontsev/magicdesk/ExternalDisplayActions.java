@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Build;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.widget.Toast;
@@ -95,14 +96,16 @@ final class ExternalDisplayActions {
                         if (!listening) {
                             var filter = new IntentFilter(Intent.ACTION_USER_PRESENT);
                             filter.addAction(Intent.ACTION_SCREEN_ON);
-                            context.registerReceiver(unlock, filter, Context.RECEIVER_NOT_EXPORTED);
+                            context.registerReceiver(unlock, filter, Build.VERSION.SDK_INT >= 33
+                                    ? Context.RECEIVER_NOT_EXPORTED : 0);
                             listening = true;
                         }
                         waiting = true;
                         resume(); // Cover unlock between the first observation and registration.
                         return;
                     }
-                    if (DisplayPresentations.forOutput(id) != null || DesktopRuntimeBridge.hasWorkspace(id)) return;
+                    if (DisplayPresentations.forOutput(id) != null || DesktopRuntimeBridge.hasWorkspace(id)
+                            || BuiltInWindowRegistry.composed(id, output.uniqueId) != null) return;
                     dispatch(output);
                 } catch (Exception failure) { completed(failure); }
             }));
@@ -123,14 +126,10 @@ final class ExternalDisplayActions {
                 DisplayPresentations.resumeParked(context, output, this::completed);
             } else if (action == DisplayConnectionAction.Choice.DESKTOP
                     || action == DisplayConnectionAction.Choice.PORTABLE) {
-                RuntimeCapabilities.current(context).require(context, RuntimeCapabilities.Service.DESKTOP);
-                if (output.requiresPortableDesktop || action == DisplayConnectionAction.Choice.PORTABLE) {
-                    DesktopPresentationLauncher.start(context, output,
-                            (source, error) -> completed(error == null ? null : new IllegalStateException(error)));
-                } else {
-                    DesktopOperations.showDesktop(output, result ->
-                            completed(result.success ? null : new IllegalStateException(result.message)));
-                }
+                var engine = DesktopEngine.preferred(context, output);
+                RuntimeCapabilities.current(context).require(context, engine == DesktopEngine.SYSTEM
+                        ? RuntimeCapabilities.Service.DESKTOP : RuntimeCapabilities.Service.SHELL);
+                engine.launch(context, output, action == DisplayConnectionAction.Choice.PORTABLE, this::completed);
             }
         }
 

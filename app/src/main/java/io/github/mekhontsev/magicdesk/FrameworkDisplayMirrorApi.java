@@ -14,6 +14,18 @@ final class FrameworkDisplayMirrorApi {
 
     FrameworkDisplayMirrorApi() throws ReflectiveOperationException { }
 
+    SurfaceControl mirror(int displayId) throws ReflectiveOperationException {
+        var mirror = SurfaceControl.class.getConstructor().newInstance();
+        try {
+            if (!Boolean.TRUE.equals(mMirror.invoke(mWindows, displayId, mirror)))
+                throw new IllegalStateException("Android cannot mirror display " + displayId);
+            return mirror;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            mirror.release();
+            throw error;
+        }
+    }
+
     DisplayPresentationSurface create(int displayId) {
         return new DisplayPresentationSurface() {
             private SurfaceControl mirror;
@@ -24,10 +36,7 @@ final class FrameworkDisplayMirrorApi {
                 }
                 close();
                 try {
-                    mirror = SurfaceControl.class.getConstructor().newInstance();
-                    if (!Boolean.TRUE.equals(mMirror.invoke(mWindows, displayId, mirror))) {
-                        throw new IllegalStateException("Android cannot mirror display " + displayId);
-                    }
+                    mirror = mirror(displayId);
                     // SurfaceView owns the parent transform and crop. The fixed
                     // source-sized buffer establishes the same coordinate space
                     // for this child as for a directly connected virtual source.

@@ -5,6 +5,7 @@ import org.junit.Test;
 public final class ExternalDisplayActionsTest {
     @Test public void deliveryDependsOnAnUnchangedConnectionAndExplicitAction() throws Exception {
         RuntimeSourceFixture.verify("""
+            static class Build { static class VERSION { static int SDK_INT = 30; } }
             static class KeyguardManager {
                 boolean isKeyguardLocked() { return locked; }
                 boolean isDeviceLocked() { return locked; }
@@ -50,9 +51,11 @@ public final class ExternalDisplayActionsTest {
                 }
             }
             static class RuntimeCapabilities {
-                enum Service { DESKTOP }
+                enum Service { DESKTOP, SHELL }
                 static RuntimeCapabilities current(Context c){return new RuntimeCapabilities();}
-                void require(Context c, Service service){}
+                void require(Context c, Service service){
+                    check((service==Service.SHELL)==composed, "wrong prerequisite for connection action");
+                }
             }
             interface DisplayConnectionAction {
                 enum Choice implements DisplayConnectionAction{NONE,RESUME,DESKTOP,PORTABLE}
@@ -78,14 +81,14 @@ public final class ExternalDisplayActionsTest {
                     launches.add(app.target()+":"+uniqueId+":"+app.recipe());validity=valid;
                 }
             }
-            static class DesktopPresentationLauncher {
-                static void start(Context c,DesktopDisplayInfo output,java.util.function.BiConsumer<Object,String> cb){
-                    launches.add("portable");
+            static boolean composed, local;
+            static class BuiltInWindowRegistry { static Object composed(int id,String key){return local?key:null;} }
+            enum DesktopEngine {
+                SYSTEM,MAGICDESK;
+                static DesktopEngine preferred(Context c,DesktopDisplayInfo d){return composed?MAGICDESK:SYSTEM;}
+                void launch(Context c,DesktopDisplayInfo d,boolean portable,java.util.function.Consumer<Throwable> cb){
+                    launches.add((this==MAGICDESK?"windowed-":"")+(portable?"portable":"desktop"));
                 }
-            }
-            static class DesktopOperations {
-                static class Result {boolean success; String message;}
-                static void showDesktop(DesktopDisplayInfo d,java.util.function.Consumer<Result> cb){launches.add("desktop");}
             }
             static class DesktopAutomationEventJournal {static void record(String a,String b,boolean c,String d){}}
             static class CompatibilityDiagnostics {static void record(String a,String b,String c,Throwable d){}}
@@ -133,9 +136,12 @@ public final class ExternalDisplayActionsTest {
                 locked=false;configured=DisplayConnectionAction.Choice.NONE;
                 check(!validity.getAsBoolean(),"disabling the action did not cancel a pending launch");
                 configured=DisplayConnectionAction.Choice.DESKTOP;
+                composed=true;local=true;actions.added(13);reply();local=false;
+                actions.added(14);reply();
+                check(launches.size()==6 && launches.get(5).equals("windowed-desktop"),"changed a live desktop or ignored engine");
                 locked=true;actions.added(11);reply();actions.added(12);actions.stop();reply();
                 locked=false;configured=new DisplayConnectionAction.LinuxApp("Plasma","approved");
-                check(receiver==null && !validity.getAsBoolean() && launches.size()==5,"work survived service stop");
+                check(receiver==null && !validity.getAsBoolean() && launches.size()==6,"work survived service stop");
             }
             """);
     }

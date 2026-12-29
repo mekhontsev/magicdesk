@@ -205,8 +205,13 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override public void startWindowActivity(int displayId, String uniqueId, IBinder ownerToken,
-            android.content.ComponentName activity, int sourceDisplayId, String sourceUniqueId, int taskId,
+            android.content.ComponentName activity, Intent builtIn, int sourceDisplayId, String sourceUniqueId, int taskId,
             IWindowDisplayObserver observer) {
+        if (builtIn != null && (taskId >= 0 || !activity.equals(builtIn.getComponent())
+                || !BuildConfig.APPLICATION_ID.equals(activity.getPackageName())
+                || BuiltInDesktopAppCatalog.findComponent(activity.getClassName()) == null
+                || activity.getClassName().equals(ComposedDesktopActivity.class.getName())))
+            throw new IllegalArgumentException("Invalid built-in window");
         mVirtualDisplays.watchWindow(displayId, uniqueId, ownerToken, observer);
         if (taskId >= 0) {
             mVirtualDisplays.borrowWindow(displayId, uniqueId, ownerToken, activity, sourceDisplayId,
@@ -215,7 +220,8 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         }
         // A PendingIntent retains the creator's UID. Android can report success but
         // launch on the phone if that UID cannot access the private display.
-        Intent intent = Intent.makeMainActivity(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+        Intent intent = builtIn == null ? Intent.makeMainActivity(activity) : new Intent(builtIn);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         try {
             FrameworkUserApi.startShellActivity(intent, FrameworkUserApi.clientUserId(mContext),
@@ -1278,15 +1284,15 @@ public final class ShellCommandService extends IShellCommandService.Stub {
 
     @Override
     public String startDisplayRecording(
-            final String physicalDisplayId,
+            final int displayId, final String uniqueId,
             final String outputPath,
             final int width,
             final int height,
             final int bitrateMbps,
             final String audioMode,
-            final IBinder ownerToken) {
+            final IRecordingOutput ownerToken) {
         return mDisplayRecording.start(
-                physicalDisplayId,
+                displayId, uniqueId,
                 outputPath,
                 width,
                 height,

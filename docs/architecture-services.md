@@ -694,8 +694,15 @@ on virtual workspaces. The Capture panel and keyboard shortcut save to
 `Pictures/Screenshots` in the current Android profile. MediaStore publishes the
 image only after the capture stream closes successfully.
 
-For video, MagicDesk resolves the active desktop's logical display to its physical display
-ID and records it with Android's system `screenrecord --display-id` command.
+For video, the service rechecks the selected display ID and unique identity.
+Physical outputs use Android's system `screenrecord --display-id` command.
+Logical outputs send the selected scene to a non-secure encoder surface,
+without capturing the phone as a fallback. Both desktop engines share the
+same recording lifetime, audio policy and publication path. On Android 14+
+the app attaches a private Presentation to the encoder and the service
+mirrors the selected scene into it, as in Viewer. On older releases the
+service connects the selected layer stack directly. Removing the source
+finalizes that recording; a stale callback cannot stop a later one.
 Video capture is a platform-independent baseline and does not depend on an
 internal-audio backend. The Nubia driver can additionally use the firmware's
 `SYSTEM_RECORD_MODE` source `80`, the same source used by the stock ZTE screen
@@ -717,7 +724,7 @@ or `50%`), and H.264 bitrate (`4`-`40 Mbps`). `Auto` permits the selected
 platform backend to record internal audio and falls back to video-only;
 `Microphone` uses Android's standard `MediaRecorder.AudioSource.MIC`; `No
 audio` never constructs an audio recorder. Native resolution omits
-`screenrecord`'s `--size` option; scaled output preserves the physical display
+`screenrecord`'s `--size` option; scaled output preserves the source display
 aspect ratio and uses even dimensions for encoder compatibility. The defaults
 remain `Auto`, native resolution, and `20 Mbps`.
 
@@ -742,7 +749,7 @@ helper cannot leave the recorder running. A failed recorder exit prevents
 publication even if a partial video file exists. Temporary tracks live under
 `Movies/MagicDesk/.recording` with `.nomedia`; successful audio capture is
 muxed with the video into one MP4, while video-only capture publishes the
-original screenrecord file directly. Only the finished file is indexed. The
+original video file directly. Only the finished file is indexed. The
 video start time is measured when the encoder first writes output, excluding
 process startup from the synchronization offset.
 

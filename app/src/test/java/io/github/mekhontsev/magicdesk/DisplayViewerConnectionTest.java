@@ -17,7 +17,7 @@ public final class DisplayViewerConnectionTest {
                     void recycle() { check(!recycled, "double recycle"); recycled = true; recycles++; }
                 }
                 final Deque<Runnable> jobs = new ArrayDeque<>();
-                final Executor WORKER = jobs::add;
+                final Executor mWorker = jobs::add;
                 final List<Integer> seen = new ArrayList<>();
                 interface Lease { boolean motion(MotionEvent event); }
                 Lease mLease = event -> { check(!event.recycled, "queued event recycled"); seen.add(event.x); return true; };

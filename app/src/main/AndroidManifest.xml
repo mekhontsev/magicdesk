@@ -160,12 +160,14 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Shared tools use a platform signature gate held by Shell from API 30.
+             The managed-only MANAGE_ACTIVITY_TASKS name does not exist on Android 11. -->
         <activity
             android:name=".FileManagerActivity"
             android:exported="true"
             android:icon="@drawable/ic_desktop_folder"
             android:label="@string/file_manager_title"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.files" />
 
@@ -222,7 +224,7 @@
             android:name=".AndroidActivityRelayActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.intent_result"
             android:theme="@style/TransparentActivityTheme" />
@@ -385,7 +387,7 @@
             android:exported="true"
             android:label="@string/diagnostics_title"
             android:launchMode="singleTop"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.diagnostics" />
 
@@ -400,7 +402,7 @@
             android:exported="true"
             android:label="@string/settings_title"
             android:launchMode="singleTop"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.settings" />
 
@@ -409,7 +411,7 @@
             android:exported="true"
             android:label="@string/app_presentation_profiles_title"
             android:launchMode="singleTop"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.app_presentation_settings" />
 
@@ -453,7 +455,7 @@
         <activity
             android:name=".UserPromptActivity"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:excludeFromRecents="true"
             android:label="@string/script_dialog"
             android:resizeableActivity="true"
@@ -462,10 +464,20 @@
             android:windowSoftInputMode="adjustResize" />
         <receiver android:name=".UserNotificationReceiver" android:exported="false" />
         <activity
+            android:name=".ComposedDesktopActivity"
+            android:icon="@drawable/ic_show_desktop"
+            android:exported="true"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
+            android:label="@string/composed_desktop"
+            android:resizeableActivity="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.composeddesktop"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize" />
+        <activity
             android:name=".DisplayViewerActivity"
             android:icon="@drawable/ic_show_desktop"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:label="@string/display_viewer"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.displayviewer"
@@ -473,7 +485,7 @@
         <activity
             android:name=".GuestActivityViewer"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:icon="@drawable/ic_linux_install"
             android:label="@string/guest_activity"
             android:resizeableActivity="true"
@@ -482,7 +494,7 @@
         <activity
             android:name=".LinuxInstallActivity"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:icon="@drawable/ic_linux_install"
             android:label="@string/linux_install_title"
             android:resizeableActivity="true"
@@ -492,7 +504,7 @@
         <activity
             android:name=".GraphicalSessionsActivity"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:icon="@drawable/ic_show_desktop"
             android:label="@string/graphics_title"
             android:resizeableActivity="true"
@@ -502,7 +514,7 @@
         <activity
             android:name=".AndroidWindowDropActivity"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:excludeFromRecents="true"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.windowdrop"
@@ -513,7 +525,7 @@
         <activity
             android:name=".X11Activity"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:icon="@drawable/ic_show_desktop"
             android:label="@string/x11_title"
             android:resizeableActivity="true"
@@ -526,7 +538,7 @@
         <activity
             android:name=".WaylandActivity"
             android:exported="true"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:icon="@drawable/ic_show_desktop"
             android:label="@string/wayland_title"
             android:resizeableActivity="true"
@@ -541,7 +553,7 @@
             android:exported="true"
             android:icon="@drawable/ic_file_console"
             android:label="@string/console_title"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.console" />
 
@@ -550,7 +562,7 @@
             android:exported="true"
             android:icon="@drawable/ic_magicdesk"
             android:label="@string/task_manager_title"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.tasks" />
 
@@ -559,7 +571,7 @@
             android:exported="true"
             android:icon="@drawable/ic_magicdesk"
             android:label="@string/activity_explorer_title"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.activity_explorer" />
 
@@ -568,7 +580,7 @@
             android:exported="true"
             android:icon="@drawable/ic_magicdesk"
             android:label="@string/app_logs_fallback_title"
-            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:permission="android.permission.SET_ACTIVITY_WATCHER"
             android:resizeableActivity="true"
             android:taskAffinity="${applicationId}.logs" />
 

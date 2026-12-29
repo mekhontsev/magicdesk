@@ -33,8 +33,7 @@ final class AutomationToolWindows {
             return DesktopAutomationResult.failure(DesktopAutomationErrorCode.ACTION_FAILED,
                     "Synchronous window launch requires a worker thread", false);
         try {
-            final ToolLaunchTarget target = DesktopRuntimeBridge.resolveToolTarget(args.optString("placement", "auto"),
-                    args.has("displayId") ? AutomationJsonArguments.requiredInt(args, "displayId") : -1);
+            final ToolLaunchTarget target = AutomationWorkspaces.placement(args);
             final Context context = MagicDeskApplication.applicationContext();
             final CountDownLatch completed = new CountDownLatch(1);
             final Throwable[] failure = new Throwable[1];

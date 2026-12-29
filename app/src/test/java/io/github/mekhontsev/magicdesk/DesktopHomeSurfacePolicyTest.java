@@ -31,6 +31,7 @@ public final class DesktopHomeSurfacePolicyTest {
                     boolean accepted, mHomeDelegate;
                     class Start { void newIntent(Intent intent) { changes++; } }
                     Start mHomeStart;
+                    Object mWindows;
                     boolean acceptsHomeIntent(Intent intent) { return accepted; }
                     boolean hasRequiredHomeLease() { return true; }
                     void setIntent(Intent intent) { changes++; }

@@ -35,6 +35,12 @@ final class DesktopTaskSnapshotController {
         mActivity.publishShellTasks(snapshot);
     }
 
+    // The local stack already owns focus and visibility. Do not query or rearrange the host display.
+    void presentWindows(TaskRepository.Snapshot snapshot) {
+        publishSnapshot(snapshot);
+        mActivity.renderTaskbarPins(mActivity.getLauncherApps());
+    }
+
     void sync(final TaskRepository.Snapshot snapshot) {
         if (snapshot == null) {
             return;

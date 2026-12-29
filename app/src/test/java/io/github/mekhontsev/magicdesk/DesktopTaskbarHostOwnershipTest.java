@@ -8,7 +8,7 @@ public final class DesktopTaskbarHostOwnershipTest {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static final Object REGISTRY_LOCK = new Object();
                 static final Map<Integer, Fixture> HOSTS = new HashMap<>();
-                static final Map<Integer, DesktopChromeActivity> ACTIVITIES = new HashMap<>();
+                static final Map<Integer, DesktopChromePanels> ACTIVITIES = new HashMap<>();
                 final int mDisplayId = 4;
                 List<Object> mPanels = List.of(new Object());
                 Object mEdgeInputListener;
@@ -17,10 +17,11 @@ public final class DesktopTaskbarHostOwnershipTest {
                 interface BoundsListener { void onBoundsChanged(List<Object> bounds); }
                 BoundsListener mBoundsListener;
                 List<Object> boundsList() { return List.of(); }
+                DesktopChromePanels mLocal;
                 int mEdgeHeight = 1;
                 String mPointerPanel;
                 static class Display { static final int INVALID_DISPLAY = -1; }
-                static final class DesktopChromeActivity {
+                static final class DesktopChromePanels {
                     int attached, detached;
                     void retireChromeHost() { detachPanels(); }
                     void attachPanels(List<Object> panels) { attached++; }
@@ -29,7 +30,7 @@ public final class DesktopTaskbarHostOwnershipTest {
                 }
                 public static void verify() {
                     Fixture oldHost = new Fixture(), replacement = new Fixture();
-                    DesktopChromeActivity activity = new DesktopChromeActivity();
+                    DesktopChromePanels activity = new DesktopChromePanels();
                     ACTIVITIES.put(4, activity);
                     HOSTS.put(4, oldHost);
                     oldHost.apply(activity);
@@ -49,7 +50,7 @@ public final class DesktopTaskbarHostOwnershipTest {
                     check(activity.detached == 1, "release was not idempotent");
                     Fixture live = new Fixture();
                     HOSTS.put(4, live);
-                    DesktopChromeActivity next = new DesktopChromeActivity();
+                    DesktopChromePanels next = new DesktopChromePanels();
                     registerActivity(4,next);
                     check(activity.detached==2 && next.attached==1,"old chrome survived replacement");
                     unregisterActivity(4,activity);

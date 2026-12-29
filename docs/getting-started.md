@@ -1,9 +1,9 @@
 # Getting Started
 
 MagicDesk runs on ARM64 phones and tablets with Android 11 or later.
-**Desktop** means the Android
-workspace managed by MagicDesk. A **Linux desktop** such as Xfce or Plasma
-runs in its own viewer and does not require Desktop.
+**Desktop** refers to the managed Android workspace. **Windowed desktop**
+is a separate full-screen app with its own window frames. A **Linux desktop**
+such as Xfce or Plasma runs in its own viewer and requires neither.
 
 | What do you want to do? | Start here |
 | --- | --- |
@@ -13,7 +13,8 @@ runs in its own viewer and does not require Desktop.
 | Manage an installation | [Use the console](#install-from-the-console) or [resume or refresh an installation](#resume-or-refresh-an-installation) |
 | Give a distribution or native shell its own Android app | [Create a capsule](capsules.md) |
 | Run an Android app in a Linux desktop | [Open Android Apps](#open-android-apps-in-linux) |
-| Manage Android windows on Android 15+ | [Set up the privileged service](#privileged-service) and [start Desktop](#prepare-and-start-desktop) |
+| Arrange Android and Linux apps on Android 11+ | [Open Windowed desktop](#windowed-desktop) |
+| Use native Android window management on Android 15+ | [Set up the privileged service](#privileged-service) and [start Desktop](#prepare-and-start-desktop) |
 | Use another screen | [Choose a display](#choose-or-create-a-display), [control input](#control-display-input) and [adjust scale](#scale-and-output) |
 | Configure your workspace | [Appearance](#customize-appearance) and [automation](#automation) |
 | Manage sessions and updates | [Close, exit and recover](#close-exit-and-recovery), [update or uninstall](#updates-and-removal) and [troubleshoot](#problems) |
@@ -429,12 +430,14 @@ existing Viewer's source without moving applications. **Stop showing** appears
 among the selected output's buttons and closes only that Viewer, retaining the source.
 It is not required before unplugging the output or switching sources.
 
-**Start desktop** on an untrusted public external display automatically uses a
-portable workspace. **Start portable desktop here** does the same on other
-outputs. An existing output Viewer is kept; otherwise MagicDesk reuses an available
-virtual display with matching resolution and the fewest managed applications,
-or creates one. Its existing scale and applications are preserved. The table
-shows Desktop on the virtual source and the Viewer connection on the output.
+Select the display, then **System** for Android's window manager or **MagicDesk**
+for MagicDesk frames. The selection is saved per output. **Start desktop** starts
+there directly, except that **System** uses a portable workspace on an untrusted
+public external display. **Start portable desktop here** uses a virtual display
+with either window manager. MagicDesk reuses a compatible source where possible,
+preserving its scale and applications, or creates one. It never switches a live
+workspace to another window manager. **Show desktop** and **Close desktop** on
+the output address the attached desktop. **Stop showing** only parks it.
 
 **Wireless** opens the available Android Cast settings or
 platform connection UI. Complete the connection there and return to MagicDesk.
@@ -450,8 +453,8 @@ or creating a virtual display does not trigger a new action.
 - **Resume parked workspace** shows the live virtual display last presented on
   that output. It does nothing if the source is gone or already showing
   elsewhere. It does not create a workspace or take control of input.
-- **Start desktop** and **Start portable desktop here** use the same startup
-  rules as the display panel (Android 15+).
+- **Start desktop** and **Start portable desktop here** use the same window
+  manager and startup rules as the display panel for that output.
 - **Open application…** opens an Android app from the current profile or a
   saved graphical Linux entry without starting Desktop. If you change the
   Linux launch command or executor, select the entry again.
@@ -502,6 +505,27 @@ Linux windows leave the on-screen keyboard closed by default. Only an explicit
 request can temporarily enable it for that input session. Selecting a display
 alone never changes Android's keyboard preference.
 
+## Windowed Desktop
+
+Connect the [privileged service](#privileged-service), select the phone
+or another display in Phone Control Panel, choose **MagicDesk**, then
+**Start desktop** or **Start portable desktop here**. On Android 11–14,
+MagicDesk is the only choice and the selector is hidden.
+No Device setup or Home selection is needed. The output must not already
+run managed Desktop.
+
+Open apps from Start. Use the title bar to move, minimize, maximize or
+close a window. Drag just outside a free window's edges or corners to resize
+it. Select the app icon in the title bar for tiling and fullscreen. Use Back to
+leave fullscreen, **Open tasks** to switch, and long-press Start > **Close
+desktop** to exit. If an app only supports a single task, confirm the
+transfer to bring it into a window. Closing the window returns a borrowed
+task to the original display when available.
+
+Each window uses a private virtual display. Some apps or firmware may
+reject secondary displays. Keyboard combinations reserved by Android may
+not reach the app. Use **Open tasks** if Alt+Tab switches system tasks.
+
 ## Prepare And Start Desktop
 
 Only managed Desktop needs this preparation. Connect the
@@ -515,7 +539,7 @@ Only managed Desktop needs this preparation. Connect the
 3. Reboot only if setup requests it; cached framework configuration may require
    that step. MagicDesk never reboots automatically.
 4. Restart Shizuku as needed and reopen MagicDesk.
-5. Select a display and press **Start desktop**.
+5. Select a display, choose **System**, and press **Start desktop**.
 
 Each display can run its own Desktop. Select another display and start there
 without closing an existing workspace. **Show desktop** returns to the selected workspace, keeping its managed

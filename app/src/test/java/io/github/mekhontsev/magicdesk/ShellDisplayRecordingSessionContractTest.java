@@ -70,11 +70,16 @@ public final class ShellDisplayRecordingSessionContractTest {
             static class Process extends Child {}
             String TAG="";boolean mAudioUsable;Recorder mAudioRecorder;
             long HELPER_EXIT_TIMEOUT_SECONDS=10;Process mVideoProcess=new Process();
+            class Video { boolean stopped; void stop() {stopped=true;} }
+            Video mLogicalVideo;
             String readVideoLog(){return "codec failed";}
             """ + RuntimeSourceFixture.topLevelMethods("ShellDisplayRecordingSession","stopCapture") + """
             public static void verify() throws Exception {
                 var f=new Fixture();f.stopCapture();
                 check(f.mVideoProcess.closed && !f.mVideoProcess.killed,"clean completion");
+                var logical = new Fixture();
+                logical.mVideoProcess=null;logical.mLogicalVideo=logical.new Video();logical.stopCapture();
+                check(logical.mLogicalVideo.stopped,"logical display detaches without a helper");
                 for(int i=0;i<3;i++){
                     Process p=f.mVideoProcess=new Process();p.code=37;p.alive=i!=0;
                     p.timeout=i==1;p.interrupt=i==2;

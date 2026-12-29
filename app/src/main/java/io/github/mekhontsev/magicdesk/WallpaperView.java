@@ -23,7 +23,6 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /** Per-output playback host. No input, focus or window transactions. */
-@android.annotation.TargetApi(35)
 final class WallpaperView extends FrameLayout {
     private interface Playback { void close(); }
 
@@ -100,7 +99,7 @@ final class WallpaperView extends FrameLayout {
 
     private boolean shouldPlay() {
         if (closed || failed || !subscriptions.isActive() || asset == null || asset.kind() == WallpaperAsset.Kind.IMAGE
-                || (asset.kind() == WallpaperAsset.Kind.SHADER && !isHardwareAccelerated())) return false;
+                || (asset.kind() == WallpaperAsset.Kind.SHADER && (android.os.Build.VERSION.SDK_INT < 33 || !isHardwareAccelerated()))) return false;
         Display display = getDisplay();
         var motion = AppearanceStore.current(getContext()).motion();
         return WallpaperPolicy.animate(motion.wallpaper(), motion.reduced(), ValueAnimator.areAnimatorsEnabled(),
@@ -142,6 +141,7 @@ final class WallpaperView extends FrameLayout {
         });
     }
 
+    @android.annotation.TargetApi(33)
     private void prepareShader(int token, WallpaperAsset selected) {
         decode(token, () -> {
             var shader = selected.shader().createShader();
@@ -249,7 +249,10 @@ final class WallpaperView extends FrameLayout {
         VideoSurface(Context context, WallpaperAsset source) {
             super(context);
             this.source = source;
-            setSurfaceLifecycle(SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT);
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                setSurfaceLifecycle(SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT);
+            // Keep the wallpaper behind every ordered window, not just the first two.
+            if (android.os.Build.VERSION.SDK_INT >= 36) setCompositionOrder(Integer.MIN_VALUE);
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {

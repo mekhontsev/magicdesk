@@ -10,17 +10,23 @@ final class AutomationWorkspace {
         return AutomationMainThread.await(AutomationMainThread.submit(() -> snapshot(args.getString("workspaceId"))),
                 "inspect_workspace", true);
     }
-    static DesktopWorkspaceRuntime find(String id) {
+    private record Resident(String id, DesktopShellActivity host) { }
+
+    private static java.util.List<Resident> residents() {
+        var result = new java.util.ArrayList<Resident>();
         for (var item : DesktopRuntimeBridge.getWorkspaces()) {
             var runtime = DesktopRuntimeBridge.getWorkspaceRuntime(item.activeWorkspaceDisplayId());
-            if (runtime != null && runtime.id.equals(id) && !runtime.isClosed()) return runtime;
+            if (runtime != null && !runtime.isClosed() && runtime.host() != null)
+                result.add(new Resident(runtime.id, runtime.host()));
         }
-        return null;
+        for (var local : BuiltInWindowRegistry.composedWorkspaces())
+            result.add(new Resident(local.id, local.host));
+        return result;
     }
+
     static JSONObject snapshot(String id) throws JSONException {
-        var runtime = find(id);
-        if (runtime == null || runtime.host() == null) return new JSONObject().put("workspaceId", id).put("available", false);
-        var host = runtime.host();
+        var host = residents().stream().filter(r -> r.id.equals(id)).map(Resident::host).findFirst().orElse(null);
+        if (host == null) return new JSONObject().put("workspaceId", id).put("available", false);
         var scope = host.panels().shellScope();
         var state = scope.snapshot();
         var surfaces = new JSONArray(); var exclusions = new JSONArray(); var tasks = new JSONArray();
@@ -42,7 +48,7 @@ final class AutomationWorkspace {
             tasks.put(new JSONObject().put("handle", item.id()).put("taskId", task.taskId()).put("title", task.title()).put("appId", task.appId())
                     .put("active", task.active()).put("fullscreen", task.fullscreen()).put("maximized", task.maximized()).put("concealed", task.minimized()));
         }
-        return new JSONObject().put("workspaceId", id).put("available", state != null).put("displayId", runtime.displayId)
+        return new JSONObject().put("workspaceId", id).put("available", state != null).put("displayId", host.getCurrentDisplayId())
                 .put("coordinateSpace", "android_display_pixels").put("output", state == null ? JSONObject.NULL : bounds(state.output()))
                 .put("workArea", state == null ? JSONObject.NULL : bounds(state.workArea()))
                 .put("panelArea", state == null ? JSONObject.NULL : bounds(state.panelArea())).put("surfaces", surfaces)
@@ -61,17 +67,15 @@ final class AutomationWorkspace {
                 case "concealed" -> enabled ? ShellTaskCatalog.Action.MINIMIZE : ShellTaskCatalog.Action.UNMINIMIZE;
                 default -> throw new IllegalArgumentException("Unknown task state");
             };
-            for (var item : DesktopRuntimeBridge.getWorkspaces()) {
-                var runtime = DesktopRuntimeBridge.getWorkspaceRuntime(item.activeWorkspaceDisplayId());
-                if (runtime == null || runtime.host() == null) continue;
-                var catalog = runtime.host().shellTasks();
+            for (var runtime : residents()) {
+                var catalog = runtime.host.shellTasks();
                 for (var window : catalog.snapshot()) if (window.task().taskId() == task) {
                     if (!catalog.request(window.id(), action)) throw new IllegalStateException("Task observation unavailable");
                     return new JSONObject().put("accepted", true).put("taskId", task).put("workspaceId", runtime.id)
                             .put("state", args.getString("state")).put("enabled", enabled);
                 }
             }
-            throw new IllegalArgumentException("Select a live managed Desktop task");
+            throw new IllegalArgumentException("Select a live desktop task");
         }), "set_task_state", false);
     }
     private AutomationWorkspace() { }

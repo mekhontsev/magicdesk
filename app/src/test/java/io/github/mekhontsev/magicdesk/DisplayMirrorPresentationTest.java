@@ -62,6 +62,6 @@ public final class DisplayMirrorPresentationTest {
                     catch (IllegalArgumentException expected) { }
                     check(f.mWindows.calls == 3, "invalid parent created a mirror");
                 }
-                """ + RuntimeSourceFixture.methods("FrameworkDisplayMirrorApi", "create"));
+                """ + RuntimeSourceFixture.methods("FrameworkDisplayMirrorApi", "create", "mirror"));
     }
 }

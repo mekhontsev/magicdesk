@@ -181,7 +181,7 @@ package-scoped force stop retains its Android semantics and rejects MagicDesk.
   controls panel for the active session. Settings also provides the stable
   entry points for device setup, diagnostics, and
   About, keeping the phone control surface focused on session actions. The
-  activity is exported only behind `MANAGE_ACTIVITY_TASKS`, allowing the shell
+  activity is exported only behind `SET_ACTIVITY_WATCHER`, allowing the shell
   launch backend to create its desktop task without exposing it to regular
   applications. `BuiltInDesktopAppCatalog` is the single allowlist that
   separates user-facing MagicDesk tasks such as Files, Settings, and

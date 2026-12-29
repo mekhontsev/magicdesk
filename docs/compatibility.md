@@ -334,8 +334,9 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
   are independent Android properties. [Android windows inside Linux](graphics.md#android-windows-in-linux)
   use a non-secure display and cannot show protected content.
 - A display without Android's `TRUSTED` flag cannot directly host MagicDesk's
-  organizer task areas. On public external outputs, **Start desktop** therefore
-  uses a trusted portable workspace automatically. Its fullscreen Viewer uses
+  organizer task areas. On public external outputs, **System** therefore
+  uses a trusted portable workspace automatically. **MagicDesk** uses ordinary
+  Activity placement, subject to Android's display launch rules. The portable Viewer uses
   an Activity or, when Activity placement fails, an Android `Presentation` on
   an eligible output. **Start portable desktop here** also offers this path on trusted
   outputs. It reuses a compatible available virtual display before creating one.

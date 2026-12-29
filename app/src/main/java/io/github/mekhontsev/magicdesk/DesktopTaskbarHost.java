@@ -25,7 +25,7 @@ final class DesktopTaskbarHost {
     interface EdgeInputListener { void onEdgeInput(String id, ShellPanel.Edge edge, boolean inside, MotionEvent event); }
     private static final Object REGISTRY_LOCK = new Object();
     private static final Map<Integer, DesktopTaskbarHost> HOSTS = new HashMap<>();
-    private static final Map<Integer, DesktopChromeActivity> ACTIVITIES = new HashMap<>();
+    private static final Map<Integer, DesktopChromePanels> ACTIVITIES = new HashMap<>();
     private final int mDisplayId;
     private final BoundsListener mBoundsListener;
     private List<Panel> mPanels = List.of();
@@ -39,9 +39,20 @@ final class DesktopTaskbarHost {
         if (displayId == Display.INVALID_DISPLAY) throw new IllegalArgumentException("Native panels require a display");
         mDisplayId = displayId; mBoundsListener = boundsListener;
     }
+    private DesktopChromePanels mLocal;
+
+    void bindLocal(DesktopChromePanels local) {
+        mLocal = java.util.Objects.requireNonNull(local);
+    }
+
+    void edgeInput(Panel panel, boolean inside, MotionEvent event) {
+        if (!mReleased && mEdgeInputListener != null)
+            mEdgeInputListener.onEdgeInput(panel.id(), panel.edge(), inside, event);
+    }
+
     boolean attachPanels(List<Panel> panels) {
         if (mReleased || panels.isEmpty()) return false;
-        synchronized (REGISTRY_LOCK) { HOSTS.put(mDisplayId, this); }
+        if (mLocal == null) synchronized (REGISTRY_LOCK) { HOSTS.put(mDisplayId, this); }
         if (mPanels.equals(panels)) apply(currentActivity());
         else updatePanels(panels);
         return true;
@@ -81,35 +92,36 @@ final class DesktopTaskbarHost {
     void release() {
         if (mReleased) return;
         mReleased = true;
-        DesktopChromeActivity activity = null;
+        DesktopChromePanels activity = mLocal;
+        mLocal = null;
         synchronized (REGISTRY_LOCK) {
             if (HOSTS.get(mDisplayId) == this) { HOSTS.remove(mDisplayId); activity = ACTIVITIES.get(mDisplayId); }
         }
         mPanels = List.of(); mEdgeInputListener = null;
         if (activity != null) activity.detachPanels();
     }
-    static void registerActivity(int displayId, DesktopChromeActivity activity) {
+    static void registerActivity(int displayId, DesktopChromePanels activity) {
         if (displayId == Display.INVALID_DISPLAY || activity == null) return;
         final DesktopTaskbarHost host;
-        final DesktopChromeActivity previous;
+        final DesktopChromePanels previous;
         synchronized (REGISTRY_LOCK) { previous = ACTIVITIES.put(displayId, activity); host = HOSTS.get(displayId); }
         if (previous != null && previous != activity) {
             ResourceCleanup.run(previous::retireChromeHost, () -> { if (host != null) host.apply(activity); });
         } else if (host != null) host.apply(activity);
     }
-    static void unregisterActivity(int displayId, DesktopChromeActivity activity) {
+    static void unregisterActivity(int displayId, DesktopChromePanels activity) {
         synchronized (REGISTRY_LOCK) { if (ACTIVITIES.get(displayId) == activity) ACTIVITIES.remove(displayId); }
     }
     static void dispatchEdgeInput(int displayId, Panel panel, boolean inside, MotionEvent event) {
         final DesktopTaskbarHost host;
         synchronized (REGISTRY_LOCK) { host = HOSTS.get(displayId); }
-        if (host != null && !host.mReleased && host.mEdgeInputListener != null && event != null)
-            host.mEdgeInputListener.onEdgeInput(panel.id(), panel.edge(), inside, event);
+        if (host != null && event != null) host.edgeInput(panel, inside, event);
     }
-    private DesktopChromeActivity currentActivity() {
+    private DesktopChromePanels currentActivity() {
+        if (mLocal != null) return mLocal;
         synchronized (REGISTRY_LOCK) { return HOSTS.get(mDisplayId) == this ? ACTIVITIES.get(mDisplayId) : null; }
     }
-    private void apply(DesktopChromeActivity activity) {
+    private void apply(DesktopChromePanels activity) {
         if (activity == null || activity != currentActivity() || mReleased) return;
         mLayoutPending = true;
         flush(activity);
@@ -117,7 +129,7 @@ final class DesktopTaskbarHost {
     private void flush() {
         if (mLayoutPending || mPresentationPending || mBoundsPending) flush(currentActivity());
     }
-    private void flush(DesktopChromeActivity activity) {
+    private void flush(DesktopChromePanels activity) {
         if (activity == null) return;
         if (mLayoutPending) {
             mLayoutPending = false;

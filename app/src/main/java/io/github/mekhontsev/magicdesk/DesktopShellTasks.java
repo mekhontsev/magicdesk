@@ -15,7 +15,8 @@ final class DesktopShellTasks implements AutoCloseable {
             var app = LauncherAppRepository.findApplication(host.getLauncherApps(), host.appProfile().application(task));
             return new ShellTaskCatalog.Task(task.taskId, identity(task),
                     bounded(TaskTitle.resolve(host, app, task), 512), task.packageName, task.active, task.isFullscreen(), maximized(task),
-                    MagicDeskRuntime.isTaskConcealed(host.getCurrentDisplayId(), task.taskId));
+                    host.composedWindows() != null ? !task.visible
+                            : MagicDeskRuntime.isTaskConcealed(host.getCurrentDisplayId(), task.taskId));
         }).toList(), true);
     }
 
@@ -28,6 +29,10 @@ final class DesktopShellTasks implements AutoCloseable {
     }
 
     private boolean maximized(TaskRepository.TaskEntry task) {
+        if (host.composedWindows() != null) {
+            var window = host.composedWindows().find(task);
+            return window != null && window.arrangement() == DesktopWindowAction.MAXIMIZE;
+        }
         var layout = host.panels().shellScope().snapshot();
         if (!task.isFreeform() || layout == null) return false;
         var work = layout.workArea();
@@ -40,8 +45,12 @@ final class DesktopShellTasks implements AutoCloseable {
         var task = DesktopShellActivity.findTask(tasks, target.taskId());
         int display = host.getCurrentDisplayId();
         if (task == null || task.displayId != display || !identity(task).equals(target.identity())
-                || !DesktopRuntimeBridge.hasWorkspace(display)) return;
+                || !DesktopEngine.has(display)) return;
         host.panels().releaseShellKeyboard();
+        if (host.composedWindows() != null) {
+            host.composedWindows().request(task, action);
+            return;
+        }
         TaskRepository.ActionCallback completed = result -> {
             if (result == null || !result.success) CompatibilityDiagnostics.record("SHELL-ACTION-001",
                     "External panel action failed", action + ": " + (result == null ? "missing result" : result.message));

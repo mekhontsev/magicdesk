@@ -138,23 +138,9 @@ final class DesktopWindowTransitionController {
             case RESTORE:
                 applyRestoreShortcut(task);
                 break;
-            case SNAP_LEFT:
-                snap(task, true, 0);
-                break;
-            case SNAP_RIGHT:
-                snap(task, false, 0);
-                break;
-            case SNAP_TOP_LEFT:
-                snap(task, true, -1);
-                break;
-            case SNAP_TOP_RIGHT:
-                snap(task, false, -1);
-                break;
-            case SNAP_BOTTOM_LEFT:
-                snap(task, true, 1);
-                break;
-            case SNAP_BOTTOM_RIGHT:
-                snap(task, false, 1);
+            case SNAP_LEFT, SNAP_RIGHT, SNAP_TOP_LEFT, SNAP_TOP_RIGHT, SNAP_BOTTOM_LEFT, SNAP_BOTTOM_RIGHT:
+                var arrangement = WindowArrangement.forAction(action);
+                snap(task, arrangement.left, arrangement.row);
                 break;
             case CLOSE:
                 close(task);

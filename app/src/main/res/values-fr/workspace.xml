@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">Système</string>
+    <string name="composed_desktop">Bureau fenêtré</string>
+    <string name="window_minimize">Réduire</string>
+    <string name="window_maximize">Agrandir</string>
+    <string name="window_resize">Redimensionner</string>
+    <string name="workspace_confirm_close">Fermer le bureau et ses fenêtres ? Les tâches déplacées retourneront sur leur écran d’origine.</string>
+</resources>

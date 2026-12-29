@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">Sistema</string>
+    <string name="composed_desktop">Área de trabalho em janelas</string>
+    <string name="window_minimize">Minimizar</string>
+    <string name="window_maximize">Maximizar</string>
+    <string name="window_resize">Redimensionar</string>
+    <string name="workspace_confirm_close">Fechar a área de trabalho e suas janelas? As tarefas movidas voltarão à tela original.</string>
+</resources>

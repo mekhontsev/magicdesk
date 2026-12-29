@@ -23,6 +23,8 @@ final class AltTabController {
         mActivity = activity;
     }
 
+    boolean isActive() { return mActive; }
+
     boolean isSelected(final TaskRepository.TaskEntry task) {
         return mActive
                 && mSelectedIndex >= 0
@@ -78,7 +80,7 @@ final class AltTabController {
 
         final int displayId = mActivity.getCurrentDisplayId();
         final int generation = ++mGeneration;
-        TaskRepository.load(displayId, snapshot ->
+        mActivity.loadWorkspaceTasks(displayId, snapshot ->
                 mActivity.runOnUiThread(() -> {
                     if (generation != mGeneration
                             || !mActive

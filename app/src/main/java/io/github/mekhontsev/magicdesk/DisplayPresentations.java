@@ -233,9 +233,12 @@ final class DisplayPresentations {
         synchronized (SESSIONS) { PARKED.removed(id); }
     }
 
+    static DesktopDisplayInfo parkedFor(DesktopDisplayInfo output) {
+        synchronized (SESSIONS) { return PARKED.previous(output); }
+    }
+
     static void resumeParked(Context context, DesktopDisplayInfo output, BuiltInWindowLauncher.Callback callback) {
-        final DesktopDisplayInfo source;
-        synchronized (SESSIONS) { source = PARKED.previous(output); }
+        final DesktopDisplayInfo source = parkedFor(output);
         // A missing workspace is normal. Never substitute a different display, create one or take over a Viewer.
         if (source == null || forSource(source.id) != null) { callback.onComplete(null); return; }
         attach(context, source.id, output.id, true, source.uniqueId, output.uniqueId,
@@ -469,6 +472,7 @@ final class DisplayPresentations {
 
     static void notify(Session session) {
         DisplayTaskRecents.presentationChanged(session);
+        if (session.outputAttachment && (session.ready || session.closed)) ControlActivity.refreshPanel();
         DesktopAutomationEventJournal.record("display", "presentation_changed", session.error.isEmpty(),
                 "viewer=" + session.id + " source=" + session.source.id + " output=" + session.output.id
                         + " host=" + (session.presentationWindow ? "presentation" : "activity")

@@ -1,0 +1,8 @@
+<resources>
+    <string name="desktop_engine_system">Система</string>
+    <string name="composed_desktop">Оконный рабочий стол</string>
+    <string name="window_minimize">Свернуть</string>
+    <string name="window_maximize">Развернуть</string>
+    <string name="window_resize">Изменить размер</string>
+    <string name="workspace_confirm_close">Закрыть рабочий стол и его окна? Перенесённые задачи вернутся на исходный экран.</string>
+</resources>

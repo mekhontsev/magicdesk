@@ -1622,16 +1622,16 @@ public final class ShellAccess {
     }
 
     static String startDisplayRecording(
-            final String physicalDisplayId,
+            final int displayId, final String uniqueId,
             final String outputPath,
             final int width,
             final int height,
             final int bitrateMbps,
             final String audioMode,
-            final IBinder ownerToken) throws IOException {
+            final IRecordingOutput ownerToken) throws IOException {
         try {
             return requireService().startDisplayRecording(
-                    physicalDisplayId,
+                    displayId, uniqueId,
                     outputPath,
                     width,
                     height,

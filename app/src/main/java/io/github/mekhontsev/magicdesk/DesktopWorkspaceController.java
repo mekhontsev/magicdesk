@@ -25,7 +25,6 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-@android.annotation.TargetApi(35)
 final class DesktopWorkspaceController {
     private static final String TAG = "MagicDeskWorkspace";
 
@@ -375,9 +374,9 @@ final class DesktopWorkspaceController {
         final int rows = mGrid.getRowCount();
         final int minimumColumns = Math.min(columns, initialSpan(provider.minResizeWidth, mGrid.getCellWidth()));
         final int minimumRows = Math.min(rows, initialSpan(provider.minResizeHeight, mGrid.getCellHeight()));
-        final int maximumColumns = provider.maxResizeWidth <= 0 ? columns
+        final int maximumColumns = android.os.Build.VERSION.SDK_INT < 31 || provider.maxResizeWidth <= 0 ? columns
                 : Math.min(columns, initialSpan(provider.maxResizeWidth, mGrid.getCellWidth()));
-        final int maximumRows = provider.maxResizeHeight <= 0 ? rows
+        final int maximumRows = android.os.Build.VERSION.SDK_INT < 31 || provider.maxResizeHeight <= 0 ? rows
                 : Math.min(rows, initialSpan(provider.maxResizeHeight, mGrid.getCellHeight()));
         final DesktopPlacement resized = placement.withSpan(
                 Math.max(minimumColumns, Math.min(

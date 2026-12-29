@@ -16,6 +16,8 @@ final class DisplayViewerConnection {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r ->
             new Thread(r, "MagicDeskViewers"));
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    interface Opener { IDisplayViewer open() throws Exception; }
+    private final java.util.concurrent.Executor mWorker;
     private IDisplayViewer mLease;
     private android.os.IBinder.DeathRecipient mDeathRecipient;
     private final java.util.function.Consumer<Throwable> mFailure;
@@ -24,12 +26,21 @@ final class DisplayViewerConnection {
     private long mRefusalReported;
 
     DisplayViewerConnection(java.util.function.Consumer<Throwable> failure) {
+        this(WORKER, failure);
+    }
+
+    DisplayViewerConnection(java.util.concurrent.Executor worker, java.util.function.Consumer<Throwable> failure) {
+        mWorker = worker;
         mFailure = failure;
     }
 
     void attach(DesktopDisplayInfo source, DesktopDisplayInfo output, DisplayPresentationMode mode,
             Surface surface, SurfaceControl parent,
             BuiltInWindowLauncher.Callback completion) {
+        attach(() -> ShellAccess.openDisplayViewer(source, output, mode, new Binder()), surface, parent, completion);
+    }
+
+    void attach(Opener opener, Surface surface, SurfaceControl parent, BuiltInWindowLauncher.Callback completion) {
         final long generation = ++mGeneration;
         // Retain our own native reference across SurfaceView destruction and queueing.
         final android.os.Parcel parcel = android.os.Parcel.obtain();
@@ -37,18 +48,18 @@ final class DisplayViewerConnection {
         final SurfaceControl parentCopy;
         try {
             surface.writeToParcel(parcel, 0);
-            parent.writeToParcel(parcel, 0);
+            if (parent != null) parent.writeToParcel(parcel, 0);
             parcel.setDataPosition(0);
             copy = Surface.CREATOR.createFromParcel(parcel);
-            try { parentCopy = SurfaceControl.CREATOR.createFromParcel(parcel); }
+            try { parentCopy = parent == null ? null : SurfaceControl.CREATOR.createFromParcel(parcel); }
             catch (RuntimeException error) { copy.release(); throw error; }
         } finally { parcel.recycle(); }
-        WORKER.execute(() -> {
+        mWorker.execute(() -> {
             try {
                 release();
                 if (generation != mGeneration) return;
-                mLease = ShellAccess.openDisplayViewer(source, output, mode, new Binder());
-                final android.os.IBinder.DeathRecipient death = () -> WORKER.execute(() -> failed(generation,
+                mLease = opener.open();
+                final android.os.IBinder.DeathRecipient death = () -> mWorker.execute(() -> failed(generation,
                         new android.os.DeadObjectException()));
                 mLease.asBinder().linkToDeath(death, 0);
                 mDeathRecipient = death;
@@ -57,7 +68,7 @@ final class DisplayViewerConnection {
             } catch (Exception error) {
                 try { release(); } catch (Exception suppressed) { error.addSuppressed(suppressed); }
                 complete(generation, completion, error);
-            } finally { copy.release(); parentCopy.release(); }
+            } finally { copy.release(); if (parentCopy != null) parentCopy.release(); }
         });
     }
 
@@ -66,7 +77,7 @@ final class DisplayViewerConnection {
         final MotionEvent copy = MotionEvent.obtain(event);
         try {
             copy.transform(transform);
-            WORKER.execute(() -> {
+            mWorker.execute(() -> {
                 try { if (generation == mGeneration && mLease != null) delivered(generation, mLease.motion(copy)); }
                 catch (Exception error) { failed(generation, error); }
                 finally { copy.recycle(); }
@@ -80,7 +91,7 @@ final class DisplayViewerConnection {
     void key(KeyEvent event) {
         final long generation = mGeneration;
         final KeyEvent copy = new KeyEvent(event);
-        WORKER.execute(() -> {
+        mWorker.execute(() -> {
             try { if (generation == mGeneration && mLease != null) delivered(generation, mLease.key(copy)); }
             catch (Exception error) { failed(generation, error); }
         });
@@ -97,13 +108,21 @@ final class DisplayViewerConnection {
                 "The input system refused a forwarded event; later events continue");
     }
 
+    void releaseInput() {
+        final long generation = mGeneration;
+        mWorker.execute(() -> {
+            try { if (generation == mGeneration && mLease != null) mLease.releaseInput(); }
+            catch (Exception error) { failed(generation, error); }
+        });
+    }
+
     void close() {
         close(error -> { });
     }
 
     void close(BuiltInWindowLauncher.Callback callback) {
         ++mGeneration;
-        WORKER.execute(() -> {
+        mWorker.execute(() -> {
             Throwable failure = null;
             try { release(); } catch (Exception error) { report(error); failure = error; }
             final Throwable result = failure;

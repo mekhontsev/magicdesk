@@ -451,8 +451,9 @@ preserves task-area ownership and does not reapply display launch defaults.
 The control-panel toolbar offers **Start desktop**, or **Show desktop**
 for the selected row's existing workspace. Another display can start its own workspace without
 closing the current one. Start and Close operations are serialized.
-**Close desktop** addresses only that row's workspace. Application placement
-and input selection remain independent.
+When a row shows a workspace through an output attachment, **Show desktop**
+and **Close desktop** refer to its source. Stopping the attachment restores
+the row's direct target. Application placement and input selection remain independent.
 
 Desktop adopts ordinary freeform tasks on its display, including hidden windows
 present at startup. The same shell ownership registry also claims explicitly

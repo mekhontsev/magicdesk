@@ -101,12 +101,12 @@ final class DisplaySwitchController implements DisplayManager.DisplayListener {
             loaded = true;
             if (commitPending) { commit(); return; }
             final List<String> labels = new ArrayList<>();
+            final var desktops = DesktopRuntimeBridge.workspaceDisplayIds();
             for (var display : choices) {
                 final String title = display.id == output.id
                         ? context().getString(R.string.display_switch_this, display.name, display.id)
                         : display.name + " [" + display.id + "]";
-                final String status = context().getString(DesktopRuntimeBridge.hasWorkspace(display.id)
-                        ? R.string.display_desktop_active : R.string.display_no_desktop);
+                final String status = DesktopEngine.status(context(), DesktopEngine.on(display, desktops));
                 final long count = tasks.tasks.stream().filter(task -> task.displayId == display.id
                         && DesktopManagedTaskPolicy.isControllableApplicationTask(task)).count();
                 labels.add(title + "\n" + status + "  |  " + (tasks.available

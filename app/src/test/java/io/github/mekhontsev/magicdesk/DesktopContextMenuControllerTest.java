@@ -149,12 +149,15 @@ public final class DesktopContextMenuControllerTest {
     @Test public void arrangementsUseCapturedTasksAndTheProductionWindowGateway() throws Exception {
         final String source = read("DesktopContextMenuController.java");
         final String window = between(source, "private void showWindowMenu(", "private void launchApp(");
-        for (final String name : new String[] {"RESTORE", "SNAP_LEFT", "SNAP_RIGHT", "SNAP_TOP_LEFT",
+        assertTrue(window.contains("DesktopWindowAction.RESTORE"));
+        assertTrue(window.contains("WindowArrangement.grid("));
+        final String arrangements = read("WindowArrangement.java");
+        for (final String name : new String[] {"SNAP_LEFT", "SNAP_RIGHT", "SNAP_TOP_LEFT",
                 "SNAP_TOP_RIGHT", "SNAP_BOTTOM_LEFT", "SNAP_BOTTOM_RIGHT"}) {
-            assertTrue(window.contains("DesktopWindowAction." + name));
+            assertTrue(arrangements.contains("DesktopWindowAction." + name));
         }
-        assertTrue(window.contains("mActivity.arrangeTask(state.task, arrangement)"));
-        assertTrue(window.contains("button.setTooltipText("));
+        assertTrue(window.contains("mActivity.arrangeTask(state.task, action)"));
+        assertTrue(arrangements.contains("button.setTooltipText("));
         assertFalse(window.contains("manageActiveWindow"));
         final String arrange = RuntimeSourceFixture.methods("AppTaskController", "arrangeTask");
         assertTrue(arrange.contains("MagicDeskRuntime.arrangeTask(task.displayId, task.taskId, arrangement)"));

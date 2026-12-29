@@ -335,9 +335,9 @@ with their name, ID and Desktop status. The existing attachment transaction open
 a fullscreen Viewer without controls or changes the source in that output's
 existing Viewer; graph and protection checks stay with the presentation owner.
 **Show another display...**, **Stop showing** and **Start portable desktop here**
-are direct buttons in that same grid. **Stop showing** is visible only for an output with
-an active Attach, resolved through `DisplayPresentations.forOutput`; its grid
-slot remains reserved while hidden. It closes
+are direct buttons in that same grid. **Stop showing** stays in place and is
+enabled only for an output with an active attachment, resolved through
+`DisplayPresentations.forOutput`. It closes
 that Viewer through the existing detach operation. It is not a source-display
 action or a prerequisite for unplugging or switching sources.
 **Display Viewer** is a normal built-in application
@@ -359,20 +359,24 @@ Interactive/windowed Viewers remain Activities.
 `DesktopPresentationLauncher` first retains the output's existing Attach. Otherwise
 it selects a MagicDesk-owned headless virtual source with the same current logical
 resolution, no other output attachment, and compatible protection/cycle constraints.
-The fewest managed application tasks wins, followed by matching profile origin and
+An existing desktop of the other engine is never a candidate. For System,
+the fewest managed application tasks wins, followed by matching profile origin and
 ascending display ID. Infrastructure is excluded; unavailable membership is an
 error, not zero. One shared task snapshot serves the selection, with no new observer
-or polling. Existing source DPI, origin and tasks are unchanged; ordinary mirror
+or polling. MagicDesk prefers a compatible live shell parked on this output,
+then a live shell from its profile, and never loads managed task lists.
+Existing source DPI, origin and tasks are unchanged; ordinary mirror
 windows do not reserve the source. With no candidate, it creates a source using
 the output's current resolution and explicit DPI preference, or the shared Desktop
 density recommendation when no preference was saved. Advertised Cast density is
 not an implicit Desktop preference. Reusing a source never recalculates its DPI.
-The launcher runs normal Desktop startup or shows the existing workspace, then
-attaches the output. Concurrent repeats for the same exact output join that launch;
+The launcher starts or raises the selected workspace, then attaches the output.
+Concurrent repeats for the same exact output and engine join that launch;
 another portable launch is rejected until completion. The presentation owner
 revalidates exact identities and the expected output attachment before committing,
-so a changed output is not overwritten. HOME acquisition and automatic phone UI finish
-before this final presentation, so they cannot cover a viewer opened on the phone.
+so a changed output is not overwritten. In System mode, HOME acquisition and
+automatic phone UI finish before this final presentation. In MagicDesk mode,
+the host Activity acknowledges shell creation, without acquiring HOME.
 Provisioning retains the exact chosen
 launch action. Failure retains the selected or created display and reports its identity.
 The normal transition gate explicitly accepts or rejects startup. Driver results

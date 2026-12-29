@@ -42,11 +42,12 @@ public final class NativePanelReconciliationTest {
                     check(f.mPanels.size()==1 && f.mPanels.get("dock").definition==newer,
                             "obsolete reconciliation overwrote the layout chosen during detach");
                 }
-                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "attachPanels"), "ResourceCleanup");
+                """ + RuntimeSourceFixture.methods("DesktopChromePanels", "attachPanels"), "ResourceCleanup");
     }
 
     @Test public void nativeInputRegionAcknowledgesOnlyAcceptedPublication() throws Exception {
         RuntimeSourceFixture.verify("""
+                static class android { static class os { static class Build { static class VERSION { static final int SDK_INT=36; }}}}
                 static class Region {
                     int right; void set(int l,int t,int r,int b){right=r;} void set(Region r){right=r.right;}
                     @Override public boolean equals(Object other){return other instanceof Region r && right==r.right;}
@@ -64,7 +65,7 @@ public final class NativePanelReconciliationTest {
                     f.reject=false; f.updateInputRegion(); f.updateInputRegion();
                     check(f.calls==2 && f.inputRegionApplied, "failed publication was cached or success repeated");
                 }
-                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "updateInputRegion"));
+                """ + RuntimeSourceFixture.methods("DesktopChromePanels", "updateInputRegion"));
     }
 
     @Test public void unchangedDesiredLayoutRetriesOnlyUnacknowledgedWork() throws Exception {
@@ -83,21 +84,29 @@ public final class NativePanelReconciliationTest {
                     Rect() {} Rect(int l,int t,int r,int b) {} Rect(Rect r) {}
                     boolean isEmpty() { return false; } boolean contains(Rect r) { return true; }
                 }
-                static class DesktopChromeActivity {
-                    int attached, drawn; boolean rejectLayout, rejectDraw;
+                static class DesktopChromePanels {
+                    int attached, drawn, detached; boolean rejectLayout, rejectDraw;
                     void attachPanels(List<DesktopTaskbarHost.Panel> panels) {
                         attached++; if(rejectLayout) throw new IllegalStateException("layout");
                     }
                     void setPresentation(boolean show, boolean hide,int height,String pointer) {
                         drawn++; if(rejectDraw) throw new IllegalStateException("present");
                     }
-                    void retireChromeHost() {} void detachPanels() {} boolean containsInput(float x,float y) { return false; }
+                    void retireChromeHost() {} void detachPanels() { detached++; } boolean containsInput(float x,float y) { return false; }
                 }
                 public static void verify() {
-                    var a = new DesktopChromeActivity(); DesktopTaskbarHost.registerActivity(1,a);
+                    var a = new DesktopChromePanels(); DesktopTaskbarHost.registerActivity(1,a);
                     var bounds = new int[1]; var h = new DesktopTaskbarHost(1, ignored -> bounds[0]++);
                     var r = new Rect(); var p = new DesktopTaskbarHost.Panel("a",new View(),ShellPanel.Edge.TOP,r,r,r,0);
                     h.attachPanels(List.of(p)); int before = bounds[0];
+                    var panel = new DesktopChromePanels();
+                    var local = new DesktopTaskbarHost(1, null);
+                    local.bindLocal(panel);
+                    local.attachPanels(List.of(p));
+                    local.setPresented(false);
+                    local.release();
+                    check(panel.attached==1 && panel.drawn==2 && panel.detached==1, "local lifecycle lost");
+                    check(a.attached==1 && a.drawn==1 && a.detached==0, "local workspace claimed managed chrome");
                     a.rejectLayout = true;
                     try { h.updatePanels(List.of()); throw new AssertionError("ignored layout failure"); }
                     catch (IllegalStateException expected) {}
