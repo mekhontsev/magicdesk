@@ -7,15 +7,10 @@ find_program(MAKE make REQUIRED)
 set(MDW_DEPENDENCY_PREFIX "${CMAKE_BINARY_DIR}/prefix" CACHE PATH "Private dependency installation")
 include(meson-toolchain.cmake)
 
+include(wayland-sources.cmake)
 set(wayland_url https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.25.0/downloads/wayland-1.25.0.tar.xz)
 set(wayland_hash c065f040afdff3177680600f249727e41a1afc22fccf27222f15f5306faa1f03)
-ExternalProject_Add(scanner
-    URL ${wayland_url} URL_HASH SHA256=${wayland_hash} DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    CONFIGURE_COMMAND ${host_environment} ${MESON} setup --clearcache --reconfigure <BINARY_DIR> <SOURCE_DIR>
-        --prefix=${MDW_HOST_PREFIX} --libdir=lib --buildtype=release --wrap-mode=nofallback
-        -Dlibraries=false -Dscanner=true -Dtests=false -Ddocumentation=false -Ddtd_validation=false
-    BUILD_COMMAND ${MESON} compile -C <BINARY_DIR> -j 4
-    INSTALL_COMMAND ${MESON} install -C <BINARY_DIR>)
+wayland_scanner("${MDW_HOST_PREFIX}" ${wayland_url} ${wayland_hash} ${host_environment})
 
 function(mdw_meson name url hash)
     cmake_parse_arguments(DEP "" "" "DEPENDS;OPTIONS;TARGETS;MIRRORS" ${ARGN})
@@ -53,9 +48,7 @@ ExternalProject_Add(ffi
 
 mdw_meson(wayland ${wayland_url} ${wayland_hash}
     DEPENDS ffi OPTIONS -Dscanner=false -Dtests=false -Ddocumentation=false -Ddtd_validation=false)
-mdw_meson(protocols
-    https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/1.49/downloads/wayland-protocols-1.49.tar.xz
-    ec4c8f74942d6dff7ace8b4ce4764f0ef9ff618a935d974ea77edee2ad240b14
+mdw_meson(protocols ${protocols_url} ${protocols_hash}
     OPTIONS -Dtests=false)
 mdw_meson(pixman
     https://cairographics.org/releases/pixman-0.46.4.tar.gz

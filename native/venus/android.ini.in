@@ -1,0 +1,19 @@
+[binaries]
+c = @compiler@
+ar = '@CMAKE_AR@'
+strip = '@CMAKE_STRIP@'
+pkg-config = '@pkg_config@'
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8-a'
+endian = 'little'
+
+[properties]
+needs_exe_wrapper = true
+pkg_config_libdir = ['@prefix@/lib/pkgconfig']
+
+[built-in options]
+c_args = @compile_flags@
+c_link_args = @link_flags@

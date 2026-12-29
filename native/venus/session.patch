@@ -1,11 +1,10 @@
 --- vtest_server.c
 +++ vtest_server.c
-@@ -402,35 +402,16 @@
+@@ -402,35 +402,15 @@
     }
  }
  
-+int md_venus_listen(const char *name);
-+int md_venus_accept(int listener);
++#include "session.h"
 +
  static void vtest_server_open_socket(void)
  {
@@ -42,7 +41,7 @@
  }
  
  static void vtest_server_wait_clients(void)
-@@ -441,6 +422,8 @@
+@@ -441,6 +421,8 @@
     int ret;
  
     FD_ZERO(&read_fds);
@@ -51,7 +50,7 @@
  
     LIST_FOR_EACH_ENTRY(client, &server.active_clients, head) {
        FD_SET(client->in_fd, &read_fds);
-@@ -473,6 +456,9 @@
+@@ -473,6 +455,9 @@
        exit(1);
     }
  
@@ -61,7 +60,7 @@
     LIST_FOR_EACH_ENTRY(client, &server.active_clients, head) {
        if (FD_ISSET(client->in_fd, &read_fds)) {
           client->in_fd_ready = true;
-@@ -488,11 +474,9 @@
+@@ -488,11 +473,9 @@
     }
  
     if (server.socket >= 0 && FD_ISSET(server.socket, &read_fds)) {

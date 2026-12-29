@@ -9,14 +9,17 @@ versions. MagicDesk and both Linux and Native Capsules include the corresponding
 
 ## Shroot system Vulkan
 
-The optional Venus session uses Mesa 26.2.5's ARM64 glibc Vulkan ICD,
-virglrenderer 1.3.0 and libepoxy 1.5.10 from the
-[DroidDeck component release](https://github.com/Droid-Deck/DroidDeck-Components/releases/tag/venus-dualsrc-463ba9ef).
-Its [source and Android patches](https://github.com/Droid-Deck/DroidDeck/tree/463ba9ef79b2934a9a620e3d8d96b484d341ad75/tools/venus)
-identify these binaries. MagicDesk builds the vtest listener from virglrenderer
-sources with a session-owned Android socket. The component's optional Mali
-layer and original test executable are not packaged. See the
-[license notices](LICENSES/venus), also included in the APK.
+MagicDesk builds the optional Venus session from [Mesa 26.3.1 and Venus
+protocol 1.1.3](native/venus/guest.cmake) for Linux and [virglrenderer 1.3.0
+and libepoxy 1.5.10](native/venus/android.cmake) for Android. The vtest
+listener uses a MagicDesk-owned session socket.
+
+The [Mesa vtest patch](native/venus/mesa-vtest.patch) and [Android renderer
+patch](native/venus/virgl-android.patch) adapt work by
+[DroidDeck contributors](https://gitlab.com/droiddeck/DroidDeck/-/tree/88711b4ff9ae3de098facaf33d9f7babd0c38ab8/tools/venus)
+and BattleTempest (DroidDeck-Pixel, device mutex lifetime), under the
+[GPL v3](LICENSE). No binaries or downloads from that project are used.
+The [license notices](LICENSES/venus) are included in the APK.
 
 ## AndroidSVG
 

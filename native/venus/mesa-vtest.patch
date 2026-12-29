@@ -1,0 +1,840 @@
+Mesa 26.3.1: vtest synchronization, queue ownership and X11/Wayland readback.
+Adapted from DroidDeck tools/venus/mesa-venus-vtest.patch (GPL-3.0).
+The timeline cleanup is already upstream.
+
+diff --git a/src/virtio/vulkan/vn_device.c b/src/virtio/vulkan/vn_device.c
+--- a/src/virtio/vulkan/vn_device.c
++++ b/src/virtio/vulkan/vn_device.c
+@@ -45,6 +45,7 @@
+    if (queue->wait_fence != VK_NULL_HANDLE) {
+       vn_DestroyFence(dev_handle, queue->wait_fence, NULL);
+    }
++   simple_mtx_destroy(&queue->submit_mutex);
+    vn_cached_storage_fini(&queue->storage);
+    vn_queue_base_fini(&queue->base);
+ }
+@@ -65,6 +66,7 @@
+    queue->index = array_index;
+ 
+    vn_cached_storage_init(&queue->storage, &dev->base.vk.alloc);
++   simple_mtx_init(&queue->submit_mutex, mtx_plain);
+ 
+    if (dev->physical_device->emulate_second_queue ==
+           queue_info->queueFamilyIndex &&
+diff --git a/src/virtio/vulkan/vn_device_memory.c b/src/virtio/vulkan/vn_device_memory.c
+--- a/src/virtio/vulkan/vn_device_memory.c
++++ b/src/virtio/vulkan/vn_device_memory.c
+@@ -93,11 +93,12 @@
+    }
+ 
+    const struct vk_device_memory *mem_vk = &mem->base.vk;
+-   const VkMemoryType *mem_type = &dev->physical_device->memory_properties
+-                                      .memoryTypes[mem_vk->memory_type_index];
++   /* The renderer's flags: WSI maps a type the app sees as not mappable. */
++   const VkMemoryPropertyFlags flags =
++      dev->physical_device->renderer_memory_flags[mem_vk->memory_type_index];
+    return vn_renderer_bo_create_from_device_memory(
+-      dev->renderer, batch, mem_vk->size, mem->base.id,
+-      mem_type->propertyFlags, mem_vk->export_handle_types, &mem->base_bo);
++      dev->renderer, batch, mem_vk->size, mem->base.id, flags,
++      mem_vk->export_handle_types, &mem->base_bo);
+ }
+ 
+ static inline void
+@@ -362,8 +363,12 @@
+ {
+    struct vn_device *dev = vn_device_from_handle(device);
+ 
++   VkMemoryAllocateInfo staging;
++   const VkMemoryAllocateInfo *alloc_info =
++      vn_wsi_readback_alloc_info(dev, pAllocateInfo, &staging);
++
+    struct vn_device_memory *mem = vk_device_memory_create(
+-      &dev->base.vk, pAllocateInfo, pAllocator, sizeof(*mem));
++      &dev->base.vk, alloc_info, pAllocator, sizeof(*mem));
+    if (!mem)
+       return vn_error(dev->instance, VK_ERROR_OUT_OF_HOST_MEMORY);
+ 
+@@ -381,7 +386,7 @@
+       result = vn_device_memory_import_dma_buf(dev, mem, pAllocateInfo,
+                                                import_fd_info->fd);
+    } else {
+-      result = vn_device_memory_alloc(dev, mem, pAllocateInfo);
++      result = vn_device_memory_alloc(dev, mem, alloc_info);
+       if (result == VK_SUCCESS)
+          vn_wsi_memory_info_init(mem, pAllocateInfo);
+    }
+diff --git a/src/virtio/vulkan/vn_physical_device.c b/src/virtio/vulkan/vn_physical_device.c
+--- a/src/virtio/vulkan/vn_physical_device.c
++++ b/src/virtio/vulkan/vn_physical_device.c
+@@ -1030,6 +1030,7 @@
+       ring, vn_physical_device_to_handle(physical_dev), &props2);
+ 
+    physical_dev->memory_properties = props2.memoryProperties;
++   physical_dev->wsi_readback_memory_type = -1;
+ 
+    /* Kernel makes every mapping coherent. If a memory type is truly
+     * incoherent, it's better to remove the host-visible flag than silently
+@@ -1044,12 +1045,19 @@
+       VkMemoryPropertyFlags *flags = &props->memoryTypes[i].propertyFlags;
+       const bool coherent = *flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+       const bool cached = *flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
++      physical_dev->renderer_memory_flags[i] = *flags;
+       if (coherent) {
+          if (first_coherent == VK_MAX_MEMORY_TYPES)
+             first_coherent = i;
+          if (cached)
+             has_coherent_cached = true;
+       } else if (cached) {
++         /* vtest maps the renderer's dma-buf itself and can sync the CPU
++          * cache around a read, which WSI does before copying a frame out.
++          */
++         if (VN_DEBUG(VTEST) && (*flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
++             physical_dev->wsi_readback_memory_type < 0)
++            physical_dev->wsi_readback_memory_type = i;
+          *flags &= ~(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                      VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+       }
+@@ -1108,7 +1116,9 @@
+ {
+    physical_dev->external_fence_handles = 0;
+ 
+-   if (physical_dev->instance->renderer->info.has_external_sync) {
++   /* Over vtest an export waits on the CPU and returns -1 (vn_sync.c). */
++   if (physical_dev->instance->renderer->info.has_external_sync ||
++       VN_DEBUG(VTEST)) {
+ #if !DETECT_OS_WINDOWS
+       physical_dev->external_fence_handles =
+          VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT;
+@@ -1143,7 +1153,8 @@
+    physical_dev->external_binary_semaphore_handles = 0;
+    physical_dev->external_timeline_semaphore_handles = 0;
+ 
+-   if (physical_dev->instance->renderer->info.has_external_sync) {
++   if (physical_dev->instance->renderer->info.has_external_sync ||
++       VN_DEBUG(VTEST)) {
+ #if !DETECT_OS_WINDOWS
+       physical_dev->external_binary_semaphore_handles =
+          VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+@@ -1221,7 +1232,8 @@
+    exts->KHR_map_memory2 = true;
+ #if !DETECT_OS_WINDOWS
+    exts->EXT_map_memory_placed = true;
+-   exts->EXT_physical_device_drm = true;
++   /* Over vtest there is no DRM device behind Venus. */
++   exts->EXT_physical_device_drm = !VN_DEBUG(VTEST);
+ #endif
+    /* use common implementation */
+    exts->EXT_tooling_info = true;
+diff --git a/src/virtio/vulkan/vn_physical_device.h b/src/virtio/vulkan/vn_physical_device.h
+--- a/src/virtio/vulkan/vn_physical_device.h
++++ b/src/virtio/vulkan/vn_physical_device.h
+@@ -114,6 +114,12 @@
+    int emulate_second_queue;
+ 
+    VkPhysicalDeviceMemoryProperties memory_properties;
++   /* The renderer's flags, before memory_properties hides the host-visible
++    * bit of cached types that are not coherent.
++    */
++   VkMemoryPropertyFlags renderer_memory_flags[VK_MAX_MEMORY_TYPES];
++   /* A hidden cached type for the CPU copy of WSI images, or -1. */
++   int wsi_readback_memory_type;
+ 
+    struct {
+       VkExternalMemoryHandleTypeFlagBits renderer_handle_type;
+diff --git a/src/virtio/vulkan/vn_queue.c b/src/virtio/vulkan/vn_queue.c
+--- a/src/virtio/vulkan/vn_queue.c
++++ b/src/virtio/vulkan/vn_queue.c
+@@ -1063,11 +1063,16 @@
+       assert(fence->payload->type == VN_SYNC_TYPE_SYNC);
+ 
+       submit->temp.syncs[sync_index] = fence->payload->sync;
+-      submit->temp.sync_vals[sync_index] = 1;
++      submit->temp.sync_vals[sync_index++] = 1;
+ 
+       /* fence is backed by renderer sync without renderer object */
+       submit->fence_handle = VK_NULL_HANDLE;
+    }
++
++   /* A signal semaphore counted for an imported sync_file has no renderer
++    * sync to fill in, and the slot would hand vtest stale storage.
++    */
++   submit->sync_count = sync_index;
+ }
+ 
+ static VkResult
+@@ -1262,9 +1267,13 @@
+    struct vn_device *dev = vn_device_from_vk(queue->base.vk.base.device);
+    VkResult result;
+ 
++   simple_mtx_lock(&queue->submit_mutex);
++
+    result = vn_queue_submission_prepare_submit(submit);
+-   if (result != VK_SUCCESS)
++   if (result != VK_SUCCESS) {
++      simple_mtx_unlock(&queue->submit_mutex);
+       return vn_error(dev->instance, result);
++   }
+ 
+    result = vn_queue_submission_do_submit(submit);
+    if (result != VK_SUCCESS)
+@@ -1274,6 +1283,7 @@
+ 
+ out_cleanup:
+    vn_queue_submission_cleanup(submit);
++   simple_mtx_unlock(&queue->submit_mutex);
+    return vn_result(dev->instance, result);
+ }
+ 
+@@ -1295,7 +1305,13 @@
+    vn_tls_set_async_pipeline_create();
+    vn_wsi_flush(queue);
+ 
++   bool empty = true;
+    for (uint32_t i = 0; i < submitCount; i++) {
++      if (pSubmits[i].commandBufferCount ||
++          pSubmits[i].waitSemaphoreCount ||
++          pSubmits[i].signalSemaphoreCount) {
++         empty = false;
++      }
+       struct vn_queue_submission submit = {
+          .batch_type = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+          .queue_handle = queue,
+@@ -1317,7 +1333,7 @@
+       });
+    }
+ 
+-   return VK_SUCCESS;
++   return empty ? VK_SUCCESS : vn_wsi_fence_wait(queue, fence);
+ }
+ 
+ static VkResult
+@@ -1493,7 +1509,13 @@
+    vn_tls_set_async_pipeline_create();
+    vn_wsi_flush(queue);
+ 
++   bool empty = true;
+    for (uint32_t i = 0; i < submitCount; i++) {
++      if (pSubmits[i].commandBufferInfoCount ||
++          pSubmits[i].waitSemaphoreInfoCount ||
++          pSubmits[i].signalSemaphoreInfoCount) {
++         empty = false;
++      }
+       VkResult result = vn_queue_submit_2(
+          queue, &pSubmits[i], i == submitCount - 1 ? fence : VK_NULL_HANDLE);
+       if (result != VK_SUCCESS)
+@@ -1509,7 +1531,10 @@
+       });
+    }
+ 
+-   return vn_wsi_fence_wait(queue);
++   /* An empty batch (e.g. WSI's second submit for a present fence) has no
++    * work of its own to wait on.
++    */
++   return empty ? VK_SUCCESS : vn_wsi_fence_wait(queue, fence);
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+diff --git a/src/virtio/vulkan/vn_queue.h b/src/virtio/vulkan/vn_queue.h
+--- a/src/virtio/vulkan/vn_queue.h
++++ b/src/virtio/vulkan/vn_queue.h
+@@ -52,6 +52,11 @@
+    /* for vn_queue_submission storage */
+    struct vn_cached_storage storage;
+ 
++   /* Serializes submissions. The async present thread submits to this queue
++    * while the application does, after vn_wsi_fence_wait drops queue_mutex.
++    */
++   simple_mtx_t submit_mutex;
++
+    /* for async queue present */
+    struct {
+       /* Protects VkQueue host access except async present states. */
+diff --git a/src/virtio/vulkan/vn_renderer_vtest.c b/src/virtio/vulkan/vn_renderer_vtest.c
+--- a/src/virtio/vulkan/vn_renderer_vtest.c
++++ b/src/virtio/vulkan/vn_renderer_vtest.c
+@@ -13,9 +13,11 @@
+ #include <sys/mman.h>
+ #include <sys/socket.h>
+ #include <sys/types.h>
++#include <sys/ioctl.h>
+ #include <sys/un.h>
+ #include <unistd.h>
+ 
++#include "drm-uapi/dma-buf.h"
+ #include "drm-uapi/virtgpu_drm.h"
+ #include "util/os_file.h"
+ #include "util/os_misc.h"
+@@ -38,8 +40,10 @@
+    struct vn_renderer_bo base;
+ 
+    uint32_t blob_flags;
+-   /* might be closed after mmap */
++   /* might be closed after mmap, but not when the memory is incoherent */
+    int res_fd;
++   /* the CPU cache is synced through the dma-buf on flush and invalidate */
++   bool incoherent;
+ };
+ 
+ struct vtest_sync {
+@@ -104,18 +108,18 @@
+ vtest_read(struct vtest *vtest, void *buf, size_t size)
+ {
+    char *ptr = buf;
+-   do {
+-      const ssize_t ret = read(vtest->sock_fd, ptr, size);
+-      if (unlikely(ret < 0)) {
++   while (size) {
++      const ssize_t ret = TEMP_FAILURE_RETRY(read(vtest->sock_fd, ptr, size));
++      if (unlikely(ret <= 0)) {
+          vn_log(vtest->instance,
+                 "lost connection to rendering server on %zu read %zi %d",
+-                size, ret, errno);
++                size, ret, ret ? errno : 0);
+          abort();
+       }
+ 
+       ptr += ret;
+       size -= ret;
+-   } while (size);
++   }
+ }
+ 
+ static int
+@@ -134,7 +138,7 @@
+       .msg_controllen = sizeof(cmsg_buf),
+    };
+ 
+-   if (recvmsg(vtest->sock_fd, &msg, 0) < 0) {
++   if (TEMP_FAILURE_RETRY(recvmsg(vtest->sock_fd, &msg, MSG_CMSG_CLOEXEC)) < 0) {
+       vn_log(vtest->instance, "recvmsg failed: %s", strerror(errno));
+       abort();
+    }
+@@ -153,18 +157,18 @@
+ vtest_write(struct vtest *vtest, const void *buf, size_t size)
+ {
+    const char *ptr = buf;
+-   do {
+-      const ssize_t ret = write(vtest->sock_fd, ptr, size);
+-      if (unlikely(ret < 0)) {
++   while (size) {
++      const ssize_t ret = TEMP_FAILURE_RETRY(send(vtest->sock_fd, ptr, size, MSG_NOSIGNAL));
++      if (unlikely(ret <= 0)) {
+          vn_log(vtest->instance,
+                 "lost connection to rendering server on %zu write %zi %d",
+-                size, ret, errno);
++                size, ret, ret ? errno : 0);
+          abort();
+       }
+ 
+       ptr += ret;
+       size -= ret;
+-   } while (size);
++   }
+ }
+ 
+ static void
+@@ -609,13 +613,35 @@
+    return VK_SUCCESS;
+ }
+ 
++/* The guest maps the renderer's dma-buf, so a CPU cache sync on it covers the
++ * mapping. Coherent memory needs none.
++ */
++static void
++vtest_bo_sync_cpu_cache(struct vtest *vtest,
++                        struct vtest_bo *bo,
++                        uint64_t direction)
++{
++   if (!bo->incoherent || bo->res_fd < 0)
++      return;
++
++   struct dma_buf_sync sync = { .flags = DMA_BUF_SYNC_START | direction };
++   int ret = ioctl(bo->res_fd, DMA_BUF_IOCTL_SYNC, &sync);
++   if (!ret) {
++      sync.flags = DMA_BUF_SYNC_END | direction;
++      ret = ioctl(bo->res_fd, DMA_BUF_IOCTL_SYNC, &sync);
++   }
++   if (ret)
++      vn_log(vtest->instance, "dma-buf cache sync failed: %s", strerror(errno));
++}
++
+ static void
+ vtest_bo_invalidate(struct vn_renderer *renderer,
+                     struct vn_renderer_bo *bo,
+                     VkDeviceSize offset,
+                     VkDeviceSize size)
+ {
+-   /* nop */
++   vtest_bo_sync_cpu_cache((struct vtest *)renderer, (struct vtest_bo *)bo,
++                           DMA_BUF_SYNC_READ);
+ }
+ 
+ static void
+@@ -624,7 +650,8 @@
+                VkDeviceSize offset,
+                VkDeviceSize size)
+ {
+-   /* nop */
++   vtest_bo_sync_cpu_cache((struct vtest *)renderer, (struct vtest_bo *)bo,
++                           DMA_BUF_SYNC_WRITE);
+ }
+ 
+ static void *
+@@ -653,7 +680,7 @@
+       } else {
+          bo->base.mmap_ptr = ptr;
+          /* we don't need the fd anymore */
+-         if (!shareable) {
++         if (!shareable && !bo->incoherent) {
+             close(bo->res_fd);
+             bo->res_fd = -1;
+          }
+@@ -737,6 +764,8 @@
+       },
+       .res_fd = res_fd,
+       .blob_flags = blob_flags,
++      .incoherent = (flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
++                    !(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT),
+    };
+ 
+    *out_bo = &bo->base;
+diff --git a/src/virtio/vulkan/vn_sync.c b/src/virtio/vulkan/vn_sync.c
+--- a/src/virtio/vulkan/vn_sync.c
++++ b/src/virtio/vulkan/vn_sync.c
+@@ -49,6 +49,24 @@
+    vn_sync_payload_release_internal(dev, payload, NULL);
+ }
+ 
++/* vtest cannot export a sync_file. Only report an already signaled fd
++ * (-1) after both the wait and payload transfer have succeeded.
++ */
++static VkResult
++vn_sync_wait_and_reset(struct vn_device *dev,
++                       const struct vn_sync_payload *payload)
++{
++   const uint64_t val = 1;
++   const struct vn_renderer_wait wait = {
++      .timeout = UINT64_MAX,
++      .syncs = &payload->sync,
++      .sync_values = &val,
++      .sync_count = 1,
++   };
++   VkResult result = vn_renderer_wait(dev->renderer, &wait);
++   return result == VK_SUCCESS ? vn_renderer_sync_reset(dev->renderer, payload->sync) : result;
++}
++
+ /* fence commands */
+ 
+ static VkResult
+@@ -298,7 +316,12 @@
+    assert(sync_file);
+ 
+    int fd = -1;
+-   if (payload->type == VN_SYNC_TYPE_SYNC) {
++   if (payload->type == VN_SYNC_TYPE_SYNC &&
++       !dev->renderer->info.has_external_sync) {
++      VkResult result = vn_sync_wait_and_reset(dev, payload);
++      if (result != VK_SUCCESS)
++         return result;
++   } else if (payload->type == VN_SYNC_TYPE_SYNC) {
+       fd = vn_renderer_sync_export_syncobj(dev->renderer,
+                                            fence->payload->sync, sync_file);
+       vn_renderer_sync_reset(dev->renderer, fence->payload->sync);
+@@ -329,19 +352,7 @@
+    if (payload->type == VN_SYNC_TYPE_SYNC) {
+       assert(sem->sync_fd_export && payload == &sem->permanent);
+ 
+-      const uint64_t sync_val = 1;
+-      const struct vn_renderer_wait wait = {
+-         .timeout = UINT64_MAX,
+-         .syncs = &payload->sync,
+-         .sync_values = &sync_val,
+-         .sync_count = 1,
+-      };
+-      VkResult result = vn_renderer_wait(dev->renderer, &wait);
+-      if (result != VK_SUCCESS)
+-         return false;
+-
+-      result = vn_renderer_sync_reset(dev->renderer, payload->sync);
+-      return result == VK_SUCCESS;
++      return vn_sync_wait_and_reset(dev, payload) == VK_SUCCESS;
+    }
+ 
+    assert(payload->type == VN_SYNC_TYPE_IMPORTED_SYNC_FD &&
+@@ -839,7 +850,13 @@
+    assert(sync_file);
+ 
+    int fd = -1;
+-   if (payload->type == VN_SYNC_TYPE_SYNC) {
++   if (payload->type == VN_SYNC_TYPE_SYNC &&
++       !dev->renderer->info.has_external_sync) {
++      assert(sem->sync_fd_export);
++      VkResult result = vn_sync_wait_and_reset(dev, payload);
++      if (result != VK_SUCCESS)
++         return result;
++   } else if (payload->type == VN_SYNC_TYPE_SYNC) {
+       assert(sem->sync_fd_export);
+       fd = vn_renderer_sync_export_syncobj(dev->renderer, payload->sync,
+                                            sync_file);
+diff --git a/src/virtio/vulkan/vn_wsi.c b/src/virtio/vulkan/vn_wsi.c
+--- a/src/virtio/vulkan/vn_wsi.c
++++ b/src/virtio/vulkan/vn_wsi.c
+@@ -287,6 +287,57 @@
+    }
+ }
+ 
++/* vtest exports mapped memory even for private staging buffers. An
++ * optional dedication to a non-external buffer is incompatible with that
++ * export on some drivers. Retain the original chain for WSI bookkeeping.
++ */
++const VkMemoryAllocateInfo *
++vn_wsi_readback_alloc_info(const struct vn_device *dev,
++                           const VkMemoryAllocateInfo *info,
++                           VkMemoryAllocateInfo *local)
++{
++   if (!VN_DEBUG(VTEST) || !info->pNext)
++      return info;
++
++   const VkMemoryDedicatedAllocateInfo *dedicated = NULL;
++   bool wsi = false;
++   vk_foreach_struct_const(sType, pnext, info->pNext) {
++      switch ((uint32_t)sType) {
++      case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO:
++         dedicated = pnext;
++         break;
++      case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
++         wsi = true;
++         break;
++      default:
++         /* Never change imports, exports or other allocation contracts. */
++         return info;
++      }
++   }
++   if (!wsi || !dedicated || !dedicated->buffer)
++      return info;
++
++   const struct vn_buffer *buf = vn_buffer_from_handle(dedicated->buffer);
++   const struct vn_physical_device *pdev = dev->physical_device;
++   const VkMemoryPropertyFlags flags =
++      pdev->renderer_memory_flags[info->memoryTypeIndex];
++   if (!(flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) ||
++       buf->requirements.dedicated.requiresDedicatedAllocation)
++      return info;
++
++   *local = *info;
++   local->pNext = NULL;
++   /* Prefer an already coherent cached mapping. If the driver only has
++    * non-coherent cached memory, WSI invalidates it before each CPU read. */
++   const int cached = pdev->wsi_readback_memory_type;
++   if (!(flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) && cached >= 0 &&
++       (buf->requirements.memory.memoryRequirements.memoryTypeBits &
++        BITFIELD_BIT(cached)))
++      local->memoryTypeIndex = cached;
++
++   return local;
++}
++
+ static uint32_t
+ vn_modifier_plane_count(struct vn_physical_device *physical_dev,
+                         VkFormat format,
+@@ -388,7 +439,7 @@
+ }
+ 
+ VkResult
+-vn_wsi_fence_wait(VkQueue queue_handle)
++vn_wsi_fence_wait(VkQueue queue_handle, VkFence submit_fence)
+ {
+    struct vn_queue *queue = vn_queue_from_handle(queue_handle);
+    struct vn_device *dev = vn_device_from_vk(queue->base.vk.base.device);
+@@ -406,22 +457,27 @@
+        queue->async_present.tid != vn_gettid())
+       return VK_SUCCESS;
+ 
+-   /* lazily create wsi wait fence for present fence waiting */
+    VkDevice dev_handle = vn_device_to_handle(dev);
+    VkResult result;
+-   if (queue->async_present.fence == VK_NULL_HANDLE) {
+-      const VkFenceCreateInfo create_info = {
+-         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+-      };
+-      result = vn_CreateFence(dev_handle, &create_info, NULL,
+-                              &queue->async_present.fence);
++   VkFence fence = submit_fence;
++   if (fence == VK_NULL_HANDLE) {
++      /* lazily create wsi wait fence for present fence waiting */
++      if (queue->async_present.fence == VK_NULL_HANDLE) {
++         const VkFenceCreateInfo create_info = {
++            .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
++         };
++         result = vn_CreateFence(dev_handle, &create_info, NULL,
++                                 &queue->async_present.fence);
++         if (result != VK_SUCCESS)
++            return result;
++      }
++
++      result = vn_QueueSubmit(queue_handle, 0, NULL, queue->async_present.fence);
+       if (result != VK_SUCCESS)
+          return result;
+-   }
+ 
+-   result = vn_QueueSubmit(queue_handle, 0, NULL, queue->async_present.fence);
+-   if (result != VK_SUCCESS)
+-      return result;
++      fence = queue->async_present.fence;
++   }
+ 
+    /* Common wsi does queue submit for each chain, so here we can only safely
+     * unlock the queue mutex if presenting to a single chain.
+@@ -432,14 +488,13 @@
+       simple_mtx_unlock(&queue->async_present.queue_mutex);
+    vn_wsi_chains_unlock(dev, queue->async_present.info, /*all=*/false);
+ 
+-   result = vn_WaitForFences(dev_handle, 1, &queue->async_present.fence, true,
+-                             UINT64_MAX);
++   result = vn_WaitForFences(dev_handle, 1, &fence, true, UINT64_MAX);
+ 
+    vn_wsi_chains_lock(dev, queue->async_present.info, /*all=*/false);
+    if (can_unlock_queue)
+       simple_mtx_lock(&queue->async_present.queue_mutex);
+ 
+-   if (result != VK_SUCCESS)
++   if (result != VK_SUCCESS || submit_fence != VK_NULL_HANDLE)
+       return result;
+ 
+    return vn_ResetFences(dev_handle, 1, &queue->async_present.fence);
+@@ -823,6 +878,18 @@
+ 
+ /* swapchain commands */
+ 
++/* WSI expects exclusive access when retiring or destroying a chain.
++ * QueuePresentKHR may already have returned with its worker still using it.
++ */
++static struct vn_swapchain *
++vn_wsi_chain_drain(struct vn_device *dev, VkSwapchainKHR swapchain)
++{
++   struct vn_swapchain *chain = vn_wsi_chain_lookup(dev, swapchain);
++   simple_mtx_lock(&chain->mutex);
++   simple_mtx_unlock(&chain->mutex);
++   return chain;
++}
++
+ VKAPI_ATTR VkResult VKAPI_CALL
+ vn_CreateSwapchainKHR(VkDevice device,
+                       const VkSwapchainCreateInfoKHR *pCreateInfo,
+@@ -838,6 +905,9 @@
+    if (!chain)
+       return vn_error(dev->instance, VK_ERROR_OUT_OF_HOST_MEMORY);
+ 
++   if (pCreateInfo->oldSwapchain)
++      vn_wsi_chain_drain(dev, pCreateInfo->oldSwapchain);
++
+    VkResult result =
+       wsi_CreateSwapchainKHR(device, pCreateInfo, pAllocator, pSwapchain);
+    if (result != VK_SUCCESS) {
+@@ -867,11 +937,7 @@
+    if (swapchain == VK_NULL_HANDLE)
+       return;
+ 
+-   struct vn_swapchain *chain = vn_wsi_chain_lookup(dev, swapchain);
+-
+-   /* lock/unlock to wait for async present thread to release chain access */
+-   simple_mtx_lock(&chain->mutex);
+-   simple_mtx_unlock(&chain->mutex);
++   struct vn_swapchain *chain = vn_wsi_chain_drain(dev, swapchain);
+ 
+    simple_mtx_lock(&dev->mutex);
+    list_del(&chain->head);
+diff --git a/src/virtio/vulkan/vn_wsi.h b/src/virtio/vulkan/vn_wsi.h
+--- a/src/virtio/vulkan/vn_wsi.h
++++ b/src/virtio/vulkan/vn_wsi.h
+@@ -34,13 +34,18 @@
+ vn_wsi_memory_info_init(struct vn_device_memory *mem,
+                         const VkMemoryAllocateInfo *alloc_info);
+ 
++const VkMemoryAllocateInfo *
++vn_wsi_readback_alloc_info(const struct vn_device *dev,
++                           const VkMemoryAllocateInfo *info,
++                           VkMemoryAllocateInfo *local);
++
+ bool
+ vn_wsi_validate_image_format_info(
+    struct vn_physical_device *physical_dev,
+    const VkPhysicalDeviceImageFormatInfo2 *info);
+ 
+ VkResult
+-vn_wsi_fence_wait(VkQueue queue_handle);
++vn_wsi_fence_wait(VkQueue queue_handle, VkFence submit_fence);
+ 
+ void
+ vn_wsi_sync_wait(struct vn_device *dev, int fd);
+@@ -77,6 +82,14 @@
+ {
+ }
+ 
++static inline const VkMemoryAllocateInfo *
++vn_wsi_readback_alloc_info(const struct vn_device *dev,
++                           const VkMemoryAllocateInfo *info,
++                           VkMemoryAllocateInfo *local)
++{
++   return info;
++}
++
+ static inline bool
+ vn_wsi_validate_image_format_info(struct vn_physical_device *physical_dev,
+                                   const VkPhysicalDeviceImageFormatInfo2 *info)
+@@ -85,7 +98,7 @@
+ }
+ 
+ static inline VkResult
+-vn_wsi_fence_wait(VkQueue queue_handle)
++vn_wsi_fence_wait(VkQueue queue_handle, VkFence submit_fence)
+ {
+    return VK_SUCCESS;
+ }
+diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
+--- a/src/vulkan/wsi/wsi_common.c
++++ b/src/vulkan/wsi/wsi_common.c
+@@ -235,6 +235,7 @@
+    WSI_GET_CB(WaitForFences);
+    WSI_GET_CB(MapMemory);
+    WSI_GET_CB(UnmapMemory);
++   WSI_GET_CB(InvalidateMappedMemoryRanges);
+    if (wsi->has_present_wait)
+       WSI_GET_CB(WaitSemaphores);
+ #undef WSI_GET_CB
+@@ -2886,9 +2887,23 @@
+ #endif
+       }
+ 
+-      if (wsi->sw) {
+-         wsi->WaitForFences(vk_device_to_handle(dev),
+-                            1, &swapchain->fences[image_index], true, ~0ull);
++      /* Presentation is per swapchain: the same GPU may present X11
++       * buffers directly and copy a Wayland frame through wl_shm. */
++      if (image->cpu_map) {
++         results[i] = wsi->WaitForFences(vk_device_to_handle(dev), 1,
++                                         &swapchain->fences[image_index],
++                                         true, ~0ull);
++         if (results[i] != VK_SUCCESS)
++            continue;
++         const VkMappedMemoryRange range = {
++            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
++            .memory = image->blit.memory ? image->blit.memory : image->memory,
++            .size = VK_WHOLE_SIZE,
++         };
++         results[i] = wsi->InvalidateMappedMemoryRanges(swapchain->device,
++                                                        1, &range);
++         if (results[i] != VK_SUCCESS)
++            continue;
+       }
+ 
+       const VkPresentRegionKHR *region = NULL;
+@@ -3081,10 +3096,8 @@
+ wsi_select_host_memory_type(const struct wsi_device *wsi,
+                             uint32_t type_bits)
+ {
+-   VkMemoryPropertyFlags req_props = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+-
+-   if (wsi->sw)
+-      req_props |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
++   VkMemoryPropertyFlags req_props = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
++                                    VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+ 
+    return wsi_select_memory_type(wsi, req_props, 0 /* deny_props */, type_bits);
+ }
+diff --git a/src/vulkan/wsi/wsi_common.h b/src/vulkan/wsi/wsi_common.h
+--- a/src/vulkan/wsi/wsi_common.h
++++ b/src/vulkan/wsi/wsi_common.h
+@@ -255,6 +255,7 @@
+    WSI_CB(WaitForFences);
+    WSI_CB(MapMemory);
+    WSI_CB(UnmapMemory);
++   WSI_CB(InvalidateMappedMemoryRanges);
+    WSI_CB(WaitSemaphores);
+ #undef WSI_CB
+ 
+diff --git a/src/vulkan/wsi/wsi_common_drm.c b/src/vulkan/wsi/wsi_common_drm.c
+--- a/src/vulkan/wsi/wsi_common_drm.c
++++ b/src/vulkan/wsi/wsi_common_drm.c
+@@ -204,6 +204,10 @@
+    if (result != VK_SUCCESS)
+       return result;
+ 
++   /* -1 is an already signaled payload: there is nothing to attach. */
++   if (sync_file_fd < 0)
++      return VK_SUCCESS;
++
+    result = wsi_dma_buf_import_sync_file(image->dma_buf_fd, sync_file_fd);
+    close(sync_file_fd);
+    return result;
+diff --git a/src/vulkan/wsi/wsi_common_wayland.c b/src/vulkan/wsi/wsi_common_wayland.c
+--- a/src/vulkan/wsi/wsi_common_wayland.c
++++ b/src/vulkan/wsi/wsi_common_wayland.c
+@@ -108,6 +108,7 @@
+    struct wl_fixes *wl_fixes;
+ 
+    struct wl_shm *wl_shm;
++   uint32_t shm_name;
+    struct zwp_linux_dmabuf_v1 *wl_dmabuf;
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct wp_tearing_control_manager_v1 *tearing_control_manager;
+@@ -1503,12 +1504,9 @@
+ {
+    struct wsi_wl_display *display = data;
+ 
+-   if (display->sw) {
+-      if (strcmp(interface, wl_shm_interface.name) == 0) {
+-         display->wl_shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+-         wl_shm_add_listener(display->wl_shm, &shm_listener, display);
+-      }
+-   } else {
++   if (strcmp(interface, wl_shm_interface.name) == 0)
++      display->shm_name = name;
++   if (!display->sw) {
+       if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0 && version >= 3) {
+          display->wl_dmabuf =
+             wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface,
+@@ -1631,7 +1629,9 @@
+    display->presentation_clock_id = -1; // 0 is a valid clock ID
+    display->wsi_wl = wsi_wl;
+    display->wl_display = wl_display;
+-   display->sw = sw;
++   /* Without explicit modifiers the guest cannot describe the dma-buf
++    * layout to a compositor on the other side of vtest. */
++   display->sw = sw || !wsi_wl->wsi->supports_modifiers;
+ 
+    display->queue = wl_display_create_queue_with_name(wl_display, queue_name);
+    if (!display->queue) {
+@@ -1661,9 +1661,19 @@
+ 
+    /* Round-trip to get wl_shm and zwp_linux_dmabuf_v1 globals */
+    wl_display_roundtrip_queue(display->wl_display, display->queue);
+-   if (!display->wl_dmabuf && !display->wl_shm) {
+-      result = VK_ERROR_SURFACE_LOST_KHR;
+-      goto fail_registry;
++   if (!display->wl_dmabuf) {
++      display->sw = true;
++      if (!display->shm_name) {
++         result = VK_ERROR_SURFACE_LOST_KHR;
++         goto fail_registry;
++      }
++      display->wl_shm = wl_registry_bind(registry, display->shm_name,
++                                         &wl_shm_interface, 1);
++      if (!display->wl_shm) {
++         result = VK_ERROR_OUT_OF_HOST_MEMORY;
++         goto fail_registry;
++      }
++      wl_shm_add_listener(display->wl_shm, &shm_listener, display);
+    }
+ 
+    /* Caller doesn't expect us to query formats/modifiers, so return */
+@@ -3943,7 +3953,7 @@
+    struct wsi_drm_image_params drm_image_params;
+    uint32_t num_drm_modifiers = 0;
+    const uint64_t *drm_modifiers = NULL;
+-   if (wsi_device->sw) {
++   if (wsi_wl_surface->display->sw) {
+       cpu_image_params = (struct wsi_cpu_image_params) {
+          .base.image_type = WSI_IMAGE_TYPE_CPU,
+       };

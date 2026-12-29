@@ -11,7 +11,12 @@ public final class LinuxLaunchServicesTest {
                 static class Context {}
                 enum GraphicalProtocol { X11, WAYLAND }
                 static class CommandExecution { int uid; interface Completion { void complete(int code,String text,Throwable error); } }
-                static class GraphicalPreferences { static boolean venus(Context context){ throw new AssertionError("non-routed launch checked Venus"); } }
+                static class GraphicalPreferences {
+                    static boolean venus(Context context) {
+                        check(context!=null,"non-routed launch checked Venus");
+                        return true;
+                    }
+                }
                 static class VenusSession extends Lease {
                     VenusSession(){super("venus");}
                     static VenusSession start(Context c,CommandExecution executor) throws IOException {return new VenusSession();}
@@ -58,14 +63,17 @@ public final class LinuxLaunchServicesTest {
                     check(events.equals(List.of("broker","gamepad","audio")), "partial startup leaked " + events);
                     check(failure.getSuppressed().length==1, "cleanup error lost");
                     events.clear(); reject=false;
-                    var services=LinuxLaunchServices.prepare(null,cmd,"id","",GraphicalProtocol.WAYLAND,true,true);
-                    check(services.exports("/runtime").endsWith("menu:/runtime"),"missing native menu");
-                    check(LinuxLaunchServices.links(services).get(0).taskId() == 17, "missing window link");
-                    try { services.close(); throw new AssertionError("release error lost"); }
-                    catch(IllegalStateException expected){check(expected.getMessage().equals("gamepad"),"release cause");}
-                    services.close();
-                    check(events.equals(List.of("windows","automation","broker","gamepad","audio")), "incomplete or duplicate release " + events);
-                    events.clear();
+                    for (var protocol : GraphicalProtocol.values()) {
+                        var services=LinuxLaunchServices.prepare(new Context(),cmd,"id","",protocol,true,true);
+                        check(services.exports("/runtime").endsWith("menu:/runtime"),"missing native menu");
+                        check(LinuxLaunchServices.links(services).get(0).taskId() == 17, "missing window link");
+                        try { services.close(); throw new AssertionError("release error lost"); }
+                        catch(IllegalStateException expected){check(expected.getMessage().equals("gamepad"),"release cause");}
+                        services.close();
+                        check(events.equals(List.of("venus","windows","automation","broker","gamepad","audio")),
+                                protocol + " incomplete or duplicate release " + events);
+                        events.clear();
+                    }
                     var early=LinuxLaunchServices.prepare(null,cmd,"id","",GraphicalProtocol.X11,false,false);
                     check(early.exports("/runtime").equals(early.exports()),"menu without a desktop");
                     check(LinuxLaunchServices.links(early).isEmpty(), "link without a desktop");

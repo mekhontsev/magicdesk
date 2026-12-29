@@ -464,7 +464,7 @@ or Weston components. Zink supplies OpenGL
 over Vulkan; the embedded X11/Wayland host presents the result through Android. This does
 not replace Android's graphics driver or require managed Desktop.
 
-For Shroot X11 sessions, **Settings > Linux graphics** also offers **System
+For Shroot X11 and Wayland sessions, **Settings > Linux graphics** offers **System
 Vulkan (Venus)**. It uses the Android GPU driver without building a private Mesa.
 Leave it off to keep the distribution's graphics profile.
 

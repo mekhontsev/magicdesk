@@ -1,0 +1,25 @@
+[constants]
+root = '@guest_root@'
+target = ['--target=aarch64-linux-gnu', '--sysroot=' + root, '--gcc-toolchain=' + root + '/usr']
+
+[binaries]
+c = ['@guest_cc@'] + target
+cpp = ['@guest_cxx@', '-stdlib=libstdc++'] + target
+ar = '@guest_ar@'
+strip = '@guest_strip@'
+pkg-config = '@pkg_config@'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'armv8-a'
+endian = 'little'
+
+[properties]
+needs_exe_wrapper = true
+sys_root = root
+pkg_config_libdir = [root + '/usr/lib/pkgconfig', root + '/usr/share/pkgconfig']
+
+[built-in options]
+c_link_args = ['-fuse-ld=lld', '-Wl,-z,max-page-size=16384']
+cpp_link_args = ['-fuse-ld=lld', '-Wl,-z,max-page-size=16384']

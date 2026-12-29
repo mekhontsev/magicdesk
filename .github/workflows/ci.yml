@@ -70,6 +70,18 @@ jobs:
           key: ${{ steps.shroot.outputs.prefix }}${{ steps.shroot.outputs.revision }}
           restore-keys: ${{ steps.shroot.outputs.prefix }}
 
+      - name: Cache Venus for development builds
+        if: github.ref != 'refs/heads/main'
+        id: venus
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/build/venus/jni
+          key: venus-${{ env.ANDROID_NDK_HOME }}-${{ hashFiles('native/venus/**', 'native/magicdesk_fd_message.h', 'wayland-runtime/native-deps/wayland-sources.cmake', 'gradle/native-*.gradle', 'app/build.gradle', '.github/actions/setup-graphics-build/action.yml') }}
+
+      - name: Reuse matching Venus runtime
+        if: steps.venus.outputs.cache-hit == 'true'
+        run: echo "ORG_GRADLE_PROJECT_magicDeskVenusRuntime=$GITHUB_WORKSPACE/app/build/venus/jni" >> "$GITHUB_ENV"
+
       - name: Verify native host fixtures
         timeout-minutes: 3
         env:

@@ -87,6 +87,8 @@ WSL2 with the Linux SDK/NDK and JDK; native Windows builds are not supported.
 - CMake 3.24+, Ninja, Python 3, Bison, patch and a host C compiler
 - Meson 1.9.1, make, pkg-config, Flex and host Expat development
   files for Wayland
+- Clang/Clang++, LLD, LLVM tools, tar with XZ support and Python packages
+  Mako, packaging and PyYAML for Venus (install them alongside Meson)
 
 In a fresh clone, initialize sources with `git submodule update --init --recursive`.
 For active development see [Dependency revisions](#dependency-revisions).
@@ -134,6 +136,14 @@ with the NDK as part of the Gradle build. The host protocol scanner is built
 separately; no system Wayland development libraries are required. An exported
 ARM64 runtime can be reused through `-PmagicDeskWaylandRuntime=/path/to/runtime`.
 See [Wayland build details](docs/wayland.md#build).
+
+`:app:packageVenus` builds the Android renderer and the Linux Vulkan ICD
+from [pinned sources](native/venus). The guest uses a separate ARM64 glibc
+sysroot; no installed distribution or graphics driver is needed to build it.
+To reuse the six files in `app/build/venus/jni` from a trusted build of the
+same sources and target, pass `-PmagicDeskVenusRuntime=/absolute/path/to/jni`.
+Both paths run `:app:verifyVenus` with `llvm-readelf` before packaging.
+Development CI caches this directory by build inputs; main builds from source.
 
 The current native helpers are ARM64-only. Both helper compiler paths target the
 APK's minimum SDK, API 30. Device coverage is per helper: the virtual mouse/uinput

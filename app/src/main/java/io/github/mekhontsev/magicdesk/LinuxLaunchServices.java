@@ -70,7 +70,7 @@ final class LinuxLaunchServices implements Closeable {
                 }
             }
             VenusSession venus = null;
-            if (routed && protocol == GraphicalProtocol.X11 && GraphicalPreferences.venus(context)) {
+            if (routed && GraphicalPreferences.venus(context)) {
                 var slot = leases.reserve();
                 venus = VenusSession.start(context, commands);
                 slot.attach(venus);

@@ -624,7 +624,7 @@ Meson can be installed in a build-local environment:
 
 ```sh
 python -m venv build/wayland-tools
-build/wayland-tools/bin/pip install meson==1.9.1
+build/wayland-tools/bin/pip install meson==1.9.1 Mako packaging PyYAML
 ./gradlew :wayland-runtime:assembleDebug :wayland-runtime:testDebugUnitTest :wayland-runtime:lintDebug
 ```
 

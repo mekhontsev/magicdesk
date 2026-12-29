@@ -1,0 +1,254 @@
+Android memory import and NDK adapters for virglrenderer 1.3.0.
+Adapted from DroidDeck's virglrenderer-android.patch and BattleTempest's
+object mutex lifetime fix in DroidDeck-Pixel (GPL-3.0). See THIRD_PARTY_NOTICES.md.
+
+diff --git a/src/venus/vkr_device_memory.c b/src/venus/vkr_device_memory.c
+--- a/src/venus/vkr_device_memory.c
++++ b/src/venus/vkr_device_memory.c
+@@ -227,6 +227,36 @@ vkr_gbm_get_fd_info_from_allocation_info(UNUSED struct vkr_physical_device *phys
+ 
+ #endif /* ENABLE_GBM_ALLOCATION */
+ 
++#ifdef __ANDROID__
++#include "android-buffer.h"
++
++static VkResult
++vkr_android_get_fd_info_from_allocation_info(const VkMemoryAllocateInfo *alloc_info,
++                                             bool cached,
++                                             int *out_dma_buf_fd,
++                                             VkImportMemoryFdInfoKHR *out_fd_info)
++{
++   int dma_buf_fd = android_dma_buf(alloc_info->allocationSize, cached);
++   if (dma_buf_fd < 0)
++      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
++
++   const int fd = os_dupfd_cloexec(dma_buf_fd);
++   if (fd < 0) {
++      close(dma_buf_fd);
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
++   }
++
++   *out_dma_buf_fd = dma_buf_fd;
++   *out_fd_info = (VkImportMemoryFdInfoKHR){
++      .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
++      .pNext = alloc_info->pNext,
++      .fd = fd,
++      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++   };
++   return VK_SUCCESS;
++}
++#endif /* __ANDROID__ */
++
+ static void
+ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+                               struct vn_command_vkAllocateMemory *args)
+@@ -281,7 +311,14 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+    int udmabuf_fd = -1;
+    void *gbm_bo = NULL;
+    VkExportMemoryAllocateInfo local_export_info;
+-   if ((property_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && !res_info) {
++   /* Android without driver export: a dma-buf export of any memory type is
++    * served by a dma-buf the server allocates and imports.
++    */
++   const bool android_export =
++      physical_dev->android_dma_buf_import && export_info &&
++      (export_info->handleTypes & VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
++   if (((property_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) || android_export) &&
++       !res_info) {
+       /* An implementation can support dma_buf import along with opaque fd export/import.
+        * If the client driver is using external memory and requesting dma_buf, without
+        * dma_buf fd export support, we must use gbm bo import path instead of forcing
+@@ -346,6 +383,13 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+              */
+             args->ret = vkr_udmabuf_get_fd_info_from_allocation_info(
+                physical_dev, alloc_info, &udmabuf_fd, &local_import_info);
++#ifdef __ANDROID__
++         } else if (physical_dev->android_dma_buf_import) {
++            /* Kept in udmabuf_fd: exported and closed the same way. */
++            args->ret = vkr_android_get_fd_info_from_allocation_info(
++               alloc_info, property_flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
++               &udmabuf_fd, &local_import_info);
++#endif
+          } else {
+             args->ret = vkr_gbm_get_fd_info_from_allocation_info(
+                physical_dev, alloc_info, &gbm_bo, &local_import_info);
+@@ -367,6 +411,12 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+ 
+    struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);
+    if (!mem) {
++      vkr_log("vkAllocateMemory failed (%d): type %u flags 0x%x size %" PRIu64 "%s",
++              args->ret, mem_type_index, property_flags,
++              (uint64_t)alloc_info->allocationSize,
++              udmabuf_fd >= 0 ? ", imported dma-buf" : "");
++      if (udmabuf_fd >= 0)
++         close(udmabuf_fd);
+       if (local_import_info.fd >= 0)
+          close(local_import_info.fd);
+       if (gbm_bo)
+diff --git a/src/venus/vkr_physical_device.c b/src/venus/vkr_physical_device.c
+--- a/src/venus/vkr_physical_device.c
++++ b/src/venus/vkr_physical_device.c
+@@ -207,31 +207,44 @@ vkr_physical_device_init_memory_properties(struct vkr_physical_device *physical_
+       .sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES,
+    };
+ 
++   /* Exportable and compatible with itself is enough. Requiring the type in
++    * exportFromImportedHandleTypes as well rules out drivers (Mali on Android)
++    * that export fine but do not re-export imported memory.
++    */
+    if (physical_dev->EXT_external_memory_dma_buf) {
+       info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+       vk->GetPhysicalDeviceExternalBufferProperties(handle, &info, &props);
++      const VkExternalMemoryProperties *p = &props.externalMemoryProperties;
+       physical_dev->is_dma_buf_fd_export_supported =
+-         (props.externalMemoryProperties.externalMemoryFeatures &
+-          VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) &&
+-         (props.externalMemoryProperties.exportFromImportedHandleTypes &
++         (p->externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) &&
++         ((p->exportFromImportedHandleTypes | p->compatibleHandleTypes) &
+           VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+    }
+ 
+    if (physical_dev->KHR_external_memory_fd) {
+       info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
+       vk->GetPhysicalDeviceExternalBufferProperties(handle, &info, &props);
++      const VkExternalMemoryProperties *p = &props.externalMemoryProperties;
+       physical_dev->is_opaque_fd_export_supported =
+-         (props.externalMemoryProperties.externalMemoryFeatures &
+-          VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) &&
+-         (props.externalMemoryProperties.exportFromImportedHandleTypes &
++         (p->externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) &&
++         ((p->exportFromImportedHandleTypes | p->compatibleHandleTypes) &
+           VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT);
+    }
+ 
+    /* fallback to gbm allocation with dma-buf import */
++   physical_dev->android_dma_buf_import = false;
++#ifdef __ANDROID__
++   if (!physical_dev->is_dma_buf_fd_export_supported &&
++       !physical_dev->is_opaque_fd_export_supported &&
++       physical_dev->EXT_external_memory_dma_buf) {
++      physical_dev->android_dma_buf_import = true;
++   }
++#else
+    if (!physical_dev->is_dma_buf_fd_export_supported &&
+        !physical_dev->is_opaque_fd_export_supported &&
+        physical_dev->EXT_external_memory_dma_buf)
+       physical_dev->gbm_device = vkr_physical_device_get_gbm_device();
++#endif
+ 
+    physical_dev->udmabuf_dev_fd = -1;
+    if (VKR_DEBUG(UDMABUF)) {
+@@ -703,6 +716,25 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
+                                           args->pFormatProperties);
+ }
+ 
++/* Android without driver export: the server allocates a dma-buf and imports
++ * it (vkr_device_memory.c), so a dma-buf the driver can import, the guest
++ * can export.
++ */
++static void
++vkr_android_dma_buf_export_fixup(const struct vkr_physical_device *physical_dev,
++                                 VkExternalMemoryHandleTypeFlagBits handle_type,
++                                 VkExternalMemoryProperties *props)
++{
++   if (!physical_dev->android_dma_buf_import ||
++       handle_type != VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT ||
++       !(props->externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT))
++      return;
++
++   props->externalMemoryFeatures |= VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT;
++   props->exportFromImportedHandleTypes |= VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
++   props->compatibleHandleTypes |= VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
++}
++
+ static void
+ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+    UNUSED struct vn_dispatch_context *dispatch,
+@@ -715,6 +747,15 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+    vn_replace_vkGetPhysicalDeviceImageFormatProperties2_args_handle(args);
+    args->ret = vk->GetPhysicalDeviceImageFormatProperties2(
+       args->physicalDevice, args->pImageFormatInfo, args->pImageFormatProperties);
++
++   const VkPhysicalDeviceExternalImageFormatInfo *external_info = vkr_find_struct(
++      args->pImageFormatInfo->pNext,
++      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO);
++   VkExternalImageFormatProperties *external_props = vkr_find_struct(
++      args->pImageFormatProperties->pNext, VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES);
++   if (args->ret == VK_SUCCESS && external_info && external_props)
++      vkr_android_dma_buf_export_fixup(physical_dev, external_info->handleType,
++                                       &external_props->externalMemoryProperties);
+ }
+ 
+ static void
+@@ -743,6 +784,10 @@ vkr_dispatch_vkGetPhysicalDeviceExternalBufferProperties(
+    vn_replace_vkGetPhysicalDeviceExternalBufferProperties_args_handle(args);
+    vk->GetPhysicalDeviceExternalBufferProperties(
+       args->physicalDevice, args->pExternalBufferInfo, args->pExternalBufferProperties);
++
++   vkr_android_dma_buf_export_fixup(
++      physical_dev, args->pExternalBufferInfo->handleType,
++      &args->pExternalBufferProperties->externalMemoryProperties);
+ }
+ 
+ static void
+diff --git a/src/venus/vkr_physical_device.h b/src/venus/vkr_physical_device.h
+--- a/src/venus/vkr_physical_device.h
++++ b/src/venus/vkr_physical_device.h
+@@ -33,6 +33,10 @@ struct vkr_physical_device {
+    bool is_opaque_fd_export_supported;
+    void *gbm_device;
+    int udmabuf_dev_fd;
++   /* Android: host-visible memory is a dma-buf the server allocates (dma-buf
++    * heap, else AHardwareBuffer) and imports, since the driver cannot export.
++    */
++   bool android_dma_buf_import;
+ 
+    VkQueueFamilyProperties *queue_family_properties;
+    uint32_t queue_family_property_count;
+diff --git a/src/venus/vkr_device.c b/src/venus/vkr_device.c
+--- a/src/venus/vkr_device.c
++++ b/src/venus/vkr_device.c
+@@ -324,13 +324,14 @@ vkr_device_destroy(struct vkr_context *ctx, struct vkr_device *dev, bool destroy
+          vkr_log("vkDeviceWaitIdle(%p) failed(%d)", dev, (int32_t)result);
+    }
+ 
+-   mtx_destroy(&dev->object_mutex);
+-
++   /* Destruction of remaining objects still locks object_mutex. */
+    if (!list_is_empty(&dev->objects)) {
+       list_for_each_entry_safe (struct vkr_object, obj, &dev->objects, track_head)
+          vkr_device_object_destroy(ctx, dev, obj);
+    }
+ 
++   mtx_destroy(&dev->object_mutex);
++
+    list_for_each_entry_safe (struct vkr_queue, queue, &dev->queues, base.track_head)
+       vkr_queue_destroy(ctx, queue);
+ 
+diff --git a/src/mesa/util/os_misc.c b/src/mesa/util/os_misc.c
+--- a/src/mesa/util/os_misc.c
++++ b/src/mesa/util/os_misc.c
+@@ -55,8 +55,10 @@
+ #if DETECT_OS_ANDROID
+ #  define LOG_TAG "MESA"
+ #  include <unistd.h>
+-#  include <log/log.h>
+-#  include <cutils/properties.h>
++#  include <android/log.h>
++#  include <sys/system_properties.h>
++#  define PROPERTY_VALUE_MAX PROP_VALUE_MAX
++#  define PROPERTY_KEY_MAX 32
+ #elif DETECT_OS_LINUX || DETECT_OS_CYGWIN || DETECT_OS_SOLARIS || DETECT_OS_HURD
+ #  include <unistd.h>
+ #elif DETECT_OS_OPENBSD || DETECT_OS_FREEBSD
+@@ -119,3 +121,3 @@
+ #  if DETECT_OS_ANDROID
+-   LOG_PRI(ANDROID_LOG_ERROR, LOG_TAG, "%s", message);
++   __android_log_write(ANDROID_LOG_ERROR, LOG_TAG, message);
+ #  endif
+@@ -190,3 +192,3 @@
+    const char *opt = NULL;
+-   int len = property_get(key, value, NULL);
++   int len = __system_property_get(key, value);
+    if (len > 1) {

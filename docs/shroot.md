@@ -279,7 +279,7 @@ switching drivers. Download and build failures are always reported.
 See [ShrootKit's graphics profiles](https://github.com/mekhontsev/shrootkit#graphics-profiles)
 for driver sources and verification status.
 
-For X11, MagicDesk can instead use [Android's system Vulkan driver through
+For X11 and Wayland, MagicDesk can instead use [Android's system Vulkan driver through
 Venus](graphics.md#renderer-and-gpu-settings) without rebuilding the distribution.
 
 Allow several GB for a driver build. `--jobs N` controls parallelism for Mesa,

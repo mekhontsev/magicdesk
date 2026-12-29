@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <vulkan/vulkan.h>
 #include "vtest_server.h"
+#include "session.h"
 #include "../magicdesk_fd_message.h"
 
 static uid_t allowed_uid;

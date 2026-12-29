@@ -12,8 +12,8 @@ export XDG_RUNTIME_DIR XDG_SESSION_TYPE
 
 if [ "${MAGICDESK_SHROOT_VENUS:-}" = 1 ]; then
     . /etc/profile.d/magicdesk-graphics.sh
-    md_gpu=$(LD_PRELOAD=/tmp/magicdesk-helpers/libmagicdesk_venus_probe.so /bin/sh -c 'exit 125') || {
-        printf '%s\n' 'MagicDesk Venus: guest driver initialization failed; requires ARM64 glibc 2.38+ and Mesa/Vulkan libraries.' >&2
+    md_gpu=$(LD_PRELOAD=/tmp/magicdesk-venus-probe.so /bin/sh -c 'exit 125') || {
+        printf '%s\n' 'MagicDesk Venus: guest driver initialization failed; check ARM64 glibc, Vulkan loader and display libraries.' >&2
         exit 1
     }
     printf '%s\n' "$md_gpu" >&2

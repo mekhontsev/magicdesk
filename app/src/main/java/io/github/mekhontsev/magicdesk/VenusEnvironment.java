@@ -13,8 +13,9 @@ final class VenusEnvironment {
             export VK_DRIVER_FILES=/tmp/magicdesk-venus-icd.json VK_ICD_FILENAMES=/tmp/magicdesk-venus-icd.json
             export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=true
             """;
+    // Advertise the ICD's API level, independent of the Vulkan header revision.
     private static final String MANIFEST = """
-            {"file_format_version":"1.0.0","ICD":{"library_path":"/tmp/magicdesk-helpers/libmagicdesk_venus_icd.so","api_version":"1.4.354"}}
+            {"file_format_version":"1.0.0","ICD":{"library_path":"/tmp/magicdesk-venus-icd.so","api_version":"1.4.0"}}
             """;
 
     static Path prepare(Path root) throws IOException {
@@ -30,6 +31,8 @@ final class VenusEnvironment {
         return """
                 if [ -n "${MAGICDESK_VENUS_ENDPOINT:-}" ]; then
                     set -- --socket-path /tmp/magicdesk-venus.sock "$MAGICDESK_VENUS_ENDPOINT" \
+                      --bind-ro-create "${MAGICDESK_GUEST_LIBRARIES:?Missing helpers}/libmagicdesk_venus_icd.so" /tmp/magicdesk-venus-icd.so \
+                      --bind-ro-create "$MAGICDESK_GUEST_LIBRARIES/libmagicdesk_venus_probe.so" /tmp/magicdesk-venus-probe.so \
                       --bind-ro-create "$md_venus/icd.json" /tmp/magicdesk-venus-icd.json \
                       --bind-ro-create "$md_venus/profile.sh" /etc/profile.d/magicdesk-graphics.sh \
                       --env MAGICDESK_SHROOT_VENUS=1 "$@"

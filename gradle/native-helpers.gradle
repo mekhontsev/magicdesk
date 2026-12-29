@@ -332,16 +332,17 @@ def packageGuestLicenses = tasks.register('packageGuestRuntimeLicenses', Sync) {
     into new File(guestLicenses, 'licenses/guest-images')
 }
 
+def localMeson = rootProject.file('build/wayland-tools/bin/meson')
+def meson = providers.gradleProperty('magicDeskMeson').orElse(localMeson.isFile() ? localMeson.path : 'meson').get()
 def settingsBuild = layout.buildDirectory.dir('linuxSettings').get().asFile
 def settingsLicenses = layout.buildDirectory.dir('linuxSettingsLicenses').get().asFile
 android.sourceSets.main.assets.srcDir settingsLicenses
 def configureSettings = tasks.register('configureLinuxSettings', Exec) {
     inputs.properties nativeInputs
+    inputs.property 'meson', meson
     inputs.files rootProject.fileTree('native/linux-settings')
     outputs.file new File(settingsBuild, 'build.ninja')
     doFirst {
-        def localMeson = rootProject.file('build/wayland-tools/bin/meson')
-        def meson = providers.gradleProperty('magicDeskMeson').orElse(localMeson.isFile() ? localMeson.path : 'meson').get()
         commandLine(['cmake', '-S', rootProject.file('native/linux-settings'), '-B', settingsBuild,
                 '-G', 'Ninja', "-DMESON=${meson}"] + cmakeAndroidTarget())
     }
@@ -389,22 +390,30 @@ def packageWindowLicenses = tasks.register('packageAndroidWindowLicenses', Sync)
 }
 
 def venusBuild = layout.buildDirectory.dir('venus').get().asFile
+def suppliedVenus = providers.gradleProperty('magicDeskVenusRuntime')
+def venusRuntime = suppliedVenus.isPresent() ? file(suppliedVenus.get()) : new File(venusBuild, 'jni')
 def configureVenus = tasks.register('configureVenus', Exec) {
     inputs.files rootProject.fileTree('native/venus')
+    inputs.file rootProject.file('wayland-runtime/native-deps/wayland-sources.cmake')
     inputs.properties nativeInputs
+    inputs.property 'meson', meson
     outputs.file new File(venusBuild, 'build.ninja')
     doFirst {
         commandLine(['cmake', '-S', rootProject.file('native/venus'), '-B', venusBuild,
-                     '-G', 'Ninja'] + cmakeAndroidTarget())
+                     '-G', 'Ninja', "-DMESON=${meson}"] + cmakeAndroidTarget(true))
     }
 }
 def buildVenus = tasks.register('buildVenus', Exec) {
     dependsOn configureVenus
     commandLine 'cmake', '--build', venusBuild, '--parallel', '2'
 }
+def verifyVenus = tasks.register('verifyVenus', Exec) {
+    if (!suppliedVenus.isPresent()) dependsOn buildVenus
+    commandLine 'python3', rootProject.file('native/venus/verify.py'), venusRuntime
+}
 def packageVenus = tasks.register('packageVenus', Copy) {
-    dependsOn buildVenus
-    from new File(venusBuild, 'jni')
+    dependsOn verifyVenus
+    from(venusRuntime) { include '*.so' }
     into new File(nativeOutputRoot, 'arm64-v8a')
 }
 tasks.named('preBuild').configure {
