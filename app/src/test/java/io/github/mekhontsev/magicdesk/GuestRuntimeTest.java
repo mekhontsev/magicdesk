@@ -363,10 +363,11 @@ public class GuestRuntimeTest {
         Path tools = temporary.newFolder().toPath();
         Path log = tools.resolve("calls");
         Path stub = Files.writeString(tools.resolve("shroot"),
-                "#!/bin/sh\n{ printf 'CALL\\n'; printf '%s\\n' \"$@\"; } >> \"$LOG\"\nprintf '1000:1001'");
+                "#!/bin/sh\n" + VenusEnvironment.arguments()
+                + "{ printf 'CALL\\n'; printf '%s\\n' \"$@\"; } >> \"$LOG\"\nprintf '1000:1001'");
         assertTrue(stub.toFile().setExecutable(true));
         for (var protocol : GraphicalProtocol.values()) for (boolean boot : List.of(false, true))
-                for (boolean desktop : List.of(false, true)) {
+                for (boolean desktop : List.of(false, true)) for (boolean venus : List.of(false, true)) {
             Files.deleteIfExists(log);
             var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "", "", true),
                     "/", "application", protocol);
@@ -376,6 +377,10 @@ public class GuestRuntimeTest {
                     "MAGICDESK_GRAPHICS_ENDPOINT", "endpoint", "MAGICDESK_GUEST_LIBRARIES", "/host/with 'space",
                     "MAGICDESK_TOOLS", tools.toString(), "MAGICDESK_ANDROID_SHELL", "sh",
                     "MAGICDESK_GUEST_FILES_SOCKET", "files-socket", "MAGICDESK_GUEST_FILES_TOKEN", "files-token"));
+            if (venus) {
+                builder.environment().put(VenusEnvironment.ENDPOINT, "venus");
+                builder.environment().put("md_venus", "/profile");
+            }
             FixtureCommand.output(builder, 0, 5000);
             var calls = Files.readString(log).split("CALL\n");
             assertEquals(boot ? 3 : 2, calls.length);
@@ -387,7 +392,9 @@ public class GuestRuntimeTest {
             }
             String client = calls[calls.length - 1];
             assertEquals(desktop, client.contains("\n--exit-with-command\n"));
-            assertTrue(client.contains("--bind-ro-create\n/host/with 'space\n/tmp/magicdesk-helpers\n"));
+            assertTrue(client.contains("--bind-ro-create\n/host/with 'space\n/etc/magicdesk-helpers\n"));
+            assertEquals(1, client.lines().filter(line -> line.startsWith("/host/with 'space")).count());
+            assertEquals(venus, client.contains("MAGICDESK_SHROOT_VENUS=1"));
             assertTrue(client.contains("MAGICDESK_GUEST_FILES_TOKEN=files-token"));
             assertTrue(client.contains("\napplication\n"));
         }

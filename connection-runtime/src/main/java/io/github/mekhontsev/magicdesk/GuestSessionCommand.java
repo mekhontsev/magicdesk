@@ -19,7 +19,8 @@ public final class GuestSessionCommand {
                 + "if command -v magicdesk-init >/dev/null && magicdesk-init --help | grep -q -- --session; "
                 + "then exec magicdesk-init --session \"$@\"; fi; "
                 + "echo 'Run sh ~/shrootkit --name NAME --resume in the host console to install shrootkit-init.' >&2; exit 1";
-        return "md_ids=$(" + asUser + " -- /bin/sh -c " + ShellCommandLine.quote(probe) + ") || exit $?; "
+        return "md_ids=$(unset MAGICDESK_VENUS_ENDPOINT; " + asUser
+                + " -- /bin/sh -c " + ShellCommandLine.quote(probe) + ") || exit $?; "
                 + "exec " + asRoot + " -- /bin/sh -c " + ShellCommandLine.quote(check) + " sh \"$md_ids\" "
                 + ShellCommandLine.quote(directory) + " " + ShellCommandLine.words(command);
     }

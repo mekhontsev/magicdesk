@@ -36,8 +36,10 @@ graphical session, not the phone, after changing it.
 
 Venus runs a per-session renderer under MagicDesk's ordinary app UID. Only
 the selected executor UID may connect. A read-only launch profile selects the
-bundled ARM64 Venus ICD (glibc symbols through 2.27); OpenGL applications
-need the distribution's Mesa Zink driver. The guest also needs its Vulkan
+bundled ARM64 Venus ICD (glibc symbols through 2.27). OpenGL applications
+use Zink. When ShrootKit has published a Mesa prefix with its GLX and EGL
+providers, Venus uses that pair instead of reverting to the distribution's
+Mesa. Otherwise the distribution must supply Zink. The guest also needs its Vulkan
 loader and the ICD's X11/XCB, xshmfence, Wayland client (1.21+), DRM, zlib and Expat
 dependencies. MagicDesk builds the [driver and renderer](../native/venus)
 together; the guest does not need a private Mesa build.
@@ -50,8 +52,19 @@ offering Vulkan alone does not guarantee compatible memory sharing.
 One ICD serves both X11 and Wayland. If the driver lacks explicit DRM format
 modifiers or the Wayland compositor lacks the DMA-BUF protocol, Mesa copies
 GPU-rendered frames through `wl_shm` instead of assuming a linear DMA-BUF
-layout. This choice does not change X11 presentation or disable GPU rendering.
-The compositor's normal DMA-BUF checks still apply.
+layout. On X11, DRI3 remains the direct path. When an X server such as nested
+Xwayland offers Present but not DRI3, Mesa uploads GPU-rendered images to
+ordinary pixmaps. Present still controls pacing and buffer release. These
+choices are per surface; the compositor's normal DMA-BUF checks still apply.
+
+Presenting a frame is different from importing another process's DMA-BUF.
+The bundled Venus transport (vtest) does not implement that import. A nested
+KWin that needs it for OpenGL may use QPainter and offer only shared-memory
+buffers to its Wayland clients. This does not imply software rendering inside
+those applications. For example, on Ubuntu 26.04 with KWin 6.6.7 and the
+updated ShrootKit Zink driver, VS Code kept its GPU sandbox in both modes.
+Its native Wayland window used software composition; `code --ozone-platform=x11`
+enabled GPU composition through Xwayland.
 
 Device coverage: on Adreno 840, Ubuntu 26.04 in both User and Shell presented
 Vulkan and Zink OpenGL frames on X11, and Vulkan and Zink OpenGL ES frames

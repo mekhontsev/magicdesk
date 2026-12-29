@@ -768,6 +768,16 @@ diff --git a/src/vulkan/wsi/wsi_common_drm.c b/src/vulkan/wsi/wsi_common_drm.c
     result = wsi_dma_buf_import_sync_file(image->dma_buf_fd, sync_file_fd);
     close(sync_file_fd);
     return result;
+@@ -367,6 +371,9 @@
+ VkResult
+ wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain)
+ {
++   if (chain->image_info.image_type != WSI_IMAGE_TYPE_DRM)
++      return VK_SUCCESS;
++
+    /* We don't need implicit sync if explicit sync is available through the
+     * window system protocol.
+     */
 diff --git a/src/vulkan/wsi/wsi_common_wayland.c b/src/vulkan/wsi/wsi_common_wayland.c
 --- a/src/vulkan/wsi/wsi_common_wayland.c
 +++ b/src/vulkan/wsi/wsi_common_wayland.c
@@ -838,3 +848,240 @@ diff --git a/src/vulkan/wsi/wsi_common_wayland.c b/src/vulkan/wsi/wsi_common_way
        cpu_image_params = (struct wsi_cpu_image_params) {
           .base.image_type = WSI_IMAGE_TYPE_CPU,
        };
+diff --git a/src/vulkan/wsi/wsi_common_x11.c b/src/vulkan/wsi/wsi_common_x11.c
+--- a/src/vulkan/wsi/wsi_common_x11.c
++++ b/src/vulkan/wsi/wsi_common_x11.c
+@@ -407,18 +407,6 @@
+    vk_free(&wsi_dev->instance_alloc, conn);
+ }
+ 
+-static bool
+-wsi_x11_check_for_dri3(struct wsi_x11_connection *wsi_conn)
+-{
+-   if (wsi_conn->has_dri3)
+-      return true;
+-   if (!wsi_conn->is_proprietary_x11) {
+-      mesa_logi("vulkan: No DRI3 support detected - required for presentation\n"
+-                "Note: you can probably enable DRI3 in your Xorg config\n");
+-   }
+-   return false;
+-}
+-
+ /**
+  * Get internal struct representing an xcb_connection_t.
+  *
+@@ -643,10 +631,8 @@
+    if (!wsi_conn)
+       return false;
+ 
+-   if (!wsi_device->sw) {
+-      if (!wsi_x11_check_for_dri3(wsi_conn))
+-         return false;
+-   }
++   if (!wsi_device->sw && !wsi_conn->has_dri3 && !wsi_conn->has_present)
++      return false;
+ 
+    if (!visual_supported(connection_get_visualtype(connection, visual_id)))
+       return false;
+@@ -718,11 +704,9 @@
+    if (!wsi_conn)
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
+ 
+-   if (!wsi_device->sw) {
+-      if (!wsi_x11_check_for_dri3(wsi_conn)) {
+-         *pSupported = false;
+-         return VK_SUCCESS;
+-      }
++   if (!wsi_device->sw && !wsi_conn->has_dri3 && !wsi_conn->has_present) {
++      *pSupported = false;
++      return VK_SUCCESS;
+    }
+ 
+    if (!visual_supported(get_visualtype_for_window(conn, window, NULL, NULL))) {
+@@ -1260,6 +1244,8 @@
+ 
+ struct x11_swapchain {
+    struct wsi_swapchain                        base;
++   bool                                       cpu_present;
++   bool                                       has_present;
+ 
+    bool                                         has_dri3_modifiers;
+    bool                                         has_mit_shm;
+@@ -1799,7 +1785,8 @@
+        !wsi_device->x11.ignore_suboptimal)
+       options |= XCB_PRESENT_OPTION_SUBOPTIMAL;
+ 
+-   xshmfence_reset(image->shm_fence);
++   if (image->shm_fence)
++      xshmfence_reset(image->shm_fence);
+ 
+    if (!chain->base.image_info.explicit_sync) {
+       ++chain->sent_image_count;
+@@ -1865,17 +1852,21 @@
+ }
+ #endif
+ /**
+- * Send image to X server unaccelerated (software drivers).
++ * Upload a CPU-readable image without a DRI3 buffer import.
+  */
+ static VkResult
+-x11_present_to_x11_sw(struct x11_swapchain *chain, uint32_t image_index)
++x11_present_to_x11_sw(struct x11_swapchain *chain, uint32_t image_index,
++                      uint64_t target_msc, VkPresentModeKHR present_mode)
+ {
+    assert(!chain->base.image_info.explicit_sync);
+    struct x11_image *image = &chain->images[image_index];
++   xcb_drawable_t drawable = image->pixmap ? image->pixmap : chain->window;
+ 
+    /* Begin querying this before submitting the frame for improved async performance.
+     * In this _sw() mode we're expecting network round-trip delay, not just UNIX socket delay. */
+-   xcb_get_geometry_cookie_t geom_cookie = xcb_get_geometry(chain->conn, chain->window);
++   xcb_get_geometry_cookie_t geom_cookie = {0};
++   if (!image->pixmap)
++      geom_cookie = xcb_get_geometry(chain->conn, chain->window);
+ 
+    xcb_void_cookie_t cookie;
+    void *myptr = image->base.cpu_map;
+@@ -1890,7 +1881,7 @@
+          const uint8_t *data = (const uint8_t*)myptr + (rect.y * stride_b) + (rect.x * 4);
+          for (int j = 0; j < rect.height; j++) {
+             cookie = xcb_put_image(chain->conn, XCB_IMAGE_FORMAT_Z_PIXMAP,
+-                                   chain->window, chain->gc,
++                                   drawable, chain->gc,
+                                    rect.width,
+                                    1,
+                                    rect.x, rect.y + j,
+@@ -1903,7 +1894,7 @@
+       }
+    } else if (size < max_req_len) {
+       cookie = xcb_put_image(chain->conn, XCB_IMAGE_FORMAT_Z_PIXMAP,
+-                             chain->window,
++                             drawable,
+                              chain->gc,
+                              image->base.row_pitches[0] / 4,
+                              chain->extent.height,
+@@ -1918,7 +1909,7 @@
+       while (y_todo) {
+          int this_lines = MIN2(num_lines, y_todo);
+          cookie = xcb_put_image(chain->conn, XCB_IMAGE_FORMAT_Z_PIXMAP,
+-                                chain->window,
++                                drawable,
+                                 chain->gc,
+                                 image->base.row_pitches[0] / 4,
+                                 this_lines,
+@@ -1931,6 +1922,12 @@
+       }
+    }
+ 
++   if (image->pixmap) {
++#ifdef HAVE_X11_DRM
++      return x11_present_to_x11_dri3(chain, image_index, target_msc, present_mode);
++#endif
++   }
++
+    xcb_flush(chain->conn);
+ 
+    /* We don't have queued present here.
+@@ -2098,8 +2095,8 @@
+    x11_capture_trace(chain);
+ 
+    VkResult result;
+-   if (chain->base.wsi->sw && !chain->has_mit_shm)
+-      result = x11_present_to_x11_sw(chain, image_index);
++   if (chain->cpu_present && !chain->has_mit_shm)
++      result = x11_present_to_x11_sw(chain, image_index, target_msc, present_mode);
+    else
+ #ifdef HAVE_X11_DRM
+       result = x11_present_to_x11_dri3(chain, image_index, target_msc, present_mode);
+@@ -2651,7 +2648,7 @@
+       return result;
+ 
+    image->update_region = None;
+-   if (chain->base.wsi->sw && !chain->has_mit_shm)
++   if (chain->cpu_present && !chain->has_mit_shm && !chain->has_present)
+       return VK_SUCCESS;
+ 
+ #ifdef HAVE_X11_DRM
+@@ -2662,7 +2659,22 @@
+    image->update_region = xcb_generate_id(chain->conn);
+    xcb_xfixes_create_region(chain->conn, image->update_region, 0, NULL);
+ 
+-   if (chain->base.wsi->sw) {
++   if (chain->cpu_present && !chain->has_mit_shm) {
++      image->pixmap = xcb_generate_id(chain->conn);
++      cookie = xcb_create_pixmap_checked(chain->conn, chain->depth,
++                                          image->pixmap, chain->window,
++                                          image->base.row_pitches[0] / 4,
++                                          pCreateInfo->imageExtent.height);
++      error = xcb_request_check(chain->conn, cookie);
++      if (error) {
++         free(error);
++         goto fail_image;
++      }
++      /* Present's IDLE event releases this ordinary pixmap; no DRI3 fence. */
++      return VK_SUCCESS;
++   }
++
++   if (chain->cpu_present) {
+       image->shmseg = xcb_generate_id(chain->conn);
+ 
+       xcb_shm_attach(chain->conn,
+@@ -2790,6 +2802,7 @@
+    xcb_discard_reply(chain->conn, cookie.sequence);
+ 
+ fail_image:
++   xcb_xfixes_destroy_region(chain->conn, image->update_region);
+    wsi_destroy_image(&chain->base, &image->base);
+ 
+ #else
+@@ -2804,11 +2817,14 @@
+                  struct x11_image *image)
+ {
+    xcb_void_cookie_t cookie;
+-   if (!chain->base.wsi->sw || chain->has_mit_shm) {
++   if (image->pixmap) {
+ #ifdef HAVE_X11_DRM
+-      cookie = xcb_sync_destroy_fence(chain->conn, image->sync_fence);
+-      xcb_discard_reply(chain->conn, cookie.sequence);
+-      xshmfence_unmap_shm(image->shm_fence);
++      if (image->sync_fence) {
++         cookie = xcb_sync_destroy_fence(chain->conn, image->sync_fence);
++         xcb_discard_reply(chain->conn, cookie.sequence);
++      }
++      if (image->shm_fence)
++         xshmfence_unmap_shm(image->shm_fence);
+ #endif
+ 
+       cookie = xcb_free_pixmap(chain->conn, image->pixmap);
+@@ -2937,7 +2953,7 @@
+ {
+    const struct wsi_device *wsi_device = chain->base.wsi;
+ 
+-   if (wsi_device->sw || !use_modifiers(wsi_device))
++   if (chain->cpu_present || !use_modifiers(wsi_device))
+       return false;
+ 
+    struct wsi_drm_image_params drm_image_params;
+@@ -3225,7 +3241,9 @@
+    struct wsi_base_image_params *image_params = NULL;
+    struct wsi_cpu_image_params cpu_image_params;
+    uint64_t *modifiers[2] = {NULL, NULL};
+-   if (wsi_device->sw) {
++   /* CPU presentation does not change the rendering device or other surfaces. */
++   chain->cpu_present = wsi_device->sw || !wsi_conn->has_dri3;
++   if (chain->cpu_present) {
+       cpu_image_params = (struct wsi_cpu_image_params) {
+          .base.image_type = WSI_IMAGE_TYPE_CPU,
+          .alloc_shm = wsi_conn->has_mit_shm ? &alloc_shm : NULL,
+@@ -3295,8 +3313,11 @@
+    chain->last_present_msc = 0;
+    chain->status = VK_SUCCESS;
+    chain->has_dri3_modifiers = wsi_conn->has_dri3_modifiers;
+    chain->has_mit_shm = wsi_conn->has_mit_shm;
++#ifdef HAVE_X11_DRM
++   chain->has_present = wsi_conn->has_present;
++#endif
+    chain->has_async_may_tear = present_caps & XCB_PRESENT_CAPABILITY_ASYNC_MAY_TEAR;
+    chain->has_reliable_msc = !wsi_conn->is_xwayland;
+ 
+    /* When images in the swapchain don't fit the window, X can still present them, but it won't

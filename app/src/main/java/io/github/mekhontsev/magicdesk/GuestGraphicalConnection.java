@@ -3,11 +3,14 @@ package io.github.mekhontsev.magicdesk;
 /** Explicit guest addresses and per-launch authentication; no host filesystem aliases. */
 final class GuestGraphicalConnection {
     static final String WAYLAND_PATH = LinuxConnectionContract.WAYLAND_PATH;
-    static final String HELPERS = "/tmp/magicdesk-helpers";
+    // Login, init and services with a private /tmp must resolve the same APK helpers.
+    static final String HELPERS = "/etc/magicdesk-helpers";
 
     static String mountHelpers(String sourceWord) {
         return " --bind-ro-create " + sourceWord + " " + HELPERS;
     }
+
+    static final String APK_HELPERS = mountHelpers("\"${MAGICDESK_GUEST_LIBRARIES:?Missing helpers}\"");
 
     static final String SETTINGS_HELPER = HELPERS + "/libmagicdesk_linux_settings.so";
 
@@ -42,7 +45,7 @@ final class GuestGraphicalConnection {
         // A desktop's foreground command owns its services. An application launcher
         // may exit immediately after handing a window to another process.
         String options = (desktop ? " --exit-with-command" : "")
-                + mountHelpers("\"${MAGICDESK_GUEST_LIBRARIES:?Missing helpers}\"")
+                + APK_HELPERS
                 + " --env \"MAGICDESK_AUTOMATION_SOCKET=${MAGICDESK_AUTOMATION_SOCKET:-}\""
                 + " --env \"MAGICDESK_AUTOMATION_TOKEN=${MAGICDESK_AUTOMATION_TOKEN:-}\""
                 + " --env MAGICDESK_AUTOMATION_HELPER=" + SETTINGS_HELPER
@@ -52,7 +55,8 @@ final class GuestGraphicalConnection {
                 + " --env \"MAGICDESK_GUEST_FILES_SOCKET=$MAGICDESK_GUEST_FILES_SOCKET\""
                 + " --env \"MAGICDESK_GUEST_FILES_TOKEN=$MAGICDESK_GUEST_FILES_TOKEN\""
                 + routes(protocol);
-        return "set -eu; " + plan.invocation(GuestLaunchPlan.Cli.MAGICDESK, options, boot);
+        return "set -eu; export MAGICDESK_MOUNTED_HELPERS=1; "
+                + plan.invocation(GuestLaunchPlan.Cli.MAGICDESK, options, boot);
     }
     private GuestGraphicalConnection() { }
 }
