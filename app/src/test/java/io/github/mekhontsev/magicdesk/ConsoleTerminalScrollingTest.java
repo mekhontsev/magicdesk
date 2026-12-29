@@ -58,10 +58,12 @@ public final class ConsoleTerminalScrollingTest {
                 view.startFling(touch(MotionEvent.ACTION_UP,50),-1000);
                 view.mScroller.y=20; view.computeScroll();
                 check(view.mSession.output.equals("downdown"), "alternate screen fling did not use arrow keys");
+                check(view.mSession.scrollInputs==2, "one notification per forwarded scroll");
                 view.stopFling(); view.mSession.emulator.alternate=false; view.mSession.emulator.tracking=true;
                 view.mSession.emulator.events.clear(); MotionEvent shifted=touch(MotionEvent.ACTION_UP,50);
                 shifted.shift=true; view.startFling(shifted,1000); view.mScroller.y=-30; view.computeScroll();
                 check(view.mViewport.topRow()==-3 && view.mSession.emulator.events.isEmpty(), "Shift fling escaped local history");
+                check(view.mSession.scrollInputs==2, "local history interrupted the application");
                 """);
     }
 
@@ -497,6 +499,8 @@ public final class ConsoleTerminalScrollingTest {
                     static String getCode(int key,int mods,boolean cursor,boolean keypad) { return key==19?"up":"down"; }
                 }
                 static class Session {
+                    int scrollInputs;
+                    void scrollInput(Runnable send) { scrollInputs++; send.run(); }
                     final TerminalEmulator emulator=new TerminalEmulator(); String output="";
                     TerminalEmulator emulator() { return emulator; } void write(String s) { output+=s; }
                 }

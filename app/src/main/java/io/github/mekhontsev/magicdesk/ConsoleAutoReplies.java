@@ -62,7 +62,7 @@ final class ConsoleAutoReplies {
         if (local != null) current.disable(local);
     }
 
-    static void manualInput(ConsoleTerminalSession session, String tmuxId) {
+    static void manualInput(ConsoleTerminalSession session, String tmuxId, boolean scroll) {
         if (current == null) return;
         for (var binding : current.bindings) {
             if (binding.engine == null) continue;
@@ -70,7 +70,7 @@ final class ConsoleAutoReplies {
             if (pane == null ? binding.terminal == session
                     : pane.backend() == session.backend() && java.util.Objects.equals(pane.guest(), session.initialEnvironment)
                     && (pane.address().session().equals(tmuxId) || session.guestTmuxName != null))
-                binding.engine.interrupt();
+                binding.engine.manualInput(scroll);
         }
     }
 

@@ -762,13 +762,17 @@ final class ConsoleTerminalView extends View {
             final Point cell = cellAt(event);
             final int button = rows < 0 ? TerminalEmulator.MOUSE_WHEELUP_BUTTON
                     : TerminalEmulator.MOUSE_WHEELDOWN_BUTTON;
-            for (int i = 0; i < Math.abs(rows); i++) {
-                emulator.sendMouseEvent(button, cell.x + 1, cell.y + 1, true);
-            }
+            mSession.scrollInput(() -> {
+                for (int i = 0; i < Math.abs(rows); i++) {
+                    emulator.sendMouseEvent(button, cell.x + 1, cell.y + 1, true);
+                }
+            });
         } else if (emulator.isAlternateBufferActive() && !isShiftPressed(event)) {
             final String key = KeyHandler.getCode(rows < 0 ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN,
                     0, emulator.isCursorKeysApplicationMode(), emulator.isKeypadApplicationMode());
-            for (int i = 0; i < Math.abs(rows); i++) { mSession.write(key); }
+            mSession.scrollInput(() -> {
+                for (int i = 0; i < Math.abs(rows); i++) { mSession.write(key); }
+            });
         } else {
             scrollRows(rows);
         }

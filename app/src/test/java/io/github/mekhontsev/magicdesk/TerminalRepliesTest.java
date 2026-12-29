@@ -61,6 +61,39 @@ public class TerminalRepliesTest {
         for (int delay : clock.delays.subList(1, 4)) assertTrue(delay >= 250 && delay <= 500);
     }
 
+    @Test public void scrollingAwayAndBackDoesNotReplayAnAnswer() {
+        var pane = new TerminalReplies(List.of(rule("Continue", "ok")), clock, Runnable::run);
+        pane.frame("");
+        pane.frame("output\nContinue");
+        clock.tick();
+        pane.manualInput(true);
+        pane.frame("older lines");
+        pane.manualInput(true);
+        pane.frame("more lines");
+        pane.frame("output\nContinue\nstatus changed");
+        assertNull(clock.scheduled);
+
+        pane.frame("working");
+        pane.frame("Continue");
+        clock.tick();
+        assertEquals(List.of("ok", "ok"), clock.values());
+    }
+
+    @Test public void scrollingDoesNotHideNewQuestions() {
+        var pane = new TerminalReplies(List.of(rule("Proceed [0-9]+", "ok")), clock, Runnable::run);
+        pane.frame("");
+        pane.frame("Proceed 1");
+        clock.tick();
+        pane.manualInput(true);
+        pane.frame("Proceed 1\nProceed 1");
+        clock.tick();
+        pane.manualInput(true);
+        pane.frame("");
+        pane.frame("Proceed 2");
+        clock.tick();
+        assertEquals(List.of("ok", "ok", "ok"), clock.values());
+    }
+
     @Test public void interruptionPromptLossAndTeardown() {
         bot.frame("");
         bot.frame("Proceed 2?");

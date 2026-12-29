@@ -636,7 +636,7 @@ final class ConsoleTerminalRegistry {
         }
 
         @Override public void onScreenChanged() { notifyView(ConsoleTerminalSession.Listener::onScreenChanged); }
-        @Override public void onUserInput() { ConsoleAutoReplies.manualInput(session, tmuxSessionId); }
+        @Override public void onUserInput(boolean scroll) { ConsoleAutoReplies.manualInput(session, tmuxSessionId, scroll); }
         @Override public void onReady() {
             recordLifecycle("ready", true, "pty-connected");
             notifyView(ConsoleTerminalSession.Listener::onReady);

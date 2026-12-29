@@ -265,8 +265,10 @@ Matching uses RE2 syntax, with multiline anchors, on the latest rendered
 screen (up to 16 Ki UTF-16 units), not terminal escape codes or scrollback.
 The screen at activation is a baseline. The first newly matching rule wins;
 there is no reply queue. A disappearing prompt cancels the initial wait.
-Manual input in the MagicDesk terminal interrupts a pending reply. Uncheck
-the rule to stop it. **Any program printing matching text can trigger the
+Manual input in the MagicDesk terminal interrupts a pending reply. When a
+program handles scrolling, redisplaying the last answered match with the
+same count is not a new prompt. Scrolling local history never reaches the
+program. Uncheck the rule to stop it. **Any program printing matching text can trigger the
 configured input.** Only enable rules for trusted workflows. Rules are stored
 in app preferences, not a password vault.
 

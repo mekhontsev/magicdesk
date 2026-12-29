@@ -33,15 +33,17 @@ final class TerminalReplies {
     private final List<Rule> rules;
     private final Host host;
     private final Executor worker;
+    private final Hit[] answered;
     private List<Hit> previous;
     private String latest;
-    private boolean matching, closed;
+    private boolean matching, closed, scrolled;
     private int pending = -1, position;
     private long interruption;
     private Runnable cancel;
 
     TerminalReplies(List<Rule> rules, Host host, Executor worker) {
         this.rules = List.copyOf(rules);
+        answered = new Hit[rules.size()];
         this.host = host;
         this.worker = worker;
     }
@@ -86,10 +88,14 @@ final class TerminalReplies {
             if (position == 0 && !hits.get(pending).equals(before.get(pending)))
                 reset("prompt-changed");
         } else if (before != null && generation == interruption) {
+            boolean navigation = scrolled;
             for (int i = 0; i < hits.size(); i++) {
                 Hit hit = hits.get(i), old = before.get(i);
                 // Appending echoed input to an existing match is not a new prompt.
                 if (hit.count > old.count || (hit.count == old.count && hit.count > 0 && !hit.last.startsWith(old.last))) {
+                    // A TUI can redraw an answered prompt after scrolling through older output.
+                    scrolled = false;
+                    if (navigation && hit.equals(answered[i])) continue;
                     pending = i;
                     schedule();
                     break;
@@ -98,6 +104,11 @@ final class TerminalReplies {
         }
         if (!frame.equals(latest)) match();
         else if (pending >= 0 && position == 0 && cancel == null) type();
+    }
+
+    void manualInput(boolean scroll) {
+        scrolled = scroll;
+        interrupt();
     }
 
     void interrupt() {
@@ -142,11 +153,15 @@ final class TerminalReplies {
 
     private void type() {
         if (pending < 0) return;
+        Hit prompt = previous.get(pending);
         var input = rules.get(pending).reply.steps.get(position++).input();
         long generation = interruption;
         host.send(input, () -> {
             if (generation != interruption) return;
-            if (position == 1) host.event("reply-submitted", "");
+            if (position == 1) {
+                answered[pending] = prompt;
+                host.event("reply-submitted", "");
+            }
             schedule();
         });
     }

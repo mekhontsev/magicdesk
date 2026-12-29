@@ -22,7 +22,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     interface Listener {
         void onScreenChanged();
 
-        default void onUserInput() { }
+        default void onUserInput(boolean scroll) { }
 
         void onReady();
 
@@ -80,7 +80,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
             new ConsoleTerminalInput(android.view.KeyCharacterMap::getDeadChar);
     private final TerminalEmulator mEmulator;
     private TerminalReplies mReplies;
-    private boolean mReplyInput;
+    private boolean mHandledInput;
     private final TerminalTransport.Factory mTransportFactory;
     private final DesktopExecBackend mBackend;
     private final String mStartupCommand;
@@ -381,9 +381,18 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     }
 
     void reply(ReplySequence.Input key) {
-        mReplyInput = true;
-        try { write(key.local(mEmulator.isCursorKeysApplicationMode())); }
-        finally { mReplyInput = false; }
+        handledInput(() -> write(key.local(mEmulator.isCursorKeysApplicationMode())));
+    }
+
+    void scrollInput(Runnable send) {
+        mListener.onUserInput(true);
+        handledInput(send);
+    }
+
+    private void handledInput(Runnable send) {
+        mHandledInput = true;
+        try { send.run(); }
+        finally { mHandledInput = false; }
     }
 
     void appendLocalMessage(final String message) {
@@ -753,7 +762,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
             // Protocol responses share this transport but do not count as user input.
             if (mEmulator != null && lastInput != mEmulator.inputSequence()) {
                 lastInput = mEmulator.inputSequence();
-                if (!mReplyInput) mListener.onUserInput();
+                if (!mHandledInput) mListener.onUserInput(false);
             }
             writePty(data, offset, count);
         }
