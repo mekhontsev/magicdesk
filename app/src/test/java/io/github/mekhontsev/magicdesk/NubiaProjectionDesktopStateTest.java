@@ -5,7 +5,8 @@ import org.junit.Test;
 public final class NubiaProjectionDesktopStateTest {
     @Test public void ownsTheExternalSessionGroupAndRecoversWithoutDesktop() throws Exception {
         RuntimeSourceFixture.verify("""
-                private Set<NubiaCaptionVisibilityManager.Transport> mTransports = Set.of();
+                enum Transport { NONE, WIRED, WIRELESS }
+                private Set<Transport> mTransports = Set.of();
                 private Boolean mSessionEnabled;
                 private boolean mExiting;
                 private boolean mLastSuccess = true;
@@ -22,15 +23,13 @@ public final class NubiaProjectionDesktopStateTest {
                 }
                 static NubiaProjectionPackageLease lease() { return new NubiaProjectionPackageLease(); }
                 static class NubiaCaptionVisibilityManager {
-                    enum Transport { WIRED, WIRELESS }
                     static boolean setTransports(Set<Transport> targets) { events.add("captions"); return true; }
                 }
                 static class CompatibilityDiagnostics { static void record(Object... args) {} }
                 public static void verify() {
                     Fixture f = new Fixture();
-                    var wired = Set.of(NubiaCaptionVisibilityManager.Transport.WIRED);
-                    var both = Set.of(NubiaCaptionVisibilityManager.Transport.WIRED,
-                            NubiaCaptionVisibilityManager.Transport.WIRELESS);
+                    var wired = Set.of(Transport.WIRED);
+                    var both = Set.of(Transport.WIRED, Transport.WIRELESS);
                     check(f.setTransports(wired), "acquire failed");
                     check(events.equals(List.of("release", "captions", "acquire")), "provider ordering");
                     events.clear(); configured = false;

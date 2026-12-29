@@ -181,7 +181,7 @@ remain mandatory even for app-accessible methods.
 | `redmagic.app.manager` property setter | Shell | `NubiaWindowingDriver`: writer for the two allowlisted AOSP desktop setup properties; shared validation/readback in `DesktopWindowingProperties`. |
 | `edid_modes` / `hpd` | Shell, only when accessible | `NubiaHdmiModeController`: advertised physical HDMI timing selection. |
 | `IInputManager.getMousePosition` | Shell | `NubiaDesktopPointerDriver`: read-only global cursor observation; display identity is unknown. |
-| `SurfaceControl.setSFOption(1100/1102, ...)` | App-UID helper | `NubiaCaptionVisibilityManager`: lifecycle-owned external privacy/caption visibility. |
+| SmartCast privacy and `SurfaceControl.setSFOption(1100/1102, ...)` | Privileged service (Shell sufficient) | `NubiaProjectionPrivacy` pairs each preference with its live filter. `NubiaCaptionVisibilityManager` owns restoration. |
 | Enabled state of `cn.nubia.touping` | Shell, current Android user | `NubiaProjectionDesktopState` and `NubiaProjectionPackageLease`: optional protection from the casting app's focusable privacy shield during direct external Desktop. |
 | `cfreezer.noteCpuFreezerUidWorking` | Shell | `PlatformBackgroundWork`: scoped host/application protection for the phone-power guard and background display work. |
 | Stock fan/pump Settings keys | Shell writes and readback | `RedmagicHardwareController`: stock cooling policy and restoration. |
@@ -309,15 +309,18 @@ wired privacy. On the inspected firmware, value `1` hides external layers
 whose names include `Task=`, including native captions; `0` reveals them.
 These are vendor operations despite their location on `SurfaceControl`.
 
-`NubiaCaptionVisibilityManager` invokes them through
-`SurfaceFlingerOptionCommand`, an app-UID helper. There is no corresponding
-SurfaceFlinger getter. The exported `cn.nubia.touping.TouPingProvider` supplies
-separate preferences through `CALL_4_KEY12` (`CALL_4`, wireless) and
-`CALL_5_KEY3` (`CALL_5`, wired). The manager journals ownership independently
-for each transport, exposes layers for all active physical transports, and
-restores each saved preference after the last workspace using that transport
-closes, or during interrupted-session recovery.
-Simulated sessions do not acquire that physical-transport override.
+There is no corresponding SurfaceFlinger getter. The privileged service reads
+`cn.nubia.touping.TouPingProvider` for the calling Android profile and invokes
+`setSFOption` under the same service identity. The Nubia driver pairs
+`CALL_4_KEY12` (`CALL_4`, wireless) with option `1100` and `CALL_5_KEY3`
+(`CALL_5`, wired) with option `1102`. Binder callers select a transport,
+not a provider or a numeric option.
+
+The app journals each transport's preference before revealing layers. If the
+preference cannot be read or recorded, that filter stays untouched. After the
+last workspace on the transport closes, or during recovery, the app requests
+the latest preference, falling back to the journal if SmartCast is unavailable.
+Simulated sessions do not acquire this override.
 
 **Prevent Nubia privacy shield flicker** is a separate, Nubia-only projection
 option. While it is active, the vendor connection UI is unavailable. The

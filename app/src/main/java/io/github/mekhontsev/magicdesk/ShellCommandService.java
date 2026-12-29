@@ -88,6 +88,29 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         catch (IOException error) { throw FailureDiagnostics.binderFailure("Cannot create Unix endpoint", error); }
     }
 
+    @Override public boolean readProjectionPrivacy(String transport) {
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            int userId = FrameworkUserApi.clientUserId(mContext);
+            return PlatformDrivers.current().projection().readProjectionPrivacy(
+                    PlatformProjectionDriver.Transport.valueOf(transport),
+                    (authority, method, argument, request) -> FrameworkPrivilegedProcessApi.callProvider(
+                            userId, authority, method, argument, request));
+        } catch (ReflectiveOperationException | IOException | LinkageError error) {
+            throw FailureDiagnostics.binderFailure("Cannot read projection privacy", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void setProjectionFilter(String transport, boolean enabled) {
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            PlatformDrivers.current().projection().setProjectionFilter(
+                    PlatformProjectionDriver.Transport.valueOf(transport), enabled);
+        } catch (ReflectiveOperationException | IOException | LinkageError error) {
+            throw FailureDiagnostics.binderFailure("Cannot change projection filter", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
     @Override public String readSystemSwitch(String key) {
         final long identity = Binder.clearCallingIdentity();
         try {

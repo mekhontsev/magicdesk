@@ -524,4 +524,6 @@ interface IShellCommandService {
         int displayId, int button, IBinder owner) = 173;
     void awaitSystemTransitions() = 174;
     boolean closeApplicationTask(int displayId, int taskId, int userId, String packageName) = 175;
+    boolean readProjectionPrivacy(String transport) = 176;
+    void setProjectionFilter(String transport, boolean enabled) = 177;
 }

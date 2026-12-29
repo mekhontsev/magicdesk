@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Bundle;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -31,6 +32,24 @@ public interface PlatformProjectionDriver {
         NONE,
         WIRED,
         WIRELESS
+    }
+
+    /** In-process caller bound to the privileged service's client profile. */
+    interface Provider {
+        Bundle call(String authority, String method, String argument, Bundle request)
+                throws ReflectiveOperationException;
+    }
+
+    /** Service side: read the saved preference. Unknown is never equivalent to off. */
+    default boolean readProjectionPrivacy(Transport transport, Provider provider)
+            throws ReflectiveOperationException, IOException {
+        throw new UnsupportedOperationException("No projection privacy setting");
+    }
+
+    /** Service side: change only the live compositor filter, not the saved preference. */
+    default void setProjectionFilter(Transport transport, boolean enabled)
+            throws ReflectiveOperationException, IOException {
+        throw new UnsupportedOperationException("No projection privacy filter");
     }
 
     final class Mode {

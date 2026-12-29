@@ -66,16 +66,17 @@ final class NubiaProjectionDriver implements PlatformProjectionDriver {
 
     @Override
     public boolean setDesktopTransports(final java.util.Set<Transport> transports) {
-        final java.util.Set<NubiaCaptionVisibilityManager.Transport> targets =
-                java.util.EnumSet.noneOf(NubiaCaptionVisibilityManager.Transport.class);
-        for (final Transport transport : transports) {
-            switch (transport) {
-                case WIRED -> targets.add(NubiaCaptionVisibilityManager.Transport.WIRED);
-                case WIRELESS -> targets.add(NubiaCaptionVisibilityManager.Transport.WIRELESS);
-                default -> { }
-            }
-        }
-        return DESKTOP_STATE.setTransports(targets);
+        return DESKTOP_STATE.setTransports(transports);
+    }
+
+    @Override public boolean readProjectionPrivacy(Transport transport, Provider provider)
+            throws ReflectiveOperationException, IOException {
+        return NubiaProjectionPrivacy.forTransport(transport).read(provider);
+    }
+
+    @Override public void setProjectionFilter(Transport transport, boolean enabled)
+            throws ReflectiveOperationException, IOException {
+        NubiaProjectionPrivacy.forTransport(transport).setFilter(enabled);
     }
 
     private static ModeSelection convert(

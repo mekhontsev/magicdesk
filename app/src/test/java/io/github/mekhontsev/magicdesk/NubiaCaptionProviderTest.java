@@ -3,45 +3,97 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class NubiaCaptionProviderTest {
-    @Test public void vendorDeathFailsClosedAndReleasesOnlyAnUnstableClient() throws Exception {
+    @Test public void privilegedReaderUsesTheMatchingTransportAndRejectsMissingResults() throws Exception {
         RuntimeSourceFixture.verify("""
-            static final String PROJECTION_PROVIDER="content://provider",PROVIDER_METHOD="MagicDesk",TAG="test";
-            static class RemoteException extends Exception { }
-            static class Uri { static String parse(String value){return value;} }
-            static class Log { static void i(String tag,String text){} static void w(String tag,String text,Throwable e){} }
-            static class Bundle {
-                String value; void putBoolean(String key,boolean value){}
-                String getString(String key){return value;}
+            static class Bundle extends HashMap<String,Object> {
+                void putBoolean(String key,boolean value) { put(key,value); }
             }
-            static class Client implements AutoCloseable {
-                int closes, calls; boolean dead, denied; Bundle result=new Bundle();
-                Bundle call(String method,String argument,Bundle request) throws RemoteException {
-                    calls++; if(dead)throw new RemoteException(); if(denied)throw new SecurityException(); return result;
+            interface PlatformProjectionDriver {
+            """ + RuntimeSourceFixture.nestedClass("PlatformProjectionDriver", "Transport")
+                + RuntimeSourceFixture.nestedClass("PlatformProjectionDriver", "Provider") + "}\n"
+                + RuntimeSourceFixture.nestedClass("platform/nubia/NubiaProjectionPrivacy", "NubiaProjectionPrivacy") + """
+            public static void verify() throws Exception {
+                PlatformProjectionDriver.Provider provider = (authority,method,argument,request) -> {
+                    check(authority.equals("cn.nubia.touping.TouPingProvider") && method.equals("MagicDesk"), "wrong provider");
+                    boolean wired = argument.equals("CALL_5");
+                    check(wired || argument.equals("CALL_4"), "unexpected provider argument");
+                    check(request.equals(Map.of(wired ? "BURYINGPOINT_WIRE_CALL5" : "BURYINGPOINT_WIRELESS_CALL4", true)),
+                            "wrong request");
+                    Bundle reply = new Bundle();
+                    reply.put(wired ? "CALL_5_KEY3" : "CALL_4_KEY12", wired ? "on" : "turn_off");
+                    return reply;
+                };
+                var wired = NubiaProjectionPrivacy.forTransport(PlatformProjectionDriver.Transport.WIRED);
+                var wireless = NubiaProjectionPrivacy.forTransport(PlatformProjectionDriver.Transport.WIRELESS);
+                check(wired.read(provider) && !wireless.read(provider), "mixed up privacy preferences");
+                try { wired.read((a,m,k,r) -> new Bundle()); throw new AssertionError("missing key treated as off"); }
+                catch (IOException expected) {}
+                try { wireless.read((a,m,k,r) -> null); throw new AssertionError("null treated as off"); }
+                catch (IOException expected) {}
+                try { NubiaProjectionPrivacy.forTransport(PlatformProjectionDriver.Transport.NONE); throw new AssertionError(); }
+                catch (IllegalArgumentException expected) {}
+            }
+            """);
+    }
+
+    @Test public void onlyShellReadsAndWritesAndInterruptedCleanupRetainsOwnership() throws Exception {
+        RuntimeSourceFixture.verify("""
+            enum Transport { NONE, WIRED, WIRELESS }
+            static final String TAG="test", PREFS="test", RESTORE_PREFIX="restore_";
+            static class Log { static void w(String tag,String s,Throwable... errors) {} }
+            static class CompatibilityDiagnostics { static void record(String code,String summary,String detail) {} }
+            static class MagicDeskApplication { static Context applicationContext() { return new Context(); } }
+            static SharedPreferences journal = new SharedPreferences();
+            static class Context {
+                static final int MODE_PRIVATE = 0;
+                SharedPreferences getSharedPreferences(String name, int mode) { return journal; }
+            }
+            static class SharedPreferences {
+                Map<String,Integer> saved = new HashMap<>();
+                boolean writable = true;
+                boolean contains(String key) { return saved.containsKey(key); }
+                int getInt(String key,int fallback) { return saved.getOrDefault(key,fallback); }
+                SharedPreferences edit() { return this; }
+                SharedPreferences putInt(String key, int value) { saved.put(key,value); return this; }
+                SharedPreferences remove(String key) { saved.remove(key); return this; }
+                boolean commit() { return writable; }
+                void apply() {}
+            }
+            static class ShellAccess {
+                static Map<Transport,Boolean> values = new HashMap<>(), applied = new HashMap<>();
+                static boolean disconnected;
+                static boolean readProjectionPrivacy(Transport t) throws IOException {
+                    if (disconnected || !values.containsKey(t)) throw new IOException("provider unavailable");
+                    return values.get(t);
                 }
-                public void close(){closes++;}
+                static void setProjectionFilter(Transport t,boolean privacy) throws IOException {
+                    check(journal.contains("restore_" + t), "unowned write");
+                    if (disconnected) throw new IOException("service disconnected");
+                    applied.put(t,privacy);
+                }
             }
-            static class Resolver {
-                Client client; boolean denied;
-                Client acquireUnstableContentProviderClient(String uri){if(denied)throw new SecurityException();return client;}
-            }
-            static class Context { Resolver resolver=new Resolver(); Resolver getContentResolver(){return resolver;} }
-            """ + RuntimeSourceFixture.nestedClass("platform/nubia/NubiaCaptionVisibilityManager", "Transport")
-                + RuntimeSourceFixture.methods("platform/nubia/NubiaCaptionVisibilityManager", "readPrivacyMode", "parsePrivacyValue") + """
+            """ + RuntimeSourceFixture.methods("platform/nubia/NubiaCaptionVisibilityManager",
+                    "setTransports", "acquire", "restore", "restoreValue", "recordFailure") + """
             public static void verify() {
-                Context context=new Context(); Client client=new Client(); context.resolver.client=client;
-                client.result.value="on";
-                check(readPrivacyMode(context,Transport.WIRED)==1 && client.closes==1, "successful read leaked client");
-                client.dead=true;
-                check(readPrivacyMode(context,Transport.WIRED)==null && client.closes==2, "provider death escaped or leaked client");
-                client.dead=false; client.denied=true;
-                check(readPrivacyMode(context,Transport.WIRELESS)==null && client.closes==3, "permission failure escaped");
-                client.denied=false; client.result=null;
-                check(readPrivacyMode(context,Transport.WIRELESS)==null && client.closes==4, "missing value synthesized state");
-                context.resolver.client=null;
-                check(readPrivacyMode(context,Transport.WIRED)==null, "unavailable provider synthesized state");
-                context.resolver.denied=true;
-                check(readPrivacyMode(context,Transport.WIRED)==null, "acquisition failure escaped");
-                check(client.calls==4, "implicit retry");
+                Transport wired=Transport.WIRED, wireless=Transport.WIRELESS;
+                ShellAccess.values.put(wired,true);
+                journal.writable=false;
+                check(!setTransports(Set.of(wired)), "accepted failed journal write");
+                check(!setTransports(Set.of(wired)) && ShellAccess.applied.isEmpty(), "unrecorded override after retry");
+                journal.writable=true;
+                check(!setTransports(Set.of(wired,wireless)), "missing wireless setting reported success");
+                check(ShellAccess.applied.equals(Map.of(wired,false)), "unknown value changed filter");
+                check(journal.saved.equals(Map.of("restore_WIRED",1)), "lost readable wired preference");
+                ShellAccess.values.put(wireless,false);
+                check(setTransports(Set.of(wired,wireless)), "reacquisition failed");
+                ShellAccess.disconnected=true;
+                check(!setTransports(Set.of()) && journal.saved.size()==2, "lost pending recovery");
+                ShellAccess.disconnected=false;
+                ShellAccess.values.clear();
+                ShellAccess.values.put(wireless,true);
+                check(setTransports(Set.of()), "recovery failed");
+                check(ShellAccess.applied.equals(Map.of(wired,true,wireless,true)), "ignored saved or newer preference");
+                check(journal.saved.isEmpty(), "restored ownership retained");
             }
             """);
     }

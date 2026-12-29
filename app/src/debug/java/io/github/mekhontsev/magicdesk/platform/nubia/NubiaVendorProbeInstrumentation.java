@@ -2,6 +2,7 @@ package io.github.mekhontsev.magicdesk.platform.nubia;
 
 import io.github.mekhontsev.magicdesk.BoundedProcessRunner;
 import io.github.mekhontsev.magicdesk.DesktopWindowingProperties;
+import io.github.mekhontsev.magicdesk.PlatformProjectionDriver.Transport;
 import io.github.mekhontsev.magicdesk.ShellAccess;
 
 
@@ -209,16 +210,16 @@ public final class NubiaVendorProbeInstrumentation extends Instrumentation {
 
     private static String probeCaptionVisibilityMutation()
             throws IOException {
-        final java.util.Set<NubiaCaptionVisibilityManager.Transport> original =
+        final java.util.Set<Transport> original =
                 NubiaCaptionVisibilityManager.ownedTransportsForDiagnostics();
         IOException failure = null;
         try {
             if (!NubiaCaptionVisibilityManager.setTransports(java.util.Set.of(
-                    NubiaCaptionVisibilityManager.Transport.WIRELESS))) {
+                    Transport.WIRELESS))) {
                 throw new IOException("could not enable wireless captions");
             }
             if (!NubiaCaptionVisibilityManager.setTransports(java.util.Set.of(
-                    NubiaCaptionVisibilityManager.Transport.WIRED))) {
+                    Transport.WIRED))) {
                 throw new IOException(
                         "could not restore wireless privacy or enable wired captions");
             }

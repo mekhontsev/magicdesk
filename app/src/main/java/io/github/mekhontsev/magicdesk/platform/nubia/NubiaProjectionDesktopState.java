@@ -9,6 +9,7 @@ import java.util.Set;
 import io.github.mekhontsev.magicdesk.CompatibilityDiagnostics;
 import io.github.mekhontsev.magicdesk.MagicDeskApplication;
 import io.github.mekhontsev.magicdesk.PlatformProjectionDriver;
+import io.github.mekhontsev.magicdesk.PlatformProjectionDriver.Transport;
 import io.github.mekhontsev.magicdesk.R;
 import io.github.mekhontsev.magicdesk.ShellAccess;
 
@@ -18,7 +19,7 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
     private static final String PREFS = "nubia_desktop_projection";
     private static final String ENABLED = "privacy_shield_guard";
     private static final String RESTORE = "package_restore_state";
-    private Set<NubiaCaptionVisibilityManager.Transport> mTransports = Set.of();
+    private Set<Transport> mTransports = Set.of();
     private Boolean mSessionEnabled;
     private boolean mExiting;
     private boolean mLastSuccess = true;
@@ -32,7 +33,7 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
     }
     @Override public boolean reset() { return preferences().edit().remove(ENABLED).commit(); }
 
-    synchronized boolean setTransports(final Set<NubiaCaptionVisibilityManager.Transport> targets) {
+    synchronized boolean setTransports(final Set<Transport> targets) {
         if (mExiting && !targets.isEmpty()) { return false; }
         if (targets.equals(mTransports) && mLastSuccess && mSessionEnabled != null) {
             return true;

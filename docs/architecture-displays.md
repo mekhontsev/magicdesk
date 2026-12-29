@@ -804,12 +804,13 @@ SurfaceControl.setSFOption(1102, wiredPrivacy)
 
 The firmware filters external layers whose names contain `Task=`. AOSP caption
 layers are named `Caption of Task=<id>`, so captions can remain interactive but
-become visually black or absent. Nubia's exported projection provider reports
-the current wireless and wired privacy preferences independently. During an
-external session MagicDesk sets only the active transport's filter to visible,
-records lifecycle ownership, and restores that transport's latest preference
-on session exit, transport change, or next-start recovery. Simulated displays
-do not acquire this vendor state.
+become visually black or absent. The privileged service reads the current
+profile's SmartCast preference and sets the live filter for each physical
+transport. MagicDesk only reveals layers after reading and journaling the
+preference. On session exit, transport change or next-start recovery it
+restores the latest preference, using the journal if the provider is unavailable.
+A failed restore leaves the journal pending. Simulated displays do not acquire
+this vendor state.
 
 Nubia's separate password privacy shield is a focusable Presentation. With the
 firmware privacy option enabled it can repeatedly steal browser/IME focus and

@@ -1429,6 +1429,24 @@ public final class ShellAccess {
         }
     }
 
+    public static boolean readProjectionPrivacy(PlatformProjectionDriver.Transport transport)
+            throws IOException {
+        try { return requireService().readProjectionPrivacy(transport.name()); }
+        catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("could not read projection privacy: " + usefulMessage(error), error);
+        }
+    }
+
+    public static void setProjectionFilter(PlatformProjectionDriver.Transport transport, boolean enabled)
+            throws IOException {
+        try { requireService().setProjectionFilter(transport.name(), enabled); }
+        catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("could not change projection filter: " + usefulMessage(error), error);
+        }
+    }
+
     static SystemSettingSwitch.Value readSystemSwitch(SystemSettingSwitch.Key key) throws IOException {
         try { return SystemSettingSwitch.Value.valueOf(requireService().readSystemSwitch(key.name())); }
         catch (RemoteException | RuntimeException error) {
