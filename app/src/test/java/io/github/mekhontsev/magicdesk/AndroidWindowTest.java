@@ -79,6 +79,52 @@ public final class AndroidWindowTest {
             """);
     }
 
+    @Test public void aTransientTaskSuspendsUntilOneFreshCommittedSample() throws Exception {
+        RuntimeSourceFixture.verify(RuntimeSourceFixture.nestedClass("WindowTaskObservation", "Top") + """
+                static final ArrayDeque<Runnable> jobs = new ArrayDeque<>();
+                static class ForkJoinPool { static Executor commonPool() { return jobs::add; } }
+                static class FrameworkWindowCommitBarrier {
+                    static int commits;
+                    static void awaitSystemTransitions() { commits++; }
+                }
+                static class RemoteException extends Exception {}
+                final List<Integer> events = new ArrayList<>();
+                final Fixture observer = this;
+                boolean settling, closed;
+                Top last, active;
+                Top top(Object service, int display, boolean insets) { return active; }
+                void suspended() throws RemoteException { events.add(-1); }
+                void changed(int id, int user, String name, int mode) throws RemoteException { events.add(id); }
+                void failed(Exception e) { throw new AssertionError(e); }
+                """ + RuntimeSourceFixture.methods("WindowTaskObservation", "read", "settle") + """
+                void show(Top task) throws Exception { active = task; read(this, 90); }
+                public static void verify() throws Exception {
+                    var original = new Top(5, 10, "app", 0);
+                    var handler = new Top(6, 10, "app", 1);
+                    for (Top result : List.of(original, handler)) {
+                        var f = new Fixture();
+                        f.show(original);
+                        f.show(handler);
+                        f.show(result);
+                        check(f.events.equals(List.of(5, -1)) && jobs.size() == 1, "premature handoff");
+                        jobs.remove().run();
+                        f.show(result);
+                        check(f.events.equals(List.of(5, -1, result.taskId)) && jobs.isEmpty(), "lost settled task");
+                    }
+                    var f = new Fixture();
+                    f.show(original);
+                    f.show(new Top(6, 11, "app", 0));
+                    f.show(new Top(7, 11, "other", 0));
+                    check(f.events.equals(List.of(5, 6, 7)) && jobs.isEmpty(), "foreign task not reported immediately");
+                    f.show(original);
+                    f.show(handler);
+                    f.closed = true;
+                    jobs.remove().run();
+                    check(f.events.equals(List.of(5, 6, 7, 5, -1)), "retired observer published a task");
+                }
+                """);
+    }
+
     @Test public void contentRequiresTheSameTopTaskProfileAndPackageAtDispatch() throws Exception {
         RuntimeSourceFixture.verify("""
                 record Top(int taskId, int userId, String packageName, int immersive) {}
@@ -196,6 +242,7 @@ public final class AndroidWindowTest {
                 interface IWindowDisplayObserver {
                     void changed(int taskId, int userId, String name, int immersive);
                     void failed(String reason);
+                    void suspended();
                     abstract class Stub implements IWindowDisplayObserver {}
                 }
                 static class DisplayOperations {
@@ -335,6 +382,34 @@ public final class AndroidWindowTest {
                     check(window.handler.queue.size() == 1, "retained closed window");
                     window.handler.drain();
                     check(errors.isEmpty() && display.closed == 1, "late profile edit reached closed display");
+                }
+                """);
+    }
+
+    @Test public void onlyTheApprovedTaskCanResumeAfterAnIntermediateActivity() throws Exception {
+        verifyWindow("""
+                public static void verify() throws Exception {
+                    var window = start();
+                    var display = DisplayOperations.last;
+                    var observer = display.observer;
+                    observer.changed(5, 10, "app", 0);
+                    observer.suspended();
+                    window.output(0, true);
+                    window.receive(13, 1, 0, 0);
+                    window.receive(14, 30, 1, 0);
+                    window.receive(17, 1, 4, 1);
+                    check(!window.link().attached() && !window.link().focused() && !window.contentChannel.allowed,
+                            "intermediate task acquired output or content");
+                    check(AndroidWindowFrames.live == 0 && AndroidWindowInput.keys == 0, "input during handoff");
+                    observer.changed(5, 10, "app", 0);
+                    check(window.link().attached() && display.views == 2 && ready == 1, "original did not resume");
+                    observer.suspended();
+                    observer.changed(6, 10, "app", 0);
+                    check(errors.size() == 1 && display.views == 2, "grant followed a different task");
+                    window.close();
+                    observer.suspended();
+                    observer.changed(5, 10, "app", 0);
+                    check(AndroidWindowFrames.live == 0 && display.closed == 1, "late handoff revived closed window");
                 }
                 """);
     }

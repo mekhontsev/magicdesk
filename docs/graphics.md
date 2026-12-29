@@ -240,8 +240,11 @@ holding an accepted drag.
 Closing removes the receiver's presentation on the UI thread before the
 service commits pending transitions and releases the display. Returning
 a borrowed task already includes that commit.
-The host checks the top task before attaching output and ends the connection
-if the selected task, package or profile changes. Focus loss releases keys.
+The host checks the top task before attaching output. If another task of the
+same app briefly takes over (for example, to handle a link), the host suspends
+frames and input until Android commits the transition. Only the original task
+can resume the window. A different package or profile, or a replacement task
+that remains on top, ends the connection. Focus loss releases keys.
 Only a current cross-app drag can retain its original pointer stream while
 a system drag panel takes focus. Detaching the viewer or receiving a client
 visibility suspension drops
@@ -917,6 +920,9 @@ Wayland) under UID 2000. Check:
 
 - Launch by name and icon from the session menu. Open concurrent windows,
   minimize and reactivate one, and return a borrowed task with its state intact.
+- Open a link through a temporary task of the same app. Verify that the
+  original task resumes in the same Linux window. Close during the handoff
+  and check that the task returns and its private display disappears.
 - Start in fullscreen, toggle with F11 and confirm reuse of the same task.
   Resizing must change task bounds without replacing the document or changing
   text size. Reopen the viewer on the phone after detaching a wired output.

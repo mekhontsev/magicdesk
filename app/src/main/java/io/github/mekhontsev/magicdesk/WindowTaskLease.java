@@ -44,27 +44,44 @@ final class WindowTaskLease {
         else FrameworkActivityLaunchApi.moveTask(service, origin.taskId, origin.displayId, window, origin.userId, null);
     }
 
+    private Object borrowedToken() throws ReflectiveOperationException {
+        Object current = HiddenTaskApi.findTask(service, window, origin.taskId);
+        if (current == null || HiddenTaskApi.getTaskUserId(current) != origin.userId
+                || !origin.packageName.equals(HiddenTaskApi.getTaskPackage(current))
+                || HiddenTaskApi.getTaskActivityType(current) != FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD)
+            return null;
+        Object token = HiddenTaskApi.getTaskToken(current);
+        return identity.equals(placement.tokenIdentity(token)) ? token : null;
+    }
+
     void returnTask(DesktopDisplayInfo[] displays) throws ReflectiveOperationException {
-        var current = FrameworkTaskSnapshotSource.findTask(service, window, origin.taskId);
-        if (current == null || !owns(current, origin.userId, origin.packageName)) return;
         int destination = Display.DEFAULT_DISPLAY;
         for (var display : displays) {
             if (display.id == origin.displayId && originDisplay.equals(display.uniqueId)) destination = display.id;
         }
         Rect bounds = destination == origin.displayId
                 && origin.windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM ? origin.bounds : null;
-        Object token = HiddenTaskApi.getTaskToken(current.task);
-        if (!identity.equals(placement.tokenIdentity(token))) return;
+        Object token = borrowedToken();
+        if (token != null) moveBack(token, destination, bounds);
+        // Even an absent task can be in flight. A pending launch may pull it
+        // back here before WM commits, including during our own return.
+        FrameworkWindowCommitBarrier.awaitSystemTransitions();
+        token = borrowedToken();
+        if (token == null) return;
+        moveBack(token, destination, bounds);
+        FrameworkWindowCommitBarrier.awaitSystemTransitions();
+        if (borrowedToken() != null)
+            throw new IllegalStateException("Android did not return the application to its original display");
+    }
+
+    private void moveBack(Object token, int destination, Rect bounds) throws ReflectiveOperationException {
         var options = FrameworkActivityLaunchApi.options(destination, bounds == null, bounds);
         Object transaction = placement.newTransaction();
         // Recents brings a task to the front even with avoidMoveToFront. On earlier
         // organizers the move cannot be included in the ordering transaction.
-        configureReturn(placement, transaction, token, current.taskId, options.toBundle(), bounds);
-        if (!placement.canStartTask()) FrameworkActivityLaunchApi.startExisting(service, current.taskId, options);
+        configureReturn(placement, transaction, token, origin.taskId, options.toBundle(), bounds);
+        if (!placement.canStartTask()) FrameworkActivityLaunchApi.startExisting(service, origin.taskId, options);
         ShellWindowTransitionExecutor.applyHierarchy(service, placement.transactionClass(), transaction);
-        FrameworkWindowCommitBarrier.awaitSystemTransitions();
-        if (HiddenTaskApi.findTask(service, window, origin.taskId) != null)
-            throw new IllegalStateException("Android did not return the application to its original display");
     }
 
     static void configureReturn(FrameworkWindowingApi api, Object transaction, Object token, int taskId,

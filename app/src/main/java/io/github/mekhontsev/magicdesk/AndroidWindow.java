@@ -19,7 +19,7 @@ final class AndroidWindow implements AutoCloseable {
     private final AndroidWindowContent contentChannel;
     private int immersive;
     private int output = -1, generation, observedTask = -1;
-    private boolean focused, clientFocus, visible = true, started, closed;
+    private boolean focused, clientFocus, visible = true, started, suspended, closed;
     private ApplicationDisplay display;
     private AppPresentationProfileStore.Watch profileWatch;
     private AppPresentationProfile profile;
@@ -177,7 +177,19 @@ final class AndroidWindow implements AutoCloseable {
             @Override public void failed(String reason) {
                 handler.post(() -> end.accept(new IOException(reason)));
             }
+            @Override public void suspended() {
+                handler.post(AndroidWindow.this::suspend);
+            }
         });
+    }
+
+    private void suspend() {
+        if (closed || !started || suspended) return;
+        suspended = true;
+        try {
+            detach();
+            publish();
+        } catch (RuntimeException | LinkageError error) { end.accept(error); }
     }
 
     private void observe(int taskId, int userId, String packageName, int mode) {
@@ -197,10 +209,13 @@ final class AndroidWindow implements AutoCloseable {
             immersive = mode;
             fullscreen.accept(mode);
         }
-        if (started || closed) return;
-        observedTask = taskId;
-        started = true;
-        ready.run();
+        if (closed || started && !suspended) return;
+        suspended = false;
+        if (!started) {
+            observedTask = taskId;
+            started = true;
+            ready.run();
+        }
         try { syncViewer(); }
         catch (Exception | LinkageError error) { end.accept(error); }
     }
@@ -211,7 +226,7 @@ final class AndroidWindow implements AutoCloseable {
     }
 
     private void syncViewer() throws IOException, RemoteException {
-        if (!started || !visible || output < 0) detach();
+        if (!started || suspended || !visible || output < 0) detach();
         else if (viewer == null) {
             viewer = display.viewer(DesktopDisplayCatalog.require(output, null));
             attach();

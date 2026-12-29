@@ -4,4 +4,5 @@ package io.github.mekhontsev.magicdesk;
 oneway interface IWindowDisplayObserver {
     void changed(int taskId, int userId, String packageName, int immersive);
     void failed(String reason);
+    void suspended();
 }
