@@ -26,6 +26,22 @@ final class GraphicalApplicationLaunch {
         };
         final int taskId = session.hostTaskId(application.window());
         if (taskId >= 0) {
+            // A hosted task on a private display belongs to its frame. Placing
+            // that Android task on the output would detach it from its owner.
+            var frame = BuiltInWindowRegistry.composedFrame(taskId);
+            if (frame != null || host.context() instanceof ComposedDesktopActivity) {
+                host.onMain(() -> {
+                    try {
+                        if (frame == null || frame.workspace().host != host.context() || host.isUnavailable())
+                            throw new IllegalStateException("Application window belongs to a different desktop");
+                        var owner = frame.workspace();
+                        owner.present(owner.requireWindow(frame), request.presentation, null, done);
+                    } catch (RuntimeException error) {
+                        done.onComplete(DesktopActivityLaunchResult.failed(error));
+                    }
+                });
+                return true;
+            }
             TaskCommandQueue.execute(() -> {
                 try {
                     destination.requireCurrent(DesktopRuntimeBridge::hasWorkspace);

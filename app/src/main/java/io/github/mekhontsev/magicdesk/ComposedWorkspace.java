@@ -169,13 +169,7 @@ final class ComposedWorkspace implements AutoCloseable {
             if (task == null && (grant.builtIn() != null
                     || presentation.instancePolicy == DesktopTaskInstancePolicy.CREATE_NEW)) continue;
             if (task != null && task.taskId != window.task) continue;
-            activate(window);
-            if (prepared != null) prepared.run();
-            if (presentation.mode == DesktopLaunchMode.FULLSCREEN) window.apply(DesktopWindowAction.FULLSCREEN);
-            else if (presentation.mode == DesktopLaunchMode.WINDOWED) window.windowed(presentation.bounds);
-            if (completion != null) completion.onComplete(window.task < 0
-                    ? DesktopActivityLaunchResult.unmanagedAccepted(output.id)
-                    : DesktopActivityLaunchResult.observedTask(window.task, output.id, true));
+            present(window, presentation, prepared, completion);
             return;
         }
         Runnable create = () -> {
@@ -197,6 +191,26 @@ final class ComposedWorkspace implements AutoCloseable {
                 .setPositiveButton(android.R.string.ok, (dialog, id) -> create.run())
                 .setNegativeButton(android.R.string.cancel, (dialog, id) -> cancel.run())
                 .setOnCancelListener(dialog -> cancel.run()).create())) cancel.run();
+    }
+
+    ComposedWindow requireWindow(Frame frame) {
+        var window = find(frame.task());
+        if (closed || frame.workspace() != this || BuiltInWindowRegistry.composed(output.id, output.uniqueId) != host
+                || window == null || window.projection.sourceId() != frame.sourceId()) {
+            throw new IllegalStateException("Window no longer belongs to this desktop");
+        }
+        return window;
+    }
+
+    void present(ComposedWindow window, DesktopLaunchPresentation presentation, Runnable prepared,
+            DesktopActivityLaunchResult.Completion completion) {
+        activate(window);
+        if (prepared != null) prepared.run();
+        if (presentation.mode == DesktopLaunchMode.FULLSCREEN) window.apply(DesktopWindowAction.FULLSCREEN);
+        else if (presentation.mode == DesktopLaunchMode.WINDOWED) window.windowed(presentation.bounds);
+        if (completion != null) completion.onComplete(window.task < 0
+                ? DesktopActivityLaunchResult.unmanagedAccepted(output.id)
+                : DesktopActivityLaunchResult.observedTask(window.task, output.id, true));
     }
 
     private void reject(DesktopActivityLaunchResult.Completion completion, Throwable error) {

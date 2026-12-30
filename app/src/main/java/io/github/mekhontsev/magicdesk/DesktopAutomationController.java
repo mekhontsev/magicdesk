@@ -1339,7 +1339,7 @@ final class DesktopAutomationController {
             case "desktop_inactive": {
                 final boolean present = args.has("displayId")
                         ? DesktopEngine.has(requiredInt(args, "displayId"))
-                        : !AutomationWorkspaces.ids().isEmpty();
+                        : !DesktopEngine.workspaceIds().isEmpty();
                 final boolean transitioning = DesktopOperations.isSessionTransitionInProgress();
                 return observation.put("transitioning", transitioning)
                         .put("matched", !present && !transitioning);

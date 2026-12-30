@@ -165,6 +165,13 @@ final class BuiltInWindowRegistry {
         return result;
     }
 
+    static ComposedWorkspace.Frame composedFrame(int taskId) {
+        for (var workspace : composedWorkspaces()) {
+            for (var frame : workspace.frames()) if (frame.task().taskId == taskId) return frame;
+        }
+        return null;
+    }
+
     static ComposedDesktopActivity composed(int id, String uniqueId) {
         synchronized (WINDOWS) {
             for (var reference : WINDOWS) {

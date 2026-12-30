@@ -266,7 +266,7 @@ final class DesktopUiGateway {
     }
 
     Rect getDesktopWorkAreaBounds(final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        final DesktopShellActivity activity = windowHost(displayId, false);
         if (activity == null || activity.getCurrentDisplayId() != displayId) {
             return null;
         }

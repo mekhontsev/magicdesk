@@ -43,6 +43,16 @@ enum DesktopEngine {
         return BuiltInWindowRegistry.composed(id, null) != null || DesktopRuntimeBridge.hasWorkspace(id);
     }
 
+    static Set<Integer> workspaceIds() {
+        var ids = new java.util.LinkedHashSet<>(DesktopRuntimeBridge.workspaceDisplayIds());
+        for (var workspace : BuiltInWindowRegistry.composedWorkspaces()) ids.add(workspace.output.id);
+        return ids;
+    }
+
+    static ToolLaunchTarget resolveToolTarget(String placement, int displayId) {
+        return ToolLaunchTarget.resolve(placement, displayId, DesktopEngine::has, DesktopEngine::workspaceIds);
+    }
+
     static String status(Context context, Live live) {
         return live == null ? context.getString(R.string.display_no_desktop)
                 : context.getString(R.string.display_desktop_active) + " (" + context.getString(live.engine.label) + ")";

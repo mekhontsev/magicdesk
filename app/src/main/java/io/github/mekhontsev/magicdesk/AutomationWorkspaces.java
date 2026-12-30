@@ -1,26 +1,18 @@
 package io.github.mekhontsev.magicdesk;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.Set;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** MCP sees local frames on their workspace, not a second task on each private display. */
 final class AutomationWorkspaces {
-    static Set<Integer> ids() {
-        var ids = new LinkedHashSet<>(DesktopRuntimeBridge.workspaceDisplayIds());
-        for (var workspace : BuiltInWindowRegistry.composedWorkspaces()) ids.add(workspace.output.id);
-        return ids;
-    }
-
     static int single() {
         return singleOr(null);
     }
 
     static int singleOr(Integer fallback) {
-        var ids = ids();
+        var ids = DesktopEngine.workspaceIds();
         if (ids.isEmpty() && fallback != null) return fallback;
         if (ids.size() != 1) throw new IllegalStateException(ids.isEmpty()
                 ? "No active desktop" : "Several desktops are running; specify displayId");
@@ -28,16 +20,12 @@ final class AutomationWorkspaces {
     }
 
     static ToolLaunchTarget placement(JSONObject args) {
-        return ToolLaunchTarget.resolve(args.optString("placement", "auto"),
-                args.has("displayId") ? AutomationJsonArguments.requiredInt(args, "displayId") : -1,
-                DesktopEngine::has, AutomationWorkspaces::ids);
+        return DesktopEngine.resolveToolTarget(args.optString("placement", "auto"),
+                args.has("displayId") ? AutomationJsonArguments.requiredInt(args, "displayId") : -1);
     }
 
     static ComposedWorkspace.Frame frame(int id) {
-        for (var workspace : BuiltInWindowRegistry.composedWorkspaces()) {
-            for (var frame : workspace.frames()) if (frame.task().taskId == id) return frame;
-        }
-        return null;
+        return BuiltInWindowRegistry.composedFrame(id);
     }
 
     static java.util.Map<Integer, ComposedWorkspace.Frame> frames() {
@@ -81,11 +69,7 @@ final class AutomationWorkspaces {
     static DesktopAutomationResult act(ComposedWorkspace.Frame frame, java.util.function.Consumer<ComposedWindow> action) {
         return AutomationMainThread.await(AutomationMainThread.submit(() -> {
             var owner = frame.workspace();
-            var host = BuiltInWindowRegistry.composed(owner.output.id, owner.output.uniqueId);
-            var window = owner.find(frame.task());
-            if (host != owner.host || window == null || window.projection.sourceId() != frame.sourceId())
-                throw new IllegalStateException("Window no longer belongs to this desktop");
-            action.accept(window);
+            action.accept(owner.requireWindow(frame));
             return new JSONObject().put("taskId", frame.task().taskId).put("displayId", owner.output.id)
                     .put("transitionPath", "magicdesk").put("accepted", true);
         }), "window action", false);
