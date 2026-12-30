@@ -309,7 +309,7 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
 - Nubia's optional projection protection is on by default for direct HDMI and
   Miracast Desktop. It temporarily disables the vendor casting package to prevent
   its password shield from repeatedly stealing focus. The vendor connection UI
-  is unavailable during protection; Close Desktop restores it. Saved privacy
+  is unavailable during protection; Close Desktop restores its previous state. Saved privacy
   preferences are unchanged. The toggle is under **Compatibility (next session)**
   only on Nubia. After a process crash, restoration requires reopening MagicDesk
   with privileged access. Other vendor casting protocols are not verified.
@@ -317,6 +317,17 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
   provider death returns an unavailable value rather than making MagicDesk a
   dependent process that Android may kill. Restoration retains its saved value
   when the provider is unavailable.
+
+  For interactive but invisible native captions, start a direct **System**
+  desktop with SmartCast enabled. The filter request is automatic, independent
+  of **Prevent Nubia privacy shield flicker**. To keep the provider available
+  throughout the test, turn off that option before starting the session.
+  In the compatibility report, `smartCastEnabledSetting=3` means disabled for
+  this user. With `restorePending=false`, MagicDesk has no recorded package
+  change to undo and will not enable it. `WIRED=provider=true; requested=false`
+  means the wired privacy setting was on and the filter call returned without
+  error, not that the firmware actually drew the captions. Check the report
+  while Desktop is open and again after closing it.
 
 - **Background UI while securely locked** is opt-in for owned virtual displays.
   The `alwaysUnlocked` flag does not keep a display powered or prevent firmware

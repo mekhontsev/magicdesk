@@ -39,6 +39,7 @@ public final class NubiaCaptionProviderTest {
     @Test public void onlyShellReadsAndWritesAndInterruptedCleanupRetainsOwnership() throws Exception {
         RuntimeSourceFixture.verify("""
             enum Transport { NONE, WIRED, WIRELESS }
+            static final Map<Transport,String> lastAction = new EnumMap<>(Transport.class);
             static final String TAG="test", PREFS="test", RESTORE_PREFIX="restore_";
             static class Log { static void w(String tag,String s,Throwable... errors) {} }
             static class CompatibilityDiagnostics { static void record(String code,String summary,String detail) {} }
@@ -73,7 +74,7 @@ public final class NubiaCaptionProviderTest {
                 }
             }
             """ + RuntimeSourceFixture.methods("platform/nubia/NubiaCaptionVisibilityManager",
-                    "setTransports", "acquire", "restore", "restoreValue", "recordFailure") + """
+                    "setTransports", "restoreReleased", "reconcile", "acquire", "restore", "restoreValue", "recordFailure") + """
             public static void verify() {
                 Transport wired=Transport.WIRED, wireless=Transport.WIRELESS;
                 ShellAccess.values.put(wired,true);
@@ -86,6 +87,13 @@ public final class NubiaCaptionProviderTest {
                 check(journal.saved.equals(Map.of("restore_WIRED",1)), "lost readable wired preference");
                 ShellAccess.values.put(wireless,false);
                 check(setTransports(Set.of(wired,wireless)), "reacquisition failed");
+                check(lastAction.get(wireless).equals("provider=false; requested=false"), "missing request detail");
+                ShellAccess.values.put(wired,false);
+                restoreReleased(Set.of(wireless));
+                check(ShellAccess.applied.equals(Map.of(wired,true,wireless,false)), "did not use journal alone");
+                check(journal.saved.equals(Map.of("restore_WIRELESS",0)), "released active transport");
+                ShellAccess.values.put(wired,true);
+                check(setTransports(Set.of(wired,wireless)), "reacquisition after partial release failed");
                 ShellAccess.disconnected=true;
                 check(!setTransports(Set.of()) && journal.saved.size()==2, "lost pending recovery");
                 ShellAccess.disconnected=false;

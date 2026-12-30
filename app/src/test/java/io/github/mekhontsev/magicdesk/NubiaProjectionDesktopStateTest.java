@@ -12,7 +12,7 @@ public final class NubiaProjectionDesktopStateTest {
                 private boolean mLastSuccess = true;
                 private String mError = "";
                 static final List<String> events = new ArrayList<>();
-                static boolean configured = true, failRelease;
+                static boolean configured = true, failRelease, failCaption;
                 boolean isEnabled() { return configured; }
                 static class NubiaProjectionPackageLease {
                     void release() throws IOException {
@@ -23,7 +23,8 @@ public final class NubiaProjectionDesktopStateTest {
                 }
                 static NubiaProjectionPackageLease lease() { return new NubiaProjectionPackageLease(); }
                 static class NubiaCaptionVisibilityManager {
-                    static boolean setTransports(Set<Transport> targets) { events.add("captions"); return true; }
+                    static boolean setTransports(Set<Transport> targets) { events.add("captions"); return !failCaption; }
+                    static void restoreReleased(Set<Transport> targets) { events.add("fallback:" + targets); }
                 }
                 static class CompatibilityDiagnostics { static void record(Object... args) {} }
                 public static void verify() {
@@ -43,9 +44,16 @@ public final class NubiaProjectionDesktopStateTest {
                     check(events.equals(List.of("release", "captions")), "final release ordering");
                     events.clear(); f.setTransports(wired);
                     check(events.equals(List.of("release", "captions")), "next-session opt out ignored");
+                    failCaption = true; events.clear();
+                    check(!f.setTransports(both), "caption failure reported success");
+                    failCaption = false; events.clear(); f.recover();
+                    check(events.equals(List.of("release", "captions")), "failed active session not retried");
                     failRelease = true; events.clear();
+                    check(!f.setTransports(wired), "stuck package reported success");
+                    check(events.equals(List.of("release", "fallback:[WIRED]")), "lost active transport");
+                    events.clear();
                     check(!f.setTransports(Set.of()), "failure reported success");
-                    check(events.equals(List.of("release")), "called provider before package recovery");
+                    check(events.equals(List.of("release", "fallback:[]")), "failed close skipped journal recovery");
                     failRelease = false; events.clear(); f.recover();
                     check(events.equals(List.of("release", "captions")), "failed close not recovered");
                     events.clear(); new Fixture().recover();
@@ -57,7 +65,7 @@ public final class NubiaProjectionDesktopStateTest {
                         check(exiting.setTransports(wired), "failed to start before exit");
                         events.clear(); failRelease = unavailable;
                         check(exiting.releaseForExit() == !unavailable, "wrong exit result");
-                        check(events.equals(unavailable ? List.of("release") : List.of("release", "captions")),
+                        check(events.equals(unavailable ? List.of("release", "fallback:[]") : List.of("release", "captions")),
                                 "exit skipped a live transport or restored captions too early");
                         events.clear(); failRelease = false;
                         check(!exiting.setTransports(both) && events.isEmpty(), "late start acquired a lease");

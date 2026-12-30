@@ -830,8 +830,11 @@ vendor casting protocols are not covered by that verification.
 
 The package's exact prior enabled/default state is journaled before mutation.
 An already-disabled package is not enabled on release, and later external state
-changes are not overwritten. Close restores the package before restoring caption
-privacy, before acknowledging completion. Full **Exit MagicDesk** releases
+changes are not overwritten. Close attempts package restoration first so the
+provider can return the latest privacy setting. If that fails, the driver still
+restores released filters from their journals, without acquiring new transports.
+Reconnecting the privileged service retries a failed update without disturbing
+a healthy session. Full **Exit MagicDesk** releases
 projection overrides before disconnecting Shell even if a workspace could not
 close. Pending Desktop transitions cannot reacquire them during shutdown.
 No saved firmware privacy preference is modified. Shared startup recovers an

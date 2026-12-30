@@ -41,10 +41,12 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
         final NubiaProjectionPackageLease lease = lease();
         mTransports = Set.copyOf(targets);
         if (targets.isEmpty()) { mSessionEnabled = null; }
+        boolean packageRestored = false;
         try {
             // Caption acquisition reads the vendor provider. Restore its package
             // before changing transport ownership, then block its focusable shield.
             lease.release();
+            packageRestored = true;
             if (!targets.isEmpty() && mSessionEnabled == null) {
                 mSessionEnabled = isEnabled();
             }
@@ -52,9 +54,12 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
             if (!targets.isEmpty() && Boolean.TRUE.equals(mSessionEnabled)) {
                 lease.acquire();
             }
-            mError = "";
+            mError = mLastSuccess ? "" : "caption filter update failed";
             return mLastSuccess;
         } catch (IOException | RuntimeException error) {
+            // The filter belongs to the output, not the SmartCast package.
+            // Even a refused package restore must not strand a released output.
+            if (!packageRestored) NubiaCaptionVisibilityManager.restoreReleased(mTransports);
             mLastSuccess = false;
             mError = error.toString();
             CompatibilityDiagnostics.record("NUBIA-PROJECTION-001",
@@ -65,7 +70,7 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
 
     synchronized void recover() {
         // A reconnect in this process must not undo a live session's ownership.
-        if (mTransports.isEmpty()) { setTransports(Set.of()); }
+        if (mTransports.isEmpty() || !mLastSuccess) { setTransports(mTransports); }
     }
 
     synchronized boolean releaseForExit() {
@@ -75,9 +80,17 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
     }
 
     synchronized String diagnosticSummary() {
+        String packageState;
+        try {
+            packageState = Integer.toString(packageSetting());
+        } catch (RuntimeException unavailable) {
+            packageState = "unknown";
+        }
         return "configured=" + isEnabled() + ", active=" + mSessionEnabled
                 + ", transports=" + mTransports
+                + ", smartCastEnabledSetting=" + packageState
                 + ", restorePending=" + preferences().contains(RESTORE)
+                + ", captions=" + NubiaCaptionVisibilityManager.diagnosticSummary()
                 + ", error=" + (mError.isEmpty() ? "none" : mError);
     }
 
@@ -85,12 +98,15 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
         return MagicDeskApplication.applicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    private static int packageSetting() {
+        return MagicDeskApplication.applicationContext().getPackageManager().getApplicationEnabledSetting(PACKAGE);
+    }
+
     private static NubiaProjectionPackageLease lease() {
-        final Context context = MagicDeskApplication.applicationContext();
         final SharedPreferences preferences = preferences();
         return new NubiaProjectionPackageLease(new NubiaProjectionPackageLease.Backend() {
             @Override public int readState() {
-                return context.getPackageManager().getApplicationEnabledSetting(PACKAGE);
+                return packageSetting();
             }
             @Override public void writeState(final int state) throws IOException {
                 final String command = switch (state) {
@@ -109,7 +125,12 @@ final class NubiaProjectionDesktopState implements PlatformProjectionDriver.Desk
                 final SharedPreferences.Editor editor = preferences.edit();
                 if (state == null) { editor.remove(RESTORE); }
                 else { editor.putInt(RESTORE, state); }
-                if (!editor.commit()) { throw new IOException("could not journal projection package state"); }
+                if (!editor.commit()) {
+                    // A failed commit also updates the process-local map. Never
+                    // claim a package on the strength of an unsaved journal.
+                    if (state != null) preferences.edit().remove(RESTORE).apply();
+                    throw new IOException("could not journal projection package state");
+                }
             }
         });
     }
