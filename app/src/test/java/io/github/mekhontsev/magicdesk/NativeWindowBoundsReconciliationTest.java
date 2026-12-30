@@ -3,6 +3,25 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class NativeWindowBoundsReconciliationTest {
+    @Test public void shortcutCanPrecedeNativeMaximizeReconciliation() throws Exception {
+        verify("""
+                f.sample(ordinary);
+                var d = new Dispatch(f);
+                f.task.bounds = new Rect(0,0,960,1016);
+                d.applyRestoreShortcut(f.task);
+                check(f.mRuntimeState.demotions == 1, "unobserved half snap is not a full maximize");
+                f.task.bounds = display;
+                d.applyRestoreShortcut(f.task);
+                check(f.requests.equals(List.of(ordinary)), "lost floating bounds before native sample");
+                """);
+        verify("""
+                f.task.bounds = work;
+                new Dispatch(f).applyRestoreShortcut(f.task);
+                check(f.requests.size() == 1 && f.requests.get(0).width() < work.width(),
+                        "maximized first sighting needs floating fallback");
+                """);
+    }
+
     @Test public void independentMaximizeAxesKeepOneRestoreRectangle() throws Exception {
         verify("""
                 work = f.workArea = new Rect(20,32,1900,1000);
@@ -665,7 +684,7 @@ public final class NativeWindowBoundsReconciliationTest {
                     Rect work = f.workArea;
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods(
                 "NativeWindowBoundsController", "reconcile", "observeBounds",
-                "getSnappedBounds", "snappedBounds",
+                "getSnappedBounds", "snappedBounds", "restoreBoundsForShortcut",
                 "rememberRestoreBounds", "occupiesHeight", "getDefaultWindowBounds",
                 "correctNativeCaptionSnapBounds", "sameBounds", "rect", "requestBounds",
                 "followWorkArea", "followWorkAreaBounds", "moveIntoWorkArea", "contains", "fitInside"),

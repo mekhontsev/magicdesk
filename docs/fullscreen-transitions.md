@@ -560,6 +560,12 @@ their horizontal geometry, and ordinary moves/resizes replace restore history.
 Visibility loss, mode changes and cross-package Activity handoff invalidate the
 observation. Explicit maximize requests remain idempotent.
 
+An explicit **Win+Down** can arrive before the first reconciliation of a
+native maximize. If restore history is missing, an exact match to the native
+caption area or the reported shell work area permits restoration to the last
+floating bounds, or a default floating rectangle. Partial snaps and an
+estimated taskbar reserve do not establish a maximize for this shortcut.
+
 This policy does not identify the caption action or prevent the native resize
 animation. An unrelated external resize with the same geometry is
 indistinguishable. It neither changes Android's own maximized state nor replaces

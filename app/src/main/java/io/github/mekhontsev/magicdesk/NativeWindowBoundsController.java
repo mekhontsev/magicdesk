@@ -51,6 +51,22 @@ final class NativeWindowBoundsController {
                 getNativeCaptionSnapArea(), getTaskbarMaximizedBounds());
     }
 
+    Rect restoreBoundsForShortcut(final TaskRepository.TaskEntry task) {
+        final DesktopTaskRuntimeState state = mTaskStates.find(task.taskId);
+        final Rect saved = state == null ? null : state.windowRestoreBounds();
+        if (saved != null || !task.isBoundedFreeform()) return saved;
+
+        // A native maximize can reach the key handler before reconciliation.
+        // Infer it only from a full, observed area, never a taskbar estimate.
+        final Rect nativeArea = getNativeCaptionSnapArea();
+        final Rect work = getShellWorkArea();
+        if (!task.bounds.equals(nativeArea) && !task.bounds.equals(work)) return null;
+        final DesktopTaskRuntimeState current = mTaskStates.state(task.taskId);
+        rememberRestoreBounds(current, task.bounds, nativeArea,
+                work != null ? work : getTaskbarMaximizedBounds());
+        return current.windowRestoreBounds();
+    }
+
     Rect getSnappedBounds(final boolean left, final int row) {
         return snappedBounds(getTaskbarMaximizedBounds(), left, row);
     }

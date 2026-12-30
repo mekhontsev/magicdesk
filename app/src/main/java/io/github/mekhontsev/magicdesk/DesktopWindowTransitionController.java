@@ -506,10 +506,7 @@ final class DesktopWindowTransitionController {
 
     private void applyRestoreShortcut(
             final TaskRepository.TaskEntry task) {
-        final DesktopTaskRuntimeState state =
-                mTaskStates.find(task.taskId);
-        final Rect savedBounds = state == null
-                ? null : state.windowRestoreBounds();
+        final Rect savedBounds = mNativeWindowBounds.restoreBoundsForShortcut(task);
         switch (classifyRestoreShortcut(
                 task.isFullscreen(), savedBounds != null)) {
             case RESTORE_FULLSCREEN:
