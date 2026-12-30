@@ -253,7 +253,10 @@ Android UID, install the distribution as a [Linux Capsule](capsules.md).
 3. Choose a distribution. Select **Linux apps** for individual windows or
    a desktop such as **Xfce desktop** for a full workspace. To open Android
    apps inside Linux, choose a full desktop.
-4. Review the environment name and graphics settings, then tap **Install**.
+4. Review the name, **DNS** and graphics settings, then tap **Install**.
+   If Android Private DNS prevents using **Current network**, choose
+   **Keep image DNS** if the image has a working resolver, or **Manual**
+   to enter up to three server IP addresses separated by commas.
    When installation finishes, [launch Linux from Apps](#launch-installed-linux).
 
 ### Install From the Console

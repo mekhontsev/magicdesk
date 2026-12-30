@@ -1357,6 +1357,11 @@
     <string name="linux_install_settings">Параметры</string>
     <string name="linux_install_settings_detail">Значения по умолчанию подходят большинству. Всё можно изменить позже в Linux.</string>
     <string name="linux_install_name">Имя окружения</string>
+    <string name="linux_install_dns_auto">Текущая сеть</string>
+    <string name="linux_install_dns_preserve">Оставить DNS из образа</string>
+    <string name="linux_install_dns_manual">Вручную</string>
+    <string name="linux_install_dns_hint">IP-адреса через запятую</string>
+    <string name="linux_install_dns_invalid">Введите от 1 до 3 адресов IPv4 или IPv6 через запятую.</string>
     <string name="linux_install_name_invalid">До 64 букв, цифр, точек, дефисов или подчёркиваний; начинается с буквы или цифры.</string>
     <string name="linux_install_graphics">Графика</string>
     <string name="linux_install_gpu_software">Программная отрисовка</string>
@@ -1387,7 +1392,7 @@
     <string name="linux_install_summary_note">Установка загружает систему из официального источника и может занять от нескольких минут до часа и дольше. Окно можно закрыть: установка продолжится, пока работает MagicDesk.</string>
     <string name="linux_install_checking">Проверка существующих окружений…</string>
     <string name="linux_install_exists_title">Окружение уже существует</string>
-    <string name="linux_install_exists">%1$s уже установлено. Продолжить настройку с этими параметрами? Ваши файлы сохранятся.</string>
+    <string name="linux_install_exists">%1$s уже установлено. Продолжить настройку? Файлы и текущие настройки DNS сохранятся.</string>
     <string name="linux_install_continue_existing">Продолжить настройку</string>
     <string name="linux_install_running">Установка %1$s</string>
     <string name="linux_install_running_detail">Окно можно закрыть. Установка продолжится, пока работает MagicDesk.</string>

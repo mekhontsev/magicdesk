@@ -1357,6 +1357,11 @@
     <string name="linux_install_settings">Paramètres</string>
     <string name="linux_install_settings_detail">Les valeurs par défaut conviennent à la plupart. Tout peut être modifié plus tard dans Linux.</string>
     <string name="linux_install_name">Nom de l\'environnement</string>
+    <string name="linux_install_dns_auto">Réseau actuel</string>
+    <string name="linux_install_dns_preserve">Conserver le DNS de l\'image</string>
+    <string name="linux_install_dns_manual">Manuel</string>
+    <string name="linux_install_dns_hint">Adresses IP séparées par des virgules</string>
+    <string name="linux_install_dns_invalid">Saisissez 1 à 3 adresses IPv4 ou IPv6 séparées par des virgules.</string>
     <string name="linux_install_name_invalid">Jusqu\'à 64 lettres, chiffres, points, tirets ou tirets bas, en commençant par une lettre ou un chiffre.</string>
     <string name="linux_install_graphics">Graphismes</string>
     <string name="linux_install_gpu_software">Rendu logiciel</string>
@@ -1387,7 +1392,7 @@
     <string name="linux_install_summary_note">L\'installation télécharge le système depuis sa source officielle et peut prendre de quelques minutes à plus d\'une heure. Vous pouvez fermer cette fenêtre ; l\'installation continue tant que MagicDesk est en cours d\'exécution.</string>
     <string name="linux_install_checking">Vérification des environnements existants…</string>
     <string name="linux_install_exists_title">L\'environnement existe déjà</string>
-    <string name="linux_install_exists">%1$s est déjà installé. Poursuivre sa configuration avec ces choix ? Vos fichiers sont conservés.</string>
+    <string name="linux_install_exists">%1$s est déjà installé. Poursuivre la configuration ? Les fichiers et les paramètres DNS seront conservés.</string>
     <string name="linux_install_continue_existing">Poursuivre la configuration</string>
     <string name="linux_install_running">Installation de %1$s</string>
     <string name="linux_install_running_detail">Vous pouvez fermer cette fenêtre. L\'installation continue tant que MagicDesk est en cours d\'exécution.</string>

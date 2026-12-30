@@ -1357,6 +1357,11 @@
     <string name="linux_install_settings">Ajustes</string>
     <string name="linux_install_settings_detail">Los valores predeterminados sirven para la mayoría. Todo se puede cambiar después en Linux.</string>
     <string name="linux_install_name">Nombre del entorno</string>
+    <string name="linux_install_dns_auto">Red actual</string>
+    <string name="linux_install_dns_preserve">Conservar el DNS de la imagen</string>
+    <string name="linux_install_dns_manual">Manual</string>
+    <string name="linux_install_dns_hint">Direcciones IP separadas por comas</string>
+    <string name="linux_install_dns_invalid">Introduce de 1 a 3 direcciones IPv4 o IPv6 separadas por comas.</string>
     <string name="linux_install_name_invalid">Usa hasta 64 letras, dígitos, puntos, guiones o guiones bajos, empezando por una letra o un dígito.</string>
     <string name="linux_install_graphics">Gráficos</string>
     <string name="linux_install_gpu_software">Renderizado por software</string>
@@ -1387,7 +1392,7 @@
     <string name="linux_install_summary_note">La instalación descarga el sistema desde su fuente oficial y puede tardar desde unos minutos hasta más de una hora. Puedes cerrar esta ventana; la instalación continúa mientras MagicDesk esté abierto.</string>
     <string name="linux_install_checking">Comprobando entornos existentes…</string>
     <string name="linux_install_exists_title">El entorno ya existe</string>
-    <string name="linux_install_exists">%1$s ya está instalado. ¿Continuar configurándolo con estas opciones? Tus archivos se conservan.</string>
+    <string name="linux_install_exists">%1$s ya está instalado. ¿Continuar la configuración? Se conservarán los archivos y los ajustes de DNS.</string>
     <string name="linux_install_continue_existing">Continuar configuración</string>
     <string name="linux_install_running">Instalando %1$s</string>
     <string name="linux_install_running_detail">Puedes cerrar esta ventana. La instalación continúa mientras MagicDesk esté abierto.</string>

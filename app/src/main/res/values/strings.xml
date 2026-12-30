@@ -1348,6 +1348,12 @@
     <string name="linux_install_settings">Settings</string>
     <string name="linux_install_settings_detail">The defaults suit most people. Everything can be changed later inside Linux.</string>
     <string name="linux_install_name">Environment name</string>
+    <string name="linux_install_dns" translatable="false">DNS</string>
+    <string name="linux_install_dns_auto">Current network</string>
+    <string name="linux_install_dns_preserve">Keep image DNS</string>
+    <string name="linux_install_dns_manual">Manual</string>
+    <string name="linux_install_dns_hint">IP addresses separated by commas</string>
+    <string name="linux_install_dns_invalid">Enter 1 to 3 IPv4 or IPv6 addresses separated by commas.</string>
     <string name="linux_install_name_invalid">Use up to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit.</string>
     <string name="linux_install_graphics">Graphics</string>
     <string name="linux_install_gpu_software">Software rendering</string>
@@ -1378,7 +1384,7 @@
     <string name="linux_install_summary_note">Installation downloads the system from its official source and can take from a few minutes to over an hour. You can close this window; installation continues while MagicDesk runs.</string>
     <string name="linux_install_checking">Checking existing environments…</string>
     <string name="linux_install_exists_title">Environment already exists</string>
-    <string name="linux_install_exists">%1$s is already installed. Continue setting it up with these choices? Your files in it are kept.</string>
+    <string name="linux_install_exists">%1$s is already installed. Continue setup? Existing files and DNS settings will be kept.</string>
     <string name="linux_install_continue_existing">Continue setup</string>
     <string name="linux_install_running">Installing %1$s</string>
     <string name="linux_install_running_detail">You can close this window. Installation continues while MagicDesk runs.</string>

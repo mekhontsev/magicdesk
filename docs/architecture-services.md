@@ -680,6 +680,10 @@ reads the available distributions and desktop profiles from `--list-json`.
 The APK does not maintain a second recipe list.
 
 `LinuxInstallOperation` runs the selected options with `--events --yes`.
+The wizard passes the new environment's DNS policy to ShrootKit. It validates
+manual addresses locally but leaves network discovery to the selected executor.
+An unpublished preflight failure allows editing DNS before retrying. Both
+paths to `--resume` omit the image selection and DNS policy.
 The operation owns the process and log; closing `LinuxInstallActivity`
 only detaches the UI. A successful installation must finish without cancellation
 or transport errors, emit a final `result ok` record and exit with status zero.

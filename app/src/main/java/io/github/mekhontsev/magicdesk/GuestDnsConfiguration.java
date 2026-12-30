@@ -6,7 +6,12 @@ import java.util.List;
 
 /** Explicit resolver inputs, independent of distribution and Android network discovery. */
 final class GuestDnsConfiguration {
-    static String servers(List<String> values) {
+    static String manualPolicy(String input) {
+        var addresses = java.util.Arrays.stream(input.split(",", -1)).map(String::trim).toList();
+        return String.join(",", validated(addresses));
+    }
+
+    private static LinkedHashSet<String> validated(List<String> values) {
         if (values.isEmpty() || values.size() > 3) throw new IllegalArgumentException("Specify 1-3 DNS server addresses");
         var servers = new LinkedHashSet<String>();
         for (String value : values) {
@@ -22,8 +27,12 @@ final class GuestDnsConfiguration {
                 servers.add(InetAddress.getByName(value).getHostAddress());
             } catch (java.net.UnknownHostException error) { throw new IllegalArgumentException("Invalid DNS address", error); }
         }
+        return servers;
+    }
+
+    static String servers(List<String> values) {
         StringBuilder result = new StringBuilder("# Prepared by MagicDesk; managed by the guest after installation.\n");
-        for (String server : servers) result.append("nameserver ").append(server).append('\n');
+        for (String server : validated(values)) result.append("nameserver ").append(server).append('\n');
         return result.toString();
     }
 

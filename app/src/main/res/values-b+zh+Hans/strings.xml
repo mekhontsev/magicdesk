@@ -1333,6 +1333,11 @@
     <string name="linux_install_settings">设置</string>
     <string name="linux_install_settings_detail">默认设置适合大多数人，之后都可以在 Linux 中修改。</string>
     <string name="linux_install_name">环境名称</string>
+    <string name="linux_install_dns_auto">当前网络</string>
+    <string name="linux_install_dns_preserve">保留镜像的 DNS</string>
+    <string name="linux_install_dns_manual">手动</string>
+    <string name="linux_install_dns_hint">多个 IP 地址用英文逗号分隔</string>
+    <string name="linux_install_dns_invalid">请输入 1 至 3 个 IPv4 或 IPv6 地址，用英文逗号分隔。</string>
     <string name="linux_install_name_invalid">最多 64 个字母、数字、点、连字符或下划线，并以字母或数字开头。</string>
     <string name="linux_install_graphics">图形</string>
     <string name="linux_install_gpu_software">软件渲染</string>
@@ -1363,7 +1368,7 @@
     <string name="linux_install_summary_note">安装会从官方源下载系统，可能需要几分钟到一小时以上。可以关闭此窗口，只要 MagicDesk 在运行，安装就会继续。</string>
     <string name="linux_install_checking">正在检查已有环境…</string>
     <string name="linux_install_exists_title">环境已存在</string>
-    <string name="linux_install_exists">%1$s 已安装。要使用这些选项继续配置它吗？其中的文件会保留。</string>
+    <string name="linux_install_exists">%1$s 已安装。要继续配置吗？文件和现有 DNS 设置将保留。</string>
     <string name="linux_install_continue_existing">继续配置</string>
     <string name="linux_install_running">正在安装 %1$s</string>
     <string name="linux_install_running_detail">可以关闭此窗口，只要 MagicDesk 在运行，安装就会继续。</string>

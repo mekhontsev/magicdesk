@@ -176,10 +176,17 @@ In the graphical installer, **Use this account by default** selects the new
 account for MagicDesk launches only after installation succeeds. Creating an
 account does not grant passwordless sudo or change an existing session.
 
-**DNS:** **Current network** copies the executor's Android DNS addresses once;
-it does not follow later Wi-Fi or VPN changes. For Android Private DNS, choose
-explicit guest DNS addresses or keep a working image resolver. No public
-resolver is selected for you. To refresh an inactive environment after changing
+**DNS** in the wizard's **Settings** step applies to a new Linux environment,
+not the Android connection used to download ShrootKit or the image.
+**Current network** (`--dns auto`) copies the executor's Android DNS addresses
+once; it does not follow later Wi-Fi or VPN changes. Android Private DNS cannot
+be copied this way. **Keep image DNS** (`--dns preserve`) keeps the image's
+resolver, which must work on your network. **Manual** accepts one to three
+comma-separated IPv4 or IPv6 addresses. No public resolver is selected for you.
+
+If preflight fails before the environment is created, change **DNS** on the
+error screen and choose **Retry**. Continuing an existing installation keeps
+its resolver. To refresh an inactive environment after changing
 networks, use `magicdesk linux dns work system --replace` in its MagicDesk Console.
 On an IPv4-only network, Void's package downloads can be limited to IPv4 with
 `FORCE_IPV4=1 sh ~/shrootkit --distro void`.

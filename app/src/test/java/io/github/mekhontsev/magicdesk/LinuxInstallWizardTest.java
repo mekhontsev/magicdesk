@@ -126,16 +126,44 @@ public final class LinuxInstallWizardTest {
     @Test public void packageOptionsAndGraphicsFollowTheirOwnCatalogFields() {
         final var plain = new LinuxInstallCatalog.Distribution("steamos", "1", "", List.of("plasma"), "plasma",
                 "auto", false);
-        assertEquals(List.of("--distro", "steamos", "--name", "deck", "--gui", "plasma", "--gpu", "auto",
-                        "--protocol", "wayland", "--create-user", "alex"),
-                LinuxInstallActivity.arguments(plain, false, "deck", "plasma", "auto", "wayland", "cjk",
-                        "alex", "git"));
+        assertEquals(List.of("--gui", "plasma", "--gpu", "auto", "--protocol", "wayland", "--create-user", "alex"),
+                LinuxInstallActivity.setupArguments(plain, "plasma", "auto", "wayland", "cjk", "alex", "git"));
         final var options = new LinuxInstallCatalog.Distribution("debian", "13", "", List.of("apps", "none"),
                 "apps", "keep", true);
-        assertEquals(List.of("--name", "work", "--resume", "--gui", "none", "--fonts", "basic",
-                        "--package", "git", "--package", "htop"),
-                LinuxInstallActivity.arguments(options, true, "work", "none", "keep", "both", "basic", "",
-                        " git  htop "));
+        assertEquals(List.of("--gui", "none", "--fonts", "basic", "--package", "git", "--package", "htop"),
+                LinuxInstallActivity.setupArguments(options, "none", "keep", "both", "basic", "", " git  htop "));
+    }
+
+    @Test public void preflightCanChangeDnsButResumeKeepsTheInstalledResolver() {
+        var preflight = LinuxInstallOperation.Event.parse("@@shrootkit result failed stage=preflight status=1 retained=no resume=no");
+        var packages = LinuxInstallOperation.Event.parse("@@shrootkit result failed stage=packages status=1 retained=yes resume=yes");
+        var interrupted = LinuxInstallOperation.Event.parse("@@shrootkit result failed stage=image status=1 retained=unknown resume=no");
+        var setup = List.of("--gui", "none", "--package", "git");
+        var fresh = new LinuxInstallOperation.Request("test", "", setup, new LinuxInstallOperation.Image("alpine", "auto"));
+        assertNull(fresh.retry(interrupted));
+        assertNull(fresh.retry(null));
+        assertNull(fresh.retry(LinuxInstallOperation.Event.parse("@@shrootkit result cancelled")));
+        var existing = new LinuxInstallOperation.Request("test", "", setup, null);
+        assertEquals(List.of("--name", "test", "--resume", "--gui", "none", "--package", "git"), existing.arguments());
+        for (String policy : List.of("auto", "preserve", "192.0.2.1,2001:db8::1")) {
+            var retry = fresh.retry(preflight).withDns(policy);
+            assertEquals(List.of("--name", "test", "--distro", "alpine", "--dns", policy, "--gui", "none",
+                    "--package", "git"), retry.arguments());
+            assertEquals(existing, retry.retry(packages));
+            assertEquals(existing, retry.retry(packages).retry(packages));
+        }
+        assertEquals("auto", fresh.image().dns());
+    }
+
+    @Test public void manualDnsAcceptsNumericAddressesOnly() {
+        var policy = GuestDnsConfiguration.manualPolicy(" 192.0.2.1, 2001:db8::1 ,192.0.2.1 ");
+        assertEquals(GuestDnsConfiguration.servers(List.of("192.0.2.1", "2001:db8::1")),
+                GuestDnsConfiguration.servers(List.of(policy.split(","))));
+        assertEquals(2, policy.split(",").length);
+        for (String invalid : List.of("", "auto", "preserve", "example.org", "1.2.3", ":::", "256.1.1.1",
+                "1.1.1.1,", "1.1.1.1,,::1", "1.1.1.1;echo", "::1,::2,::3,::4")) {
+            assertThrows(invalid, IllegalArgumentException.class, () -> GuestDnsConfiguration.manualPolicy(invalid));
+        }
     }
 
     /** Runs the generated wrapper against a stand-in installer that speaks the contract. */

@@ -8,12 +8,14 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.io.Closeable;
@@ -49,6 +51,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
     private LinuxInstallCatalog.Distribution mDistribution;
     private String mGui;
     private String mName = "";
+    private DnsPicker mDns;
     private String mGpu = "keep";
     private String mFonts = "";
     private String mProtocol = "both";
@@ -239,6 +242,8 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         sectionLabel(R.string.linux_install_name);
         mNameField = field(mName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         mContent.addView(mNameField, cardParams());
+        if (mDns == null) mDns = new DnsPicker("auto");
+        mDns.show();
         if (!mGui.equals("none")) {
             sectionLabel(R.string.linux_install_graphics);
             for (String gpu : mCatalog.gpu()) {
@@ -271,6 +276,58 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
                 mContent.addView(choice(getString(protocolTitle(protocol)), null, protocol.equals(mProtocol), true,
                         () -> { capture(); mProtocol = protocol; showStep(mStep); }), cardParams());
             }
+        }
+    }
+
+    /** The same editor is used for a new environment and a failed preflight. */
+    private final class DnsPicker {
+        private final Spinner mode = mUi.spinner(new String[] {getString(R.string.linux_install_dns_auto),
+                getString(R.string.linux_install_dns_preserve), getString(R.string.linux_install_dns_manual)});
+        private final EditText addresses = field("", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+
+        DnsPicker(String initial) {
+            int index = switch (initial) { case "auto" -> 0; case "preserve" -> 1; default -> 2; };
+            mode.setSelection(index);
+            mode.setMinimumHeight(mUi.dp(48));
+            addresses.setHint(R.string.linux_install_dns_hint);
+            if (index == 2) addresses.setText(initial);
+            addresses.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+            mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    addresses.setVisibility(position == 2 ? View.VISIBLE : View.GONE);
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) { }
+            });
+        }
+
+        void show() {
+            sectionLabel(R.string.linux_install_dns);
+            mContent.addView(mode, cardParams());
+            mContent.addView(addresses, cardParams());
+        }
+
+        String policy() {
+            return switch (mode.getSelectedItemPosition()) {
+                case 0 -> "auto";
+                case 1 -> "preserve";
+                default -> GuestDnsConfiguration.manualPolicy(addresses.getText().toString());
+            };
+        }
+
+        boolean validate() {
+            try {
+                policy();
+                return true;
+            } catch (IllegalArgumentException invalid) {
+                addresses.setError(getString(R.string.linux_install_dns_invalid));
+                addresses.requestFocus();
+                return false;
+            }
+        }
+
+        String summary() {
+            return mode.getSelectedItemPosition() == 2 ? addresses.getText().toString().trim()
+                    : mode.getSelectedItem().toString();
         }
     }
 
@@ -309,6 +366,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
             mNameField.setError(getString(R.string.linux_install_name_invalid));
             return false;
         }
+        if (!mDns.validate()) return false;
         if (!LinuxInstallCatalog.validUser(mUser)) {
             if (mUserField != null) mUserField.setError(getString(R.string.linux_install_user_invalid));
             return false;
@@ -326,6 +384,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
                 NAMES.getOrDefault(mDistribution.id(), mDistribution.id()) + " " + mDistribution.version());
         summaryRow(R.string.linux_install_desktop, label(mGui, guiTitle(mGui)));
         summaryRow(R.string.linux_install_name, mName);
+        summaryRow(R.string.linux_install_dns, mDns.summary());
         summaryRow(R.string.linux_install_executor, getString(mBackend == DesktopExecBackend.SHELL
                 ? R.string.linux_install_executor_shell : R.string.linux_install_executor_user));
         if (!mGui.equals("none")) {
@@ -350,21 +409,9 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         mContent.addView(note);
     }
 
-    /** Arguments for a new installation, or for continuing one whose environment already exists. */
-    List<String> arguments(boolean resume) {
-        return arguments(mDistribution, resume, mName, mGui, mGpu, mProtocol, mFonts, mUser, mPackages);
-    }
-
-    /**
-     * ShrootKit arguments for a new installation, or for continuing one whose environment already
-     * exists. New installations take Android's locale and time zone by ShrootKit's own default.
-     */
-    static List<String> arguments(LinuxInstallCatalog.Distribution distribution, boolean resume, String name,
+    static List<String> setupArguments(LinuxInstallCatalog.Distribution distribution,
             String gui, String gpu, String protocol, String fonts, String user, String packages) {
         final var arguments = new ArrayList<String>();
-        if (!resume) { arguments.add("--distro"); arguments.add(distribution.id()); }
-        arguments.add("--name"); arguments.add(name);
-        if (resume) arguments.add("--resume");
         arguments.add("--gui"); arguments.add(gui);
         if (!gui.equals("none")) {
             arguments.add("--gpu"); arguments.add(gpu);
@@ -405,8 +452,10 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
 
     private void start(boolean resume) {
         try {
-            observe(LinuxInstallOperation.start(getApplicationContext(), mExecution, mName, arguments(resume),
-                    mUseAccount ? mUser : ""));
+            var image = resume ? null : new LinuxInstallOperation.Image(mDistribution.id(), mDns.policy());
+            var setup = setupArguments(mDistribution, mGui, mGpu, mProtocol, mFonts, mUser, mPackages);
+            var request = new LinuxInstallOperation.Request(mName, mUseAccount ? mUser : "", setup, image);
+            observe(LinuxInstallOperation.start(getApplicationContext(), mExecution, request));
         } catch (RuntimeException error) { startFailed(error); }
     }
 
@@ -415,6 +464,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
     private void observe(LinuxInstallOperation operation) {
         if (mObserved != null) mObserved.removeListener(this);
         mObserved = operation;
+        mDns = null;
         mBackend = operation.execution.backend;
         operation.addListener(this);
         changed(operation);
@@ -435,7 +485,7 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
             case COMPLETED -> R.string.linux_install_done;
             case CANCELLED -> R.string.linux_install_cancelled;
             case FAILED -> R.string.linux_install_failed;
-        }, operation.name));
+        }, operation.request.name()));
         title.setTextSize(22);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         UiAppearance.text(title, state == LinuxInstallOperation.State.FAILED ? UiColor.DANGER : UiColor.TEXT);
@@ -481,39 +531,28 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
             footerButton(R.string.linux_install_hide, UiColor.TEXT, this::finish);
             return;
         }
-        final List<String> retry = retryArguments(operation);
-        if (state != LinuxInstallOperation.State.COMPLETED && retry != null) {
+        var retry = operation.retryRequest();
+        if (retry != null) {
+            if (retry.image() != null && "preflight".equals(operation.failedStage())) {
+                if (mDns == null) mDns = new DnsPicker(retry.image().dns());
+                mDns.show();
+            }
             footerButton(R.string.linux_install_retry, UiColor.ACCENT, () -> retry(operation, retry));
         }
-        footerButton(R.string.linux_install_new, UiColor.TEXT, () -> { mObserved.removeListener(this); mObserved = null; loadCatalog(); });
+        footerButton(R.string.linux_install_new, UiColor.TEXT, () -> {
+            mObserved.removeListener(this);
+            mObserved = null;
+            mDns = null;
+            loadCatalog();
+        });
         footerButton(R.string.action_close, UiColor.TEXT, this::finish);
     }
 
-    /**
-     * What Retry runs: {@code --resume} only where ShrootKit reported {@code resume=yes}, and the same
-     * request again only where it reported that it published no environment. Otherwise a new request
-     * goes through the wizard, which checks the name first.
-     */
-    static List<String> retryArguments(LinuxInstallOperation operation) {
-        if (operation.state() != LinuxInstallOperation.State.FAILED) return null;
-        final var arguments = new ArrayList<>(operation.arguments);
-        if (operation.resumable()) {
-            if (!arguments.contains("--resume")) {
-                final int distro = arguments.indexOf("--distro");
-                if (distro >= 0) { arguments.remove(distro + 1); arguments.remove(distro); }
-                arguments.add("--resume");
-            }
-            return arguments;
-        }
-        // A run stopped from here, or one whose record is missing, has not established either.
-        return operation.retained() == LinuxInstallOperation.Retained.NO && !operation.cancelRequested()
-                ? arguments : null;
-    }
-
-    private void retry(LinuxInstallOperation operation, List<String> arguments) {
+    private void retry(LinuxInstallOperation operation, LinuxInstallOperation.Request request) {
+        if (mDns != null && !mDns.validate()) return;
         try {
-            observe(LinuxInstallOperation.start(getApplicationContext(), operation.execution, operation.name, arguments,
-                    operation.defaultUser));
+            observe(LinuxInstallOperation.start(getApplicationContext(), operation.execution,
+                    mDns == null ? request : request.withDns(mDns.policy())));
         } catch (RuntimeException error) {
             UiDialogs.builder(this).setMessage(ShellAccess.usefulMessage(error))
                     .setPositiveButton(R.string.action_close, null).show();

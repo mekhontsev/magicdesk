@@ -1345,6 +1345,11 @@
     <string name="linux_install_settings">Einstellungen</string>
     <string name="linux_install_settings_detail">Die Standardwerte passen für die meisten. Alles lässt sich später in Linux ändern.</string>
     <string name="linux_install_name">Name der Umgebung</string>
+    <string name="linux_install_dns_auto">Aktuelles Netzwerk</string>
+    <string name="linux_install_dns_preserve">DNS des Images beibehalten</string>
+    <string name="linux_install_dns_manual">Manuell</string>
+    <string name="linux_install_dns_hint">IP-Adressen mit Kommas trennen</string>
+    <string name="linux_install_dns_invalid">Gib 1 bis 3 IPv4- oder IPv6-Adressen durch Kommas getrennt ein.</string>
     <string name="linux_install_name_invalid">Bis zu 64 Buchstaben, Ziffern, Punkte, Binde- oder Unterstriche; Beginn mit Buchstabe oder Ziffer.</string>
     <string name="linux_install_graphics">Grafik</string>
     <string name="linux_install_gpu_software">Software-Rendering</string>
@@ -1375,7 +1380,7 @@
     <string name="linux_install_summary_note">Die Installation lädt das System von der offiziellen Quelle und kann wenige Minuten bis über eine Stunde dauern. Du kannst dieses Fenster schließen; die Installation läuft weiter, solange MagicDesk läuft.</string>
     <string name="linux_install_checking">Vorhandene Umgebungen werden geprüft…</string>
     <string name="linux_install_exists_title">Umgebung existiert bereits</string>
-    <string name="linux_install_exists">%1$s ist bereits installiert. Mit dieser Auswahl weiter einrichten? Deine Dateien bleiben erhalten.</string>
+    <string name="linux_install_exists">%1$s ist bereits installiert. Einrichtung fortsetzen? Dateien und DNS-Einstellungen bleiben erhalten.</string>
     <string name="linux_install_continue_existing">Einrichtung fortsetzen</string>
     <string name="linux_install_running">%1$s wird installiert</string>
     <string name="linux_install_running_detail">Du kannst dieses Fenster schließen. Die Installation läuft weiter, solange MagicDesk läuft.</string>

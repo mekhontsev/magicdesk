@@ -29,9 +29,35 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
 
     final CommandExecution execution;
     private final android.content.Context mContext;
-    final String name;
-    final String defaultUser;
-    final List<String> arguments;
+    /** Distribution and resolver are selected together, only when creating the image. */
+    record Image(String distribution, String dns) { }
+
+    record Request(String name, String defaultUser, List<String> setup, Image image) {
+        Request {
+            defaultUser = GuestSessionOptions.account(defaultUser);
+            setup = List.copyOf(setup);
+        }
+
+        List<String> arguments() {
+            var args = new ArrayList<>(List.of("--name", name));
+            if (image == null) args.add("--resume");
+            else args.addAll(List.of("--distro", image.distribution(), "--dns", image.dns()));
+            args.addAll(setup);
+            return args;
+        }
+
+        Request retry(Event result) {
+            if (result == null || result.outcome() != Outcome.FAILED) return null;
+            if (result.resume()) return new Request(name, defaultUser, setup, null);
+            return result.retained() == Retained.NO ? this : null;
+        }
+
+        Request withDns(String dns) {
+            return new Request(name, defaultUser, setup, new Image(image.distribution(), dns));
+        }
+    }
+
+    final Request request;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final CopyOnWriteArrayList<Listener> mListeners = new CopyOnWriteArrayList<>();
     private final ByteArrayOutputStream mLine = new ByteArrayOutputStream();
@@ -47,27 +73,24 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
     private boolean mNotifyPosted;
     private boolean mProgressChanged;
 
-    private LinuxInstallOperation(android.content.Context context, CommandExecution execution, String name,
-            List<String> arguments, String defaultUser) {
+    private LinuxInstallOperation(android.content.Context context, CommandExecution execution, Request request) {
         mContext = context.getApplicationContext();
         this.execution = execution;
-        this.name = name;
-        this.defaultUser = GuestSessionOptions.account(defaultUser);
-        this.arguments = List.copyOf(arguments);
+        this.request = request;
     }
 
     static synchronized LinuxInstallOperation current() { return sCurrent; }
 
     /** Runs the executor's downloaded ShrootKit; the previous finished operation, if any, is replaced. */
     static synchronized LinuxInstallOperation start(android.content.Context context, CommandExecution execution,
-            String name, List<String> arguments, String defaultUser) {
+            Request request) {
         if (sCurrent != null && sCurrent.state() == State.RUNNING) {
             throw new IllegalStateException("A Linux installation is already running");
         }
         if (execution.backend == DesktopExecBackend.TERMUX) throw new IllegalArgumentException("Shroot requires User or Shell");
-        final var operation = new LinuxInstallOperation(context, execution, name, arguments, defaultUser);
+        final var operation = new LinuxInstallOperation(context, execution, request);
         final String command = command(execution.shell(),
-                LinuxInstallCatalog.installer(execution), arguments);
+                LinuxInstallCatalog.installer(execution), request.arguments());
         final Closeable run = execution.start(command, "", null, operation,
                 (result, error) -> operation.finish(result == null ? -1 : result.exitCode(),
                         error == null ? "" : ShellAccess.usefulMessage(error)));
@@ -97,14 +120,14 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
             if (mState != State.RUNNING) return;
             flushLine(mLine);
             flushLine(mLogLine);
-            select = !defaultUser.isEmpty() && outcome(mCancelRequested, mResult, exitCode, error) == State.COMPLETED;
+            select = !request.defaultUser().isEmpty() && outcome(mCancelRequested, mResult, exitCode, error) == State.COMPLETED;
         }
         // Resolve the installed store, not its reusable name. No guest launch or shell on the UI thread.
         GuestSessionSettings settings = null;
         String warning = "";
         if (select) {
             try {
-                var store = GuestEnvironment.absolute(GuestEnvironmentOperations.read(execution, "", "path", name),
+                var store = GuestEnvironment.absolute(GuestEnvironmentOperations.read(execution, "", "path", request.name()),
                         "environment store");
                 settings = GuestLaunchSettings.sessions(mContext, execution, store);
             } catch (IOException | RuntimeException e) {
@@ -117,7 +140,7 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
             mError = error;
             mState = outcome(mCancelRequested, mResult, exitCode, error);
             if (mState == State.COMPLETED) {
-                if (settings != null) settings.selectUser(defaultUser);
+                if (settings != null) settings.selectUser(request.defaultUser());
                 mError = warning;
             }
             mRun = null;
@@ -244,11 +267,10 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
     synchronized List<String> stages() { return List.copyOf(mStages); }
     synchronized String currentStage() { return mStages.isEmpty() ? "" : mStages.get(mStages.size() - 1); }
     synchronized String failedStage() { return mResult == null ? "" : mResult.failedStage(); }
-    synchronized Retained retained() { return mResult == null ? Retained.UNKNOWN : mResult.retained(); }
-    /** ShrootKit offers {@code --resume} only for {@code resume=yes}, not merely because the environment exists. */
-    synchronized boolean resumable() { return mResult != null && mResult.resume(); }
     synchronized boolean hasResult() { return mResult != null; }
-    synchronized boolean cancelRequested() { return mCancelRequested; }
+    synchronized Request retryRequest() {
+        return mState == State.FAILED && !mCancelRequested ? request.retry(mResult) : null;
+    }
     synchronized int exitCode() { return mExitCode; }
     synchronized String error() { return mError; }
     synchronized String log() { return mLog.toString(); }
