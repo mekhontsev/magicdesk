@@ -127,6 +127,20 @@ public final class DesktopPresentationLauncherTest {
                 """);
     }
 
+    @Test public void composedSessionKeepsDesktopPlacementWithoutSystemFreeform() throws Exception {
+        verify("""
+                source(7, 160);
+                BuiltInWindowRegistry.windows.add(7);
+                var automatic = DesktopEngine.resolveToolTarget("auto", -1);
+                var session = new Fixture().destination();
+                check(automatic.desktop && automatic.displayId == 7, "automation did not find the desktop");
+                check(session.desktop && session.displayId == 7, "launch downgraded to ordinary activity");
+                check(!DesktopEngine.resolveToolTarget("display", 7).desktop, "independent launch captured");
+                DesktopRuntimeBridge.active.add(4);
+                check(DesktopEngine.workspaceIds().equals(Set.of(4, 7)), "one engine hid the other");
+                """);
+    }
+
     @Test public void portableUsesTheChosenOwnerAndDoesNotBorrowOtherDesktops() throws Exception {
         verify("""
                 var context = new Context();
@@ -169,7 +183,7 @@ public final class DesktopPresentationLauncherTest {
     }
 
     private static void verify(String body) throws Exception {
-        RuntimeSourceFixture.verify("""
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
                 static class Context {
                     static final int MODE_PRIVATE = 0;
                     Map<String,Boolean> choices = new HashMap<>();
@@ -185,15 +199,23 @@ public final class DesktopPresentationLauncherTest {
                 static class Build { static class VERSION { static int SDK_INT = 35; } }
                 static class BuiltInWindowRegistry {
                     static Set<Integer> windows = new HashSet<>();
+                    record Workspace(DesktopDisplayInfo output) {}
+                    static List<Workspace> composedWorkspaces() {
+                        return windows.stream().map(DesktopDisplayCatalog.displays::get).map(Workspace::new).toList();
+                    }
                     static Object composed(int id, String key) { return windows.contains(id) ? id : null; }
                 }
-                static class ToolLaunchTarget { static int display(int id) { return id; } }
+                final Fixture mActivity = this;
+                int getCurrentDisplayId() { return 7; }
+                Object composedWindows() { return BuiltInWindowRegistry.composed(getCurrentDisplayId(), null); }
+                """ + RuntimeSourceFixture.methods("DesktopSessionLaunchContext", "destination") + """
                 static class ToolApplications {
                     static int display;
                     static BuiltInWindowLauncher.Callback opened;
                     static String intent(Context context, String name) { return name; }
-                    static void open(Context c, String name, int id, String key, BuiltInWindowLauncher.Callback callback) {
-                        display = id; opened = callback;
+                    static void open(Context c, String name, ToolLaunchTarget target, String key, BuiltInWindowLauncher.Callback callback) {
+                        check(!target.desktop, "host launched inside desktop");
+                        display = target.displayId; opened = callback;
                     }
                 }
                 static class Handler { Handler(Object looper) {} void post(Runnable r) { r.run(); } }
@@ -222,6 +244,7 @@ public final class DesktopPresentationLauncherTest {
                 static class DesktopRuntimeBridge {
                     static Set<Integer> active = new HashSet<>();
                     static boolean hasWorkspace(int id) { return active.contains(id); }
+                    static Set<Integer> workspaceDisplayIds() { return Set.copyOf(active); }
                 }
                 static class Task {
                     int displayId; boolean managed;
@@ -329,6 +352,6 @@ public final class DesktopPresentationLauncherTest {
                     DesktopDisplayCatalog.displays.put(3, output);
                 """ + body + "\n}\nstatic "
                 + RuntimeSourceFixture.nestedClass("DesktopPresentationLauncher", "DesktopPresentationLauncher")
-                + RuntimeSourceFixture.nestedClass("DesktopEngine", "DesktopEngine"));
+                + RuntimeSourceFixture.nestedClass("DesktopEngine", "DesktopEngine"), "ToolLaunchTarget");
     }
 }

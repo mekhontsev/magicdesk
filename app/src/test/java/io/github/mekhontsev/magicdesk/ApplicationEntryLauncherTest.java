@@ -3,34 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class ApplicationEntryLauncherTest {
-    @Test public void composedSessionKeepsDesktopPlacementWithoutSystemFreeform() throws Exception {
-        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
-                final Fixture mActivity = this;
-                int getCurrentDisplayId() { return 7; }
-                Object composedWindows() { return this; }
-                static class BuiltInWindowRegistry {
-                    static Object composed(int id, String uniqueId) { return id == 7 ? new Object() : null; }
-                    static List<Fixture> composedWorkspaces() { return List.of(new Fixture()); }
-                }
-                final Fixture output = this;
-                final int id = 7;
-                static class DesktopRuntimeBridge {
-                    static boolean hasWorkspace(int id) { return false; }
-                    static Set<Integer> workspaceDisplayIds() { return Set.of(); }
-                }
-                static class DesktopEngine {
-                """ + RuntimeSourceFixture.methods("DesktopEngine", "has", "workspaceIds", "resolveToolTarget")
-                + "}" + RuntimeSourceFixture.methods("DesktopSessionLaunchContext", "destination") + """
-                public static void verify() {
-                    var automatic = DesktopEngine.resolveToolTarget("auto", -1);
-                    var session = new Fixture().destination();
-                    check(automatic.desktop && automatic.displayId == 7, "automation did not find the desktop");
-                    check(session.desktop && session.displayId == 7, "launch downgraded to ordinary activity");
-                    check(!DesktopEngine.resolveToolTarget("display", 7).desktop, "independent launch captured");
-                }
-                """, "ToolLaunchTarget");
-    }
-
     @Test public void independentCallerSurvivesUntilWindowHandoffAndReceivesAsyncFailure() throws Exception {
         RuntimeSourceFixture.verify("""
                 interface BooleanSupplier extends java.util.function.BooleanSupplier { }
