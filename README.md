@@ -99,8 +99,9 @@ Available from Android 11. Each window uses a private virtual display.
 Moving an existing single-instance task requires confirmation. Closing the
 window returns a borrowed task to its original display; minimizing keeps
 the task. This mode needs the privileged
-service and firmware support for virtual displays and input. It cannot force
-an app to support secondary displays. Keyboard shortcuts work on events
+service and firmware support for virtual displays and input. Some apps reject
+secondary displays or show [protected screens](docs/getting-started.md#windowed-desktop)
+as black. Keyboard shortcuts work on events
 Android delivers to the host. Native task areas, saved WMShell layouts and
 cross-display window moves remain features of managed Desktop.
 

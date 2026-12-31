@@ -527,7 +527,11 @@ transfer to bring it into a window. Closing the window returns a borrowed
 task to the original display when available.
 
 Each window uses a private virtual display. Some apps or firmware may
-reject secondary displays. Keyboard combinations reserved by Android may
+reject secondary displays. If only one page turns black, the app may protect
+that screen. Fullscreen keeps the app on the same virtual display. Go back
+or close the window and open the app directly on the phone.
+
+Keyboard combinations reserved by Android may
 not reach the app. Use **Open tasks** if Alt+Tab switches system tasks.
 
 ## Prepare And Start Desktop

@@ -342,8 +342,11 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
   require root. Secure display creation does not guarantee DRM service policy,
   HDCP compatibility or playback on a particular receiver. Protected Viewer
   surfaces may be black in screenshots and recordings. `TRUSTED` and `SECURE`
-  are independent Android properties. [Android windows inside Linux](graphics.md#android-windows-in-linux)
-  use a non-secure display and cannot show protected content.
+  are independent Android properties.
+- [Windowed desktop](getting-started.md#windowed-desktop) and
+  [Android windows inside Linux](graphics.md#android-windows-in-linux) use
+  private, non-secure displays. Android hides surfaces marked `FLAG_SECURE`
+  even if the outer display has **Protected content** enabled.
 - A display without Android's `TRUSTED` flag cannot directly host MagicDesk's
   organizer task areas. On public external outputs, **System** therefore
   uses a trusted portable workspace automatically. **MagicDesk** uses ordinary
