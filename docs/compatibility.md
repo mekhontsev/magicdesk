@@ -42,6 +42,32 @@ synchronization still require remote-device verification.
 The [Honor vendor audit](honor-vendor-audit.md) records interface ownership,
 resize-animation limitations and the scope of available evidence.
 
+On Xiaomi firmware exposing both the freeform stack in `TaskInfo` and the
+corresponding transaction writer, MagicDesk uses the visible footprint of
+ordinary floating windows. It does not treat a pinned or mini window as a
+normal task. On a Redmi Pad Pro 5G running Android 16, an explicit resize to
+1280 x 800 at 320 dpi produced a matching window frame, input bounds and
+640 x 400 dp of application space. This does not lift firmware limits on the
+number or stacking of floating windows. A launch outside a managed desktop
+can still receive the system's initial placement. The same **Firmware window
+geometry** preference applies to both adapters. It is shown when the connected
+command service detects the complete interface.
+
+On the [tested Redmi Pad Pro 5G](#tested-firmware), use
+**Desktop > [MagicDesk](getting-started.md#windowed-desktop)** for a
+multi-window workspace. Its frames do not use Xiaomi's floating window stack.
+HyperOS can still show its three-dot menu inside a client. On a simulated
+display, half- and quarter-window arrangements and restore matched the
+requested bounds in both engines. This covers MagicDesk's arrangement
+commands, not Xiaomi's caption gestures.
+
+**System** desktop is not qualified on this firmware. With Xiaomi desktop mode off, the built-in
+display allowed two normal floating windows. Opening a third displaced the
+oldest. On a simulated display, floating windows could remain above a focused
+fullscreen task, and launching a floating window could bring HOME to the
+foreground on the built-in display. The geometry adapter does not change
+launcher policy or override the system's stacking limits.
+
 The selected driver owns firmware-specific windowing properties, projection
 state and output modes, cursor observation, optional
 application entry points, and compatibility probes. Missing vendor interfaces
@@ -280,6 +306,7 @@ and monitor waits are rejected by repository tests.
 
 | Device | Firmware build | Support | Confirmed scope | Known limitations |
 | --- | --- | --- | --- | --- |
+| Redmi Pad Pro 5G (`24074RPD2G`) | HyperOS `OS3.0.306.0.WFSRUXM`, Android 16 / API 36 | Maintainer-verified Windowed desktop | Shizuku UID 2000, Windowed desktop self-tests on the built-in and simulated displays, explicit native freeform resize | System desktop has stacking and HOME limitations. Physical external displays and peripherals were not tested. |
 | RedMagic 11 Pro (`NX809J`, EEA) | `20260204.221845` | Maintainer-verified | Wired and Miracast desktops, windows, physical and phone-side input, display modes, recording, hardware controls, and task recovery | The optional XR hot-plug kernel fix remains device and kernel specific |
 | OnePlus 5 (`ONEPLUS A5000`) | LineageOS 22.2, Android 15 / API 35, `2ed70c6518` | Maintainer-verified | Phone and simulated desktops, Miracast, freeform and explicit fullscreen, focus, Alt+Tab, physical mouse/keyboard and layout switching, HOME/task/display cleanup, and remote MCP including APK updates | Application-requested immersive fullscreen remains unavailable (`WINDOW-015`); native caption snap is not part of this firmware's self-test scenario |
 | Samsung Galaxy A52s (`SM-A528B`) | Android 14 / API 34, `A528BXXSBGYI3` | Maintainer-verified shared services | Shizuku UID 2000, network MCP, headless shell, display screenshots, UI actions, APK updates, Miracast touchpad, independent freeform windows and Debian Xfce over X11 | Desktop requires API 35. Android's global pointer target must match the output; IME fallback can be overridden by system policy without disabling input |

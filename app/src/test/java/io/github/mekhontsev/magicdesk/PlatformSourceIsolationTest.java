@@ -24,6 +24,8 @@ public final class PlatformSourceIsolationTest {
             "hnTaskInfoEx", "mFreeformScale", "getHnWindowContainerTransactionEx", "\"setFreeformScale\"");
     private static final List<String> SOC_IDS = List.of(
             "vendor.qti.hardware.display.config", "vendor.qti_display_config");
+    private static final List<String> XIAOMI_IDS = List.of(
+            "miuiFreeFormStackInfo", "setMiuiFreeformInfoChange", "setMiuiFreeformScale", "miui.app.");
 
     @Test public void productionSourcesRespectPlatformAndSocBoundaries() throws IOException {
         var violations = new ArrayList<String>();
@@ -39,6 +41,8 @@ public final class PlatformSourceIsolationTest {
                     reject(path, body, NUBIA_IDS, violations);
                 if (!path.startsWith(PLATFORM.directory + "honor/"))
                     reject(path, body, HONOR_IDS, violations);
+                if (!path.startsWith(PLATFORM.directory + "xiaomi/"))
+                    reject(path, body, XIAOMI_IDS, violations);
                 if (!path.startsWith(SOC.directory))
                     reject(path, body, SOC_IDS, violations);
                 if (path.startsWith(PLATFORM.directory))

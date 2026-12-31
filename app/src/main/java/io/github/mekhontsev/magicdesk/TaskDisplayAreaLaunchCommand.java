@@ -1115,7 +1115,7 @@ public final class TaskDisplayAreaLaunchCommand {
         HiddenTaskApi.moveTaskToFront(service, taskId, options.toBundle());
     }
 
-    private static ActivityOptions existingTaskOptions(
+    static ActivityOptions existingTaskOptions(
             final int displayId,
             final int windowingMode,
             final Rect bounds,

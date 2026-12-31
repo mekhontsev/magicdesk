@@ -243,9 +243,10 @@ isolated behind these boundaries.
   vendor or shell path may still host MagicDesk on display 0 when it is false.
   The actual phone-desktop behavior is verified by the same self-test used for
   other display targets.
-- Implementations live in `platform.android`, `platform.nubia` and `platform.honor`. Shared
-  runtime code does not import these implementations; `PlatformDrivers` is the
-  single composition point. ZTE-branded devices are not assumed to expose
+- Implementations live in `platform.android`, `platform.nubia`, `platform.honor` and
+  `platform.xiaomi`. Shared runtime code does not import these implementations;
+  `PlatformDrivers` is the single composition point. ZTE-branded devices
+  are not assumed to expose
   Nubia services and use the standard Android driver unless a dedicated,
   verified platform implementation is added.
 - `FrameworkWindowGeometry` is the coordinate boundary for explicit task
@@ -255,23 +256,35 @@ isolated behind these boundaries.
   physical dimensions. Persistence, parking, snap and observation consume the
   same normalized snapshots. Rollback retains the captured logical size and
   scale, not a size converted using the destination's scale.
+  Converting a requested footprint back to logical pixels preserves the exact
+  display size when representable. If neither adjacent logical size maps to
+  that edge, the result covers the requested area rather than clipping it.
   The Honor extension passively reads `TaskInfo.hnTaskInfoEx.mFreeformScale`
   and appends scale through the firmware WCT extension. Explicit geometry also
   marks its bounds as caller-calculated in that same transaction, preventing
   the firmware's configuration-change calculation from substituting a default
   rectangle. Both extension methods must be available before writing.
+  The Xiaomi extension reads the matching normal, unpinned stack in
+  `TaskInfo.miuiFreeFormStackInfo`. It requires the paired WCT freeform change;
+  generic WCT scale is not a substitute. Its normal placement uses unit scale
+  to resize client content. If the requested rectangle already equals the
+  logical one, a scale-only change can leave the surface unchanged. In that case
+  it retains the scale and changes the logical dimensions instead.
   Bounds-only placement retains WMShell's `CHANGE` surface lifecycle; scale and
   bounds remain in one transaction. The framework transition barrier precedes
   capture of the current scale, including single-window placement.
-  It owns no task
-  organizer, input route, HOME role, surface observer or system property.
+  The adapter owns no task organizer, input route, HOME role, surface observer
+  or system property.
   A fresh freeform transition may assign its scale only when it completes;
   an explicit placement then finalizes its requested footprint once and verifies
   the result. There is no continuous geometry-repair loop. Ordinary launches
   without a confirmed task token remain dispatch-only and can use the firmware's
   initial geometry; subsequent explicit placement uses the same adapter.
   The startup preference is propagated to the privileged service and inherited
-  by command helpers. Standard Android's unscaled resize path is unchanged.
+  by command helpers. The verified service returns its scale policy in the
+  same handshake: framework members visible to the executor need not be visible
+  to the UI process. A disconnect invalidates that observation. Standard
+  Android's unscaled resize path is unchanged.
   Firmware evidence and unresolved animation constraints are maintained in the
   [Honor vendor audit](honor-vendor-audit.md).
 - The [firmware catalog](../app/src/main/assets/compatibility/firmware-profiles.json)

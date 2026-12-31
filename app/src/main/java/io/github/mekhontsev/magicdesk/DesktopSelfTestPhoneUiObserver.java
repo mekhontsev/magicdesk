@@ -105,13 +105,14 @@ final class DesktopSelfTestPhoneUiObserver {
             if (displayId != Display.DEFAULT_DISPLAY) return;
             final boolean fixture = DesktopSelfTestComponents.isFixtureComponent(base)
                     || DesktopSelfTestComponents.isFixtureComponent(top);
-            observePhoneTaskMode(taskId, fixture, mode);
+            boolean chrome = sDisplayId == displayId && hasClass(base, DesktopChromeActivity.class.getName());
+            observePhoneTaskMode(taskId, fixture, mode, chrome);
             if (!visible) return;
             if (hasClass(base, TOUCHPAD_CLASS) || hasClass(top, TOUCHPAD_CLASS)) {
                 anyTouchpadVisible = true;
                 requestedVisible |= requestedTask >= 0 && requestedTask == taskId;
             }
-            fixtureVisible |= fixture && taskId != sAllowedPhoneFixtureTaskId;
+            fixtureVisible |= sDisplayId != displayId && fixture && taskId != sAllowedPhoneFixtureTaskId;
         }
 
         void publish() {
@@ -231,12 +232,12 @@ final class DesktopSelfTestPhoneUiObserver {
     private static synchronized void observePhoneTaskMode(
             final int taskId,
             final boolean fixture,
-            final String windowingMode) {
+            final String windowingMode,
+            final boolean chrome) {
         if (!sActive || fixture || taskId < 0 || windowingMode == null) {
             return;
         }
-        final String violation = PHONE_TASK_MODES.observe(
-                taskId, windowingMode);
+        final String violation = PHONE_TASK_MODES.observe(taskId, windowingMode, chrome);
         if (violation != null) {
             addEvent(violation);
         }
@@ -260,10 +261,14 @@ final class DesktopSelfTestPhoneUiObserver {
         private boolean mBaselineComplete;
         private boolean mViolated;
 
-        String observe(final int taskId, final String windowingMode) {
+        String observe(final int taskId, final String mode, boolean chrome) {
+            // Typed TaskInfo and the activity stack name the same mode differently.
+            String windowingMode = "6".equals(mode) ? "multi-window" : mode;
             final Integer key = Integer.valueOf(taskId);
             final String previous = mModes.put(key, windowingMode);
             if (previous != null && !previous.equals(windowingMode)) {
+                // ShellDesktopChromeHost configures its own newly launched root.
+                if (chrome && "fullscreen".equals(previous) && "multi-window".equals(windowingMode)) return null;
                 mViolated = true;
                 return "phone task " + taskId + " mode "
                         + previous + " -> " + windowingMode;

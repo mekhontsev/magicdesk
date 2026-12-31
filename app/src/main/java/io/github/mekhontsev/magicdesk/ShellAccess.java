@@ -91,6 +91,10 @@ public final class ShellAccess {
         return sSnapshot;
     }
 
+    static PlatformWindowingDriver.ScalePolicy windowScalePolicy() {
+        return SERVICE_CONNECTION.scalePolicy();
+    }
+
     static void addStateListener(final StateListener listener) {
         if (listener == null) {
             return;

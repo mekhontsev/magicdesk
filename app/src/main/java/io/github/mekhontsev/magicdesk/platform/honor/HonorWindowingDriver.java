@@ -3,11 +3,11 @@ package io.github.mekhontsev.magicdesk.platform.honor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import io.github.mekhontsev.magicdesk.PlatformWindowingDriver;
+import io.github.mekhontsev.magicdesk.WindowGeometryExtension;
 import io.github.mekhontsev.magicdesk.TaskWindowGeometry;
 
 /** Passive TaskInfo geometry and transaction-local scale, without system settings. */
-public final class HonorWindowingDriver implements PlatformWindowingDriver {
+public final class HonorWindowingDriver extends WindowGeometryExtension {
     private final Field mTaskExtension;
     private final Field mScale;
     private final String mProbe;
@@ -61,12 +61,14 @@ public final class HonorWindowingDriver implements PlatformWindowingDriver {
                 transactionClass, tokenClass);
     }
 
-    boolean canReadTaskScale() { return mScale != null; }
-    @Override public boolean hasScaledWindows() { return mSetScale != null && mUseShellCalculateBounds != null; }
+    @Override public String id() { return "honor"; }
+    @Override public String name() { return "Honor window geometry"; }
+    @Override protected boolean canReadTaskScale() { return mScale != null; }
+    @Override public ScalePolicy scalePolicy() {
+        return mSetScale != null && mUseShellCalculateBounds != null ? ScalePolicy.RETAIN : ScalePolicy.NONE;
+    }
 
     @Override public FreeformMultiplicity freeformMultiplicity() { return mMultiplicity; }
-
-    @Override public boolean hasNativeScaleCommit() { return hasScaledWindows(); }
 
     @Override public TaskScalePeer taskScalePeer(int taskId) throws ReflectiveOperationException {
         try {
@@ -146,8 +148,4 @@ public final class HonorWindowingDriver implements PlatformWindowingDriver {
                 + ", scalePeer=" + mPeerProbe + ", freeformMultiplicity=" + (mMultiplicity != null);
     }
 
-    @Override public String restrictionsPropertyKey() { return null; }
-    @Override public String roundedCornersPropertyKey() { return null; }
-    @Override public boolean configure(boolean restrictions, boolean corners) { return false; }
-    @Override public void restoreDefaults() { }
 }

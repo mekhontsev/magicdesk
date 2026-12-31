@@ -5,6 +5,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class FrameworkWindowGeometryTest {
+    @Test public void unitPlacementPreservesExactRollbackAndAvoidsScaleOnlyCommit() throws Exception {
+        verify("""
+                driver.unit = true;
+                Task task = new Task(); task.scale = .5687943f;
+                task.bounds = new Rect(353,153,2233,1563);
+                var saved = FrameworkWindowGeometry.capture(task);
+                check(saved.displayBounds().right == 1422 && saved.displayBounds().bottom == 955,
+                        "wrong footprint");
+                var plan = FrameworkWindowGeometry.plan(task, new Rect(640,400,1920,1200));
+                check(plan.scale == 1 && plan.logicalBounds.right == 1920, "contents should fit");
+                check(saved.scale == task.scale && saved.logicalBounds.right == 2233, "rollback rescaled");
+                var same = FrameworkWindowGeometry.plan(task, task.bounds);
+                check(same.scale == task.scale && same.logicalBounds.right != 2233, "scale-only commit");
+                """);
+    }
+
     @Test public void readableScaleWithoutGeometryWriterUsesAndroidBoundsThroughout() throws Exception {
         verify("""
                 Task task = new Task(); task.scale = .5f;
@@ -116,17 +132,34 @@ public final class FrameworkWindowGeometryTest {
                 check(barriers == 1 && samples == 1 && resizes == 1 && checks == 1, "unexpected placement loop");
                 observed.bounds = requested;
                 FrameworkWindowGeometry.finishPlacement(new Object(), 7, 42, requested);
-                check(resizes == 1 && checks == 2, "matching geometry was rewritten");
+                check(samples == 2 && resizes == 1 && checks == 1, "matching geometry was queried again");
                 observed.windowScale = Float.NaN;
                 try { FrameworkWindowGeometry.finishPlacement(new Object(),7,42,requested);
                     throw new AssertionError("unknown geometry accepted"); }
                 catch (IllegalStateException expected) { }
-                check(resizes == 1 && checks == 2, "unknown geometry submitted");
+                check(resizes == 1 && checks == 1, "unknown geometry submitted");
                 observed.windowScale = .5f; observed.bounds = new Rect(0,0,400,300); reject = true;
                 try { FrameworkWindowGeometry.finishPlacement(new Object(),7,42,requested);
                     throw new AssertionError("failed resize acknowledged"); }
                 catch (IllegalStateException expected) { }
-                check(resizes == 2 && checks == 2, "failed resize replayed");
+                check(resizes == 2 && checks == 1, "failed resize replayed");
+                """);
+    }
+
+    @Test public void verificationUsesCommittedBoundsUnlessAChangeIsPending() throws Exception {
+        verify("""
+                Rect requested = new Rect(0,0,800,600);
+                observed = new FrameworkTaskSnapshot(); observed.windowScale = 1f;
+                observed.bounds = new Rect(0,0,850,650);
+                FrameworkWindowGeometry.finishPlacement(new Object(),7,42,requested);
+                check(samples == 1 && checks == 0 && resizes == 0, "system minimum queried twice");
+                observed.bounds = new Rect(0,0,799,600);
+                FrameworkWindowGeometry.finishPlacement(new Object(),7,42,requested);
+                check(samples == 2 && checks == 1 && resizes == 0, "premature unit-scale success");
+                observed.bounds = new Rect(0,0,850,650);
+                driver.unit = true; observed.windowScale = .5f;
+                FrameworkWindowGeometry.finishPlacement(new Object(),7,42,requested);
+                check(samples == 3 && checks == 2 && resizes == 1, "missed reflow or post-resize check");
                 """);
     }
 
@@ -153,6 +186,10 @@ public final class FrameworkWindowGeometryTest {
                     int left, top, right, bottom;
                     Rect() { }
                     Rect(int l,int t,int r,int b) { left=l; top=t; right=r; bottom=b; }
+                    public boolean equals(Object other) {
+                        return other instanceof Rect r && left==r.left && top==r.top && right==r.right && bottom==r.bottom;
+                    }
+                    public int hashCode(){return java.util.Objects.hash(left,top,right,bottom);}
                 }
                 static class Task { int mode=5; float scale=1; Rect bounds=new Rect(); }
                 static class HiddenTaskApi {
@@ -160,7 +197,8 @@ public final class FrameworkWindowGeometryTest {
                     static Rect readBounds(Object task) { return ((Task)task).bounds; }
                 }
                 static class Driver {
-                    boolean scaled=true; Object transaction, token; float scale;
+                    boolean scaled=true, unit; Object transaction, token; float scale;
+                    boolean prefersUnitScale(){return unit;}
                     boolean hasScaledWindows() { return scaled; }
                     float taskScale(Object task) { return ((Task)task).scale; }
                     void prepareTaskGeometry(Object tx,Object target,float value) {
@@ -192,9 +230,7 @@ public final class FrameworkWindowGeometryTest {
                     static FrameworkTaskSnapshot findTask(Object service,int display,int task) { samples++; return observed; }
                 }
                 static class TaskDisplayAreaLaunchCommand {
-                    static boolean satisfiesRequestedBounds(Rect a,Rect b) {
-                        return a.left==b.left && a.top==b.top && a.right==b.right && a.bottom==b.bottom;
-                    }
+                """ + RuntimeSourceFixture.methods("TaskDisplayAreaLaunchCommand", "satisfiesRequestedBounds") + """
                     static void waitForTaskFreeformBounds(Object service,int display,int task,Rect bounds) { checks++; }
                 }
                 static class TaskWindowingCommand {

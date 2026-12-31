@@ -33,6 +33,30 @@ public final class TaskWindowGeometryTest {
         }
     }
 
+    @Test public void scaledRestoreDoesNotGrowByOnePixelOrDriftAcrossCycles() {
+        Rect bounds = rect(998, 91, 1843, 853);
+        for (int i = 0; i < 8; i++) {
+            Rect logical = TaskWindowGeometry.logicalBounds(bounds, .8856533f);
+            bounds = TaskWindowGeometry.displayBounds(logical, .8856533f);
+            assertRect(bounds, 998, 91, 1843, 853);
+        }
+    }
+
+    @Test public void inverseIsExactWhenRepresentableAndNeverUndershoots() {
+        for (float scale : new float[] {.4114f, .5576389f, .8856533f, .99999f, 1f, 1.25f, 2f}) {
+            for (int size = 1; size <= 4096; size++) {
+                var bounds = rect(-30, 42, size - 30, size + 42);
+                var logical = TaskWindowGeometry.logicalBounds(bounds, scale);
+                var display = TaskWindowGeometry.displayBounds(logical, scale);
+                long nearest = Math.round(size / (double) scale);
+                int expected = Math.round(nearest * (double) scale) == size ? size
+                        : (int) Math.round(Math.ceil(size / (double) scale) * scale);
+                assertRect(display, -30, 42, expected - 30, expected + 42);
+                assertTrue(display.right >= bounds.right && display.bottom >= bounds.bottom);
+            }
+        }
+    }
+
     @Test public void offscreenOriginsAreNotMultiplied() {
         assertRect(TaskWindowGeometry.displayBounds(rect(-400, 30, 800, 870), .5f),
                 -400, 30, 200, 450);

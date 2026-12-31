@@ -114,6 +114,7 @@ final class SettingsView {
     private Switch mChildProcessRestrictions;
     private TextView mChildProcessStatus;
     private Switch mProjectionDesktopOption;
+    private LinearLayout mWindowGeometryGroup;
     private Switch mWindowGeometry;
     private TextView mWindowGeometryStatus;
     private final PlatformProjectionDriver.DesktopOption mProjectionOption =
@@ -289,16 +290,9 @@ final class SettingsView {
             });
         }
 
-        if (PlatformDrivers.current().windowing().hasScaledWindows()) {
-            mWindowGeometryStatus = new TextView(mActivity);
-            UiAppearance.text(mWindowGeometryStatus, UiColor.MUTED);
-            mWindowGeometryStatus.setTextSize(12);
-            mWindowGeometryStatus.setText(R.string.access_restart_required);
-            mWindowGeometry = addSwitch(content, R.string.settings_window_geometry, mWindowGeometryStatus);
-            mWindowGeometry.setOnCheckedChangeListener((button, checked) -> {
-                if (!mRendering) mActions.setWindowGeometry(checked);
-            });
-        }
+        mWindowGeometryGroup = new LinearLayout(mActivity);
+        mWindowGeometryGroup.setOrientation(LinearLayout.VERTICAL);
+        content.addView(mWindowGeometryGroup);
         if (mProjectionOption != null) {
             mProjectionDesktopOption = addSwitch(content, mProjectionOption.titleResource());
             mProjectionDesktopOption.setOnCheckedChangeListener((button, checked) -> {
@@ -512,11 +506,7 @@ final class SettingsView {
                 ? R.string.control_desktop_title : R.string.settings_home_start_menu);
         mRequestHomeRole.setEnabled(mDesktopSettingsAvailable && !launcherRegistered);
         mKeyboardOnAppDisplay.setEnabled(settings != null);
-        if (mWindowGeometry != null) {
-            boolean configured = WindowGeometrySettings.enabled(mActivity);
-            mWindowGeometry.setChecked(configured);
-            mWindowGeometryStatus.setVisibility(configured == FrameworkWindowGeometry.enabled() ? View.GONE : View.VISIBLE);
-        }
+        renderWindowGeometry();
         if (mProjectionDesktopOption != null) {
             mProjectionDesktopOption.setChecked(mProjectionOption.isEnabled());
             mProjectionDesktopOption.setEnabled(mDesktopSettingsAvailable);
@@ -700,6 +690,25 @@ final class SettingsView {
         note.setPadding(dp(8), dp(4), dp(8), dp(6));
         parent.addView(note);
         return note;
+    }
+
+    private void renderWindowGeometry() {
+        boolean available = ShellAccess.windowScalePolicy() != PlatformWindowingDriver.ScalePolicy.NONE;
+        mWindowGeometryGroup.setVisibility(available ? View.VISIBLE : View.GONE);
+        if (!available) return;
+        if (mWindowGeometry == null) {
+            mWindowGeometryStatus = new TextView(mActivity);
+            UiAppearance.text(mWindowGeometryStatus, UiColor.MUTED);
+            mWindowGeometryStatus.setTextSize(12);
+            mWindowGeometryStatus.setText(R.string.access_restart_required);
+            mWindowGeometry = addSwitch(mWindowGeometryGroup, R.string.settings_window_geometry, mWindowGeometryStatus);
+            mWindowGeometry.setOnCheckedChangeListener((button, checked) -> {
+                if (!mRendering) mActions.setWindowGeometry(checked);
+            });
+        }
+        boolean configured = WindowGeometrySettings.enabled(mActivity);
+        mWindowGeometry.setChecked(configured);
+        mWindowGeometryStatus.setVisibility(configured == FrameworkWindowGeometry.enabled() ? View.GONE : View.VISIBLE);
     }
 
     private Switch addSwitch(

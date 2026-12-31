@@ -5,6 +5,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class NativeWindowScaleCorrectionTest {
+    @Test public void nativeRebaseIsDirectionalAndDoesNotCorrectItsOwnResult() throws Exception {
+        verify("""
+            var before = new FrameworkTaskSnapshot(); var after = new FrameworkTaskSnapshot();
+            before.logicalBounds = before.bounds = new Rect(640,400,1920,1200);
+            before.windowScale = 1f;
+            after.logicalBounds = new Rect(640,400,2520,1810);
+            after.windowScale = .4539007f;
+            after.bounds = new Rect(640,400,1493,1040);
+            check(!NativeWindowScaleCorrection.candidate(before, after, false), "ordinary logical resize");
+            check(NativeWindowScaleCorrection.candidate(before, after, true), "release discarded");
+            before.logicalBounds = before.bounds = after.bounds;
+            check(!NativeWindowScaleCorrection.candidate(after, before, true), "correction loop");
+            """);
+    }
+
     @Test public void observerRetainsScaleChangesEvenWhenFootprintIsUnchanged() throws Exception {
         verify("""
             var before = new FrameworkTaskSnapshot(); var after = new FrameworkTaskSnapshot();
@@ -20,11 +35,11 @@ public final class NativeWindowScaleCorrectionTest {
         verify("""
             var before = new FrameworkTaskSnapshot(); var after = new FrameworkTaskSnapshot();
             after.windowScale = .75f; after.bounds = new Rect(10,20,760,620);
-            check(NativeWindowScaleCorrection.candidate(before, after), "scale commit missed");
+            check(NativeWindowScaleCorrection.candidate(before, after, false), "scale commit missed");
             after.logicalBounds = new Rect(50,60,1050,860);
-            check(NativeWindowScaleCorrection.candidate(before, after), "moving origin excluded left/top drag");
-            check(!NativeWindowScaleCorrection.candidate(null, after), "initial launch corrected");
-            check(!NativeWindowScaleCorrection.candidate(after, after), "duplicate publication replayed");
+            check(NativeWindowScaleCorrection.candidate(before, after, false), "moving origin excluded left/top drag");
+            check(!NativeWindowScaleCorrection.candidate(null, after, false), "initial launch corrected");
+            check(!NativeWindowScaleCorrection.candidate(after, after, false), "duplicate publication replayed");
             """);
     }
 
@@ -33,9 +48,9 @@ public final class NativeWindowScaleCorrectionTest {
             var before = new FrameworkTaskSnapshot(); var after = new FrameworkTaskSnapshot();
             after.logicalBounds = new Rect(10,20,1510,1220); after.windowScale = .75f;
             after.bounds = new Rect(10,20,1135,920);
-            check(!NativeWindowScaleCorrection.candidate(before, after), "logical resize corrected again");
+            check(!NativeWindowScaleCorrection.candidate(before, after, false), "logical resize corrected again");
             after.logicalBounds = before.logicalBounds; after.windowScale = before.windowScale;
-            check(!NativeWindowScaleCorrection.candidate(before, after), "move treated as scale");
+            check(!NativeWindowScaleCorrection.candidate(before, after, false), "move treated as scale");
             """);
     }
 
@@ -43,13 +58,13 @@ public final class NativeWindowScaleCorrectionTest {
         verify("""
             var before = new FrameworkTaskSnapshot(); var after = new FrameworkTaskSnapshot();
             after.windowScale = .75f; after.bounds = new Rect(10,20,760,620);
-            after.userId = 1; check(!NativeWindowScaleCorrection.candidate(before, after), "user"); after.userId=0;
-            after.displayId = 3; check(!NativeWindowScaleCorrection.candidate(before, after), "display"); after.displayId=2;
-            after.topActivityName = "different"; check(!NativeWindowScaleCorrection.candidate(before, after), "activity"); after.topActivityName="app/Main";
-            after.windowingMode = 1; check(!NativeWindowScaleCorrection.candidate(before, after), "mode"); after.windowingMode=5;
-            after.visible = false; check(!NativeWindowScaleCorrection.candidate(before, after), "visibility"); after.visible=true;
-            after.densityDpi = 320; check(!NativeWindowScaleCorrection.candidate(before, after), "density"); after.densityDpi=160;
-            after.windowScale = Float.NaN; check(!NativeWindowScaleCorrection.candidate(before, after), "unknown scale");
+            after.userId = 1; check(!NativeWindowScaleCorrection.candidate(before, after, false), "user"); after.userId=0;
+            after.displayId = 3; check(!NativeWindowScaleCorrection.candidate(before, after, false), "display"); after.displayId=2;
+            after.topActivityName = "different"; check(!NativeWindowScaleCorrection.candidate(before, after, false), "activity"); after.topActivityName="app/Main";
+            after.windowingMode = 1; check(!NativeWindowScaleCorrection.candidate(before, after, false), "mode"); after.windowingMode=5;
+            after.visible = false; check(!NativeWindowScaleCorrection.candidate(before, after, false), "visibility"); after.visible=true;
+            after.densityDpi = 320; check(!NativeWindowScaleCorrection.candidate(before, after, false), "density"); after.densityDpi=160;
+            after.windowScale = Float.NaN; check(!NativeWindowScaleCorrection.candidate(before, after, false), "unknown scale");
             """);
     }
 

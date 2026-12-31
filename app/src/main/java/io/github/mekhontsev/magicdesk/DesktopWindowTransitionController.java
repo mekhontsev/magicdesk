@@ -427,10 +427,13 @@ final class DesktopWindowTransitionController {
     }
 
     void observeFreeformGeometry(FrameworkTaskSnapshot previous, FrameworkTaskSnapshot task) {
-        if (!FrameworkWindowGeometry.adapted()
-                || !PlatformDrivers.current().windowing().hasNativeScaleCommit()
-                || !mRuntimeState.isRunning() || task.displayId != mRuntimeState.displayId()
-                || !NativeWindowScaleCorrection.candidate(previous, task)) return;
+        if (!FrameworkWindowGeometry.enabled() || !mRuntimeState.isRunning()
+                || task.displayId != mRuntimeState.displayId() || previous == null
+                || previous.windowScale == task.windowScale) return;
+        var policy = ShellAccess.windowScalePolicy();
+        if (policy == PlatformWindowingDriver.ScalePolicy.NONE
+                || !NativeWindowScaleCorrection.candidate(previous, task,
+                        policy == PlatformWindowingDriver.ScalePolicy.REFLOW)) return;
         DesktopTaskRuntimeState state = mTaskStates.state(task.taskId);
         if (state.layoutOwnership().isOwned() || state.isFullscreenTransition()
                 || state.isWindowedTransition() || state.boundsTransition() != null) return;

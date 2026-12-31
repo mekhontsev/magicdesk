@@ -3,7 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import android.content.Intent;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,7 +100,7 @@ final class ShellFullscreenLaunchGuard implements ShellActivityStartController.L
                 state.service(), windowing.transactionClass(), transaction);
     }
 
-    /** Top-first root/negative-area IDs; empty means adjacency is already safe. */
+    /** Top-first prefix to raise (root/negative-area IDs); empty means adjacency is safe. */
     static List<Integer> repairOrder(final List<FrameworkTaskSnapshotSource.RootEntry> roots,
             final List<Boundary> boundaries) {
         final Map<Integer, Boundary> byArea = new LinkedHashMap<>();
@@ -139,6 +138,13 @@ final class ShellFullscreenLaunchGuard implements ShellActivityStartController.L
             final Integer separator = separators.get(id);
             if (separator != null) { desired.add(separator); }
         }
-        return current.equals(desired) ? Collections.emptyList() : desired;
+        // A raise can select a task even when it leaves the final order unchanged.
+        // Keep the longest already ordered suffix in place, skipping the roots
+        // that will be raised out of it. Only the remaining prefix needs a WCT.
+        int count = desired.size();
+        for (int i = current.size() - 1; i >= 0 && count > 0; i--) {
+            if (current.get(i).equals(desired.get(count - 1))) count--;
+        }
+        return count == 0 ? List.of() : desired.subList(0, count);
     }
 }

@@ -26,6 +26,12 @@ final class FrameworkActivityLaunchApi {
                 FrameworkRuntime.current().windowing().tokenClass()).invoke(options, areaToken);
     }
 
+    static void setTaskDisplayAreaFeature(ActivityOptions options, int featureId)
+            throws ReflectiveOperationException {
+        ActivityOptions.class.getMethod("setLaunchTaskDisplayAreaFeatureId", int.class)
+                .invoke(options, featureId);
+    }
+
     static IBinder markLaunch(ActivityOptions options) throws ReflectiveOperationException {
         IBinder cookie = new android.os.Binder();
         ActivityOptions.class.getMethod("setLaunchCookie", IBinder.class).invoke(options, cookie);

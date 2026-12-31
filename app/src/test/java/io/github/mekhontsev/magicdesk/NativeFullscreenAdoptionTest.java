@@ -390,8 +390,10 @@ public final class NativeFullscreenAdoptionTest {
                             boolean refresh, int source) { }
                 }
                 boolean reserveEntry = true;
-                List<Integer> desktopFullscreenTasks(List<?> tasks,
-                        ShellDesktopTaskOwnership owner) { return new ArrayList<>(); }
+                void discardStalePlaneRecords(Object service, List<?> sample) { }
+                WorkspaceModes workspaceModes(List<?> tasks, ShellDesktopTaskOwnership owner) {
+                    return new WorkspaceModes(new ArrayList<>(), false);
+                }
                 void applyStableOrder(Object service, int display, List<Integer> fullscreen,
                         int[] order, int id, boolean force, int density, Object mixed) {
                     check(mRestoreScales.get(id) == .55f, "source scale unavailable at submission");
@@ -434,7 +436,8 @@ public final class NativeFullscreenAdoptionTest {
                 static int[] toIntArray(List<Integer> values) { return values.stream().mapToInt(Integer::intValue).toArray(); }
                 public static void verify() throws Exception {
                     Fixture f = current = new Fixture();
-                """ + scenario + "}\n" + RuntimeSourceFixture.methods(
+                """ + scenario + "}\n" + RuntimeSourceFixture.nestedClass("ShellFullscreenTaskPlanes", "WorkspaceModes")
+                + RuntimeSourceFixture.methods(
                 "ShellFullscreenTaskPlanes", "adoptFullscreenTask", "beginFullscreen",
                 "adoptionWorkspaceOrder", "nativeFullscreenWorkspaceOrder", "adoptionSurfaceLayers",
                 "applySurfaceLayers", "planesBelowWorkspace", "rememberFreeformScale", "retirePlaneRecord"));

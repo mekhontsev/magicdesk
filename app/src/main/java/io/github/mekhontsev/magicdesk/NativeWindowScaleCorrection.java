@@ -22,13 +22,17 @@ final class NativeWindowScaleCorrection {
                 && first.topActivityName.equals(second.topActivityName);
     }
 
-    static boolean candidate(FrameworkTaskSnapshot previous, FrameworkTaskSnapshot current) {
+    static boolean candidate(FrameworkTaskSnapshot previous, FrameworkTaskSnapshot current,
+            boolean resetsContentSize) {
         return eligible(previous) && eligible(current) && sameIdentity(previous, current)
                 && previous.densityDpi == current.densityDpi
                 && previous.windowScale != current.windowScale
-                && previous.logicalBounds.width() == current.logicalBounds.width()
-                && previous.logicalBounds.height() == current.logicalBounds.height()
-                && !previous.bounds.equals(current.bounds);
+                && !previous.bounds.equals(current.bounds)
+                && ((previous.logicalBounds.width() == current.logicalBounds.width()
+                        && previous.logicalBounds.height() == current.logicalBounds.height())
+                    // Some shells restore a base size on release. Never feed our own
+                    // return to unit scale back into the observer as another gesture.
+                    || (resetsContentSize && previous.windowScale == 1f && current.windowScale < 1f));
     }
 
     static boolean matches(FrameworkTaskSnapshot expected, FrameworkTaskSnapshot current) {

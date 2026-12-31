@@ -4,6 +4,107 @@ import org.junit.Test;
 
 public final class FullscreenSubmissionRegressionTest {
     @Test
+    public void directLaunchAccountsForTheSameExposedRootsAsSelection() throws Exception {
+        String owner = "ShellFullscreenTaskPlanes";
+        RuntimeSourceFixture.verify("""
+                static final int WINDOWING_MODE_FULLSCREEN = 1, WINDOWING_MODE_FREEFORM = 5;
+                static class DesktopTaskDensity { static final int UNCHANGED = -1; }
+                static class ShellFullscreenTaskArea {
+                    interface FullscreenTaskStarter { int start(Object token); }
+                    enum FocusResult { NOT_HANDLED, DESKTOP_FOREGROUND, FULLSCREEN_FOREGROUND, WORKSPACE_FOREGROUND }
+                }
+                static class TaskDisplayAreaHandle {
+                    Object token() { return this; }
+                    int featureId() { return 100; }
+                }
+                static class ShellDesktopTaskOwnership {
+                    int desktopHostTaskId() { return 99; }
+                    boolean isDesktopHostTask(int id) { return id == 99; }
+                    boolean isDesktopTask(Object t) { return true; }
+                }
+                static class FrameworkTaskSnapshot {
+                    final int taskId, windowingMode;
+                    final Object task = this;
+                    boolean visible = true;
+                    FrameworkTaskSnapshot(int id, int mode) { taskId = id; windowingMode = mode; }
+                }
+                static final FrameworkTaskSnapshot target = new FrameworkTaskSnapshot(42,1);
+                static final FrameworkTaskSnapshot home = new FrameworkTaskSnapshot(99,1);
+                static final FrameworkTaskSnapshot peer = new FrameworkTaskSnapshot(21,5);
+                static List<FrameworkTaskSnapshot> roots;
+                static class HiddenTaskApi {
+                    record DisplayTasks(Object service, int display) {
+                        Object require(int id) {
+                            return roots.stream().filter(t -> t.taskId == id).findFirst().orElseThrow();
+                        }
+                        List<?> all() { return roots; }
+                    }
+                    static int getTaskId(Object task) { return ((FrameworkTaskSnapshot)task).taskId; }
+                    static int getTaskWindowingMode(Object task) { return ((FrameworkTaskSnapshot)task).windowingMode; }
+                }
+                static class FrameworkTaskSnapshotSource {
+                    static List<FrameworkTaskSnapshot> readWindowState(Object service, int display, List<?> sample) {
+                        check(sample == roots && roots.contains(peer), "redundant hierarchy query");
+                        return roots;
+                    }
+                }
+                int mDisplayId = 7, selections;
+                Object mService;
+                final Map<Integer,TaskDisplayAreaHandle> mPlanes = new HashMap<>();
+                final List<Integer> mPlaneOrder = new ArrayList<>();
+                boolean planesBelowWorkspace() { return false; }
+                void discardStalePlaneRecords(Object service, int display) {}
+                void discardStalePlaneRecords(Object service, List<?> sample) {
+                    check(sample == roots, "residency and focus used different task samples");
+                    if (!sample.contains(target)) {
+                        mPlanes.remove(42);
+                        mPlaneOrder.remove(Integer.valueOf(42));
+                    }
+                }
+                TaskDisplayAreaHandle acquirePlane(Object service, int display) { return new TaskDisplayAreaHandle(); }
+                void applyPlaneDensity(Object service, TaskDisplayAreaHandle plane, int dpi) {}
+                void waitForTaskInsidePlane(Object service, int display, int task, int area) {}
+                void cleanupFailedLaunch(Object service, int display, int id, TaskDisplayAreaHandle plane) {}
+                void focusDesktopHost(Object s, int d, int id, int[] ids, HiddenTaskApi.DisplayTasks tasks) {
+                    throw new AssertionError("selected HOME");
+                }
+                int[] layers;
+                void applyStableOrder(Object s, int d, List<Integer> fullscreen, int[] ids,
+                        int entering, boolean force, int density, MixedStackOrder mixed) {
+                    check(roots.contains(target), "selected a closed fullscreen background");
+                    check(++selections == 1 && !force && ids[ids.length-1] == 42, "redundant selection");
+                    int[] order = completeStableOrder(fullscreen, ids, mPlanes.keySet());
+                    layers = mixedSurfaceOrder(order, mixed);
+                }
+                static void launch(List<FrameworkTaskSnapshot> stack, int... expected) throws Exception {
+                    Fixture f = new Fixture();
+                    roots = stack;
+                    int id = f.launchFullscreen(f, 7, token -> 42, 320, new ShellDesktopTaskOwnership());
+                    check(id == 42 && Arrays.equals(expected, f.layers), "wrong order " + Arrays.toString(f.layers));
+                }
+                public static void verify() throws Exception {
+                    launch(List.of(peer, target, home), 21, 42);
+                    launch(List.of(target, peer, home), 42);
+                    launch(List.of(target, home), 42);
+                    // The client has closed but its removal callback is still queued.
+                    Fixture f = new Fixture();
+                    roots = List.of(peer, home);
+                    f.mPlanes.put(42, new TaskDisplayAreaHandle());
+                    f.mPlaneOrder.add(42);
+                    var result = f.focusStack(f, 7, new int[]{21}, new ShellDesktopTaskOwnership(),
+                            new HiddenTaskApi.DisplayTasks(f, 7));
+                    check(result == ShellFullscreenTaskArea.FocusResult.NOT_HANDLED && f.selections == 0,
+                            "closed background remained in selection");
+                }
+                """ + RuntimeSourceFixture.nestedClass(owner, "MixedStackOrder")
+                + RuntimeSourceFixture.nestedClass(owner, "ForegroundWorkspace")
+                + RuntimeSourceFixture.nestedClass(owner, "WorkspaceModes")
+                + RuntimeSourceFixture.methods(owner, "launchFullscreen", "focusStack", "mixedStackOrder",
+                        "workspaceModes", "foregroundWorkspace", "composedFullscreenBackground",
+                        "buildMixedStackOrder", "completeStableOrder", "mixedSurfaceOrder", "contains", "toIntArray"));
+    }
+
+    @Test
     public void laterAcquisitionFailureReleasesEarlierUnsubmittedReservation() throws Exception {
         verify("""
                 f.failAcquisition = 2;
@@ -97,7 +198,6 @@ public final class FullscreenSubmissionRegressionTest {
                 final Set<TaskDisplayAreaHandle> mUnconfirmedPlanes = new LinkedHashSet<>();
                 boolean mConcealedForShowDesktop, failSurface;
                 int acquired, failAcquisition;
-                void discardStalePlaneRecords(Object service, int display) {}
                 TaskDisplayAreaHandle acquirePlane(Object service, int display) throws ReflectiveOperationException {
                     if (++acquired == failAcquisition) throw new IllegalStateException("acquisition failed");
                     return new TaskDisplayAreaHandle(acquired);

@@ -422,7 +422,8 @@
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
             android:process=":selftest"
             android:resizeableActivity="true"
-            android:taskAffinity="${applicationId}.selftest" />
+            android:taskAffinity="${applicationId}.selftest"
+            android:windowSoftInputMode="stateAlwaysHidden" />
 
         <activity
             android:name=".DesktopSelfTestBrowserActivity"
@@ -436,7 +437,7 @@
             android:supportsPictureInPicture="true"
             android:taskAffinity="${applicationId}.selftest.browser"
             android:theme="@style/SelfTestBrowserTheme"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <activity
             android:name=".TerminalNotificationActivity"

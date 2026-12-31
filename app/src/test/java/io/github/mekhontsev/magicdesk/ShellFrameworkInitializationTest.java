@@ -24,9 +24,14 @@ public final class ShellFrameworkInitializationTest {
                 check(connection.connectedService() == service, "binding not published");
                 check(service.toggle == 1 && service.error.isEmpty(), "wrong setting snapshot");
                 check(service.geometry, "window geometry setting was not propagated");
+                check(connection.scalePolicy() == PlatformWindowingDriver.ScalePolicy.REFLOW,
+                        "geometry detection ignored the command process");
                 check(reads == 1 && callbacks == 1, "repeated initialization");
                 check(connection.snapshot(launcher.inspect()).uid == 2000, "wrong observed UID");
                 check(service.uidReads == 1, "published identity was not taken from the verified handshake");
+                connection.clear();
+                check(connection.scalePolicy() == PlatformWindowingDriver.ScalePolicy.NONE,
+                        "stale geometry after disconnect");
                 """);
     }
 
@@ -176,6 +181,7 @@ public final class ShellFrameworkInitializationTest {
                         throw new AssertionError("unexpected wait");
                     }
                 }
+                interface PlatformWindowingDriver { enum ScalePolicy { NONE, RETAIN, REFLOW } }
                 static class IShellCommandService implements IBinder {
                     String build = "build";
                     int identity = 2000, toggle, uidReads;
@@ -186,10 +192,11 @@ public final class ShellFrameworkInitializationTest {
                     public boolean pingBinder() { return true; }
                     public boolean isBinderAlive() { return alive; }
                     IBinder asBinder() { return this; }
-                    void initializeFramework(int value, String failure, boolean windowGeometry) throws RemoteException {
+                    String initializeFramework(int value, String failure, boolean windowGeometry) throws RemoteException {
                         check(connection.connectedService() == null, "binding published before initialization");
                         if (rejectService) throw new RemoteException();
                         toggle = value; error = failure; geometry = windowGeometry;
+                        return "REFLOW";
                     }
                     static class Stub {
                         static IShellCommandService asInterface(IBinder binder) {

@@ -71,8 +71,11 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             return ShellFullscreenTaskArea.FocusResult.NOT_HANDLED;
         }
         mService = service;
-        final List<Integer> fullscreenTaskIds = desktopFullscreenTasks(tasks.all(), ownership);
-        if (fullscreenTaskIds.isEmpty() && mPlanes.isEmpty()) {
+        // A task can disappear before its removal callback reaches us. Retire
+        // its plane before deriving a background from the committed order.
+        discardStalePlaneRecords(service, tasks.all());
+        final WorkspaceModes modes = workspaceModes(tasks.all(), ownership);
+        if (modes.fullscreen().isEmpty() && mPlanes.isEmpty()) {
             return ShellFullscreenTaskArea.FocusResult.NOT_HANDLED;
         }
         final int targetTaskId =
@@ -82,17 +85,14 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                     service, displayId, targetTaskId, requestedTaskIds, tasks);
             return ShellFullscreenTaskArea.FocusResult.DESKTOP_FOREGROUND;
         }
-        final MixedStackOrder mixedOrder = mixedStackOrder(
-                service,
-                displayId,
-                targetTaskId,
-                requestedTaskIds,
-                fullscreenTaskIds,
-                ownership);
+        final MixedStackOrder mixedOrder = modes.hasFreeform() || requestedTaskIds.length > 1
+                ? mixedStackOrder(service, displayId, targetTaskId, requestedTaskIds,
+                        modes.fullscreen(), ownership, tasks)
+                : null;
         applyStableOrder(
                 service,
                 displayId,
-                fullscreenTaskIds,
+                modes.fullscreen(),
                 requestedTaskIds,
                 -1,
                 false,
@@ -146,7 +146,8 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final int captionSourceId = refreshCaption
                     ? TaskCaptionInsetsRefresher.captureCaptionSourceId(taskId)
                     : TaskLocalInsetsSourceParser.NO_SOURCE_ID;
-            final List<Integer> fullscreenTaskIds = desktopFullscreenTasks(tasks.all(), ownership);
+            discardStalePlaneRecords(service, tasks.all());
+            final List<Integer> fullscreenTaskIds = workspaceModes(tasks.all(), ownership).fullscreen();
             fullscreenTaskIds.remove(Integer.valueOf(taskId));
             fullscreenTaskIds.add(Integer.valueOf(taskId));
             // TaskInfo reports scale 1 in fullscreen. Capture before submission;
@@ -417,18 +418,12 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                                 + taskId);
             }
 
-            final List<Integer> fullscreenTaskIds = desktopFullscreenTasks(tasks.all(), ownership);
-            fullscreenTaskIds.remove(taskKey);
-            fullscreenTaskIds.add(taskKey);
-            applyStableOrder(
-                    service,
-                    displayId,
-                    fullscreenTaskIds,
-                    new int[]{taskId},
-                    -1,
-                    false,
-                    DesktopTaskDensity.UNCHANGED,
-                    null);
+            // A cold launch can take input focus while floating roots still cover
+            // its plane. Use the same hierarchy and surface plan as activation.
+            if (focusStack(service, displayId, new int[]{taskId}, ownership, tasks)
+                    != ShellFullscreenTaskArea.FocusResult.FULLSCREEN_FOREGROUND) {
+                throw new IllegalStateException("fullscreen launch lost its plane: " + taskId);
+            }
             return taskId;
         } catch (ReflectiveOperationException | RuntimeException error) {
             cleanupFailedLaunch(service, displayId, taskId, plane);
@@ -524,7 +519,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                     taskId,
                     bounds,
                     plane.token(),
-                    null,
                     densityDpi,
                     mRestoreScales.get(taskId));
             TaskDisplayAreaLaunchCommand.waitForTaskFreeformBounds(
@@ -932,8 +926,6 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final int densityDpi,
             final MixedStackOrder mixedOrder)
             throws ReflectiveOperationException {
-        discardStalePlaneRecords(service, displayId);
-
         final Map<Integer, TaskDisplayAreaHandle> acquiredPlanes =
                 new LinkedHashMap<>();
         boolean submissionAttempted = false;
@@ -1377,14 +1369,15 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
             final int targetTaskId,
             final int[] requestedTaskIds,
             final List<Integer> fullscreenTaskIds,
-            final ShellDesktopTaskOwnership ownership)
+            final ShellDesktopTaskOwnership ownership,
+            final HiddenTaskApi.DisplayTasks tasks)
             throws ReflectiveOperationException {
         final Set<Integer> planeTaskIds = new LinkedHashSet<>(
                 fullscreenTaskIds);
         planeTaskIds.addAll(mPlanes.keySet());
         final List<FrameworkTaskSnapshot> workspace = new ArrayList<>();
         for (final FrameworkTaskSnapshot task
-                : FrameworkTaskSnapshotSource.readWindowState(service, displayId)) {
+                : FrameworkTaskSnapshotSource.readWindowState(service, displayId, tasks.all())) {
             if (ownership.isDesktopHostTask(task.taskId)
                     || ownership.isDesktopTask(task.task)) {
                 workspace.add(task);
@@ -1392,8 +1385,7 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
         }
         final ForegroundWorkspace foreground = foregroundWorkspace(
                 workspace, ownership.desktopHostTaskId());
-        final Object targetTask = HiddenTaskApi.requireTask(
-                service, displayId, targetTaskId);
+        final Object targetTask = tasks.require(targetTaskId);
         final boolean targetIsFreeform =
                 HiddenTaskApi.getTaskWindowingMode(targetTask)
                         == WINDOWING_MODE_FREEFORM;
@@ -1835,24 +1827,24 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
                 + " target=host order=" + requestedTaskIds.length);
     }
 
-    private static List<Integer> desktopFullscreenTasks(
+    private record WorkspaceModes(List<Integer> fullscreen, boolean hasFreeform) {}
+
+    private static WorkspaceModes workspaceModes(
             final List<?> tasks,
             final ShellDesktopTaskOwnership ownership)
             throws ReflectiveOperationException {
         final List<Integer> taskIds = new ArrayList<>();
+        boolean hasFreeform = false;
         for (final Object task : tasks) {
             final int taskId = HiddenTaskApi.getTaskId(task);
-            if (!ownership.isDesktopHostTask(taskId)
-                    && !TaskAreaBackstopActivity.isBackstopComponent(
-                            HiddenTaskApi.getTaskComponent(task))
-                    && ownership.isDesktopTask(task)
-                    && HiddenTaskApi.getTaskWindowingMode(task)
-                            == WINDOWING_MODE_FULLSCREEN) {
-                // Running tasks are top-first; WCT ordering is bottom-first.
-                taskIds.add(0, Integer.valueOf(taskId));
-            }
+            if (ownership.isDesktopHostTask(taskId) || !ownership.isDesktopTask(task)) continue;
+            int mode = HiddenTaskApi.getTaskWindowingMode(task);
+            if (mode == WINDOWING_MODE_FULLSCREEN) taskIds.add(taskId);
+            else if (mode == WINDOWING_MODE_FREEFORM) hasFreeform = true;
         }
-        return taskIds;
+        // Running tasks are top-first; WCT ordering is bottom-first.
+        Collections.reverse(taskIds);
+        return new WorkspaceModes(taskIds, hasFreeform);
     }
 
     static ForegroundWorkspace foregroundWorkspace(
@@ -1960,9 +1952,14 @@ final class ShellFullscreenTaskPlanes implements AutoCloseable {
     private void discardStalePlaneRecords(
             final Object service,
             final int displayId) throws ReflectiveOperationException {
+        if (!mPlanes.isEmpty()) discardStalePlaneRecords(service, HiddenTaskApi.getTasks(service, displayId));
+    }
+
+    private void discardStalePlaneRecords(Object service, List<?> tasks)
+            throws ReflectiveOperationException {
         if (mPlanes.isEmpty()) return;
         final Map<Integer, Integer> taskFeatureIds = new LinkedHashMap<>();
-        for (final Object task : HiddenTaskApi.getTasks(service, displayId)) {
+        for (final Object task : tasks) {
             final Integer taskId = Integer.valueOf(
                     HiddenTaskApi.getTaskId(task));
             taskFeatureIds.put(

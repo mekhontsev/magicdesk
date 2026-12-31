@@ -71,6 +71,12 @@ final class FrameworkTaskSnapshotSource {
         }
         final List<?> queriedTasks = HiddenTaskApi.getTasks(
                 service, displayId, limit);
+        return read(service, displayId, queriedTasks, compat, includeClientState, includeTaskConfiguration);
+    }
+
+    private static Sample read(Object service, int displayId, List<?> queriedTasks,
+            FrameworkWindowingCompat compat, boolean includeClientState, boolean includeTaskConfiguration)
+            throws ReflectiveOperationException {
         final OrderedTasks orderedTasks = orderByRootTaskHierarchy(
                 queriedTasks,
                 HiddenTaskApi.getRootTaskInfos(service, displayId));
@@ -128,6 +134,12 @@ final class FrameworkTaskSnapshotSource {
     static List<FrameworkTaskSnapshot> readWindowState(final Object service, final int displayId)
             throws ReflectiveOperationException {
         return readWindowState(service, displayId, Integer.MAX_VALUE);
+    }
+
+    static List<FrameworkTaskSnapshot> readWindowState(Object service, int displayId, List<?> queriedTasks)
+            throws ReflectiveOperationException {
+        return read(service, displayId, queriedTasks, FrameworkRuntime.current().windowingCompat(),
+                false, false).snapshots;
     }
 
     static List<FrameworkTaskSnapshot> readWindowState(

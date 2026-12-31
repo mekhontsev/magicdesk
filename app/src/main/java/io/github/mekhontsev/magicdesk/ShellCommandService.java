@@ -180,10 +180,12 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public void initializeFramework(final int desktopToggle, final String settingError,
+    public String initializeFramework(final int desktopToggle, final String settingError,
             final boolean windowGeometry) {
         FrameworkWindowingCompat.initialize(desktopToggle, settingError);
         FrameworkWindowGeometry.initialize(windowGeometry);
+        // The app process need not have access to the service's framework APIs.
+        return PlatformDrivers.current().windowing().scalePolicy().name();
     }
 
     @Override public DesktopDisplayInfo[] listDesktopDisplays() {

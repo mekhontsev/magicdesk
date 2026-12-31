@@ -90,6 +90,24 @@ public final class TaskGeometrySubmissionTest {
         }
     }
 
+    @Test public void restoreOwnsParentAndModeWithoutAnIntermediatePlacement() throws Exception {
+        verify("""
+                var w = new FrameworkWindowingApi();
+                var plan = new FrameworkWindowGeometry.Plan(10);
+                for (boolean reset : new boolean[]{true, false}) {
+                    resetsMode = reset;
+                    for (boolean detach : new boolean[]{true, false}) {
+                        events.clear();
+                        placeFreeform(w, w.newTransaction(), 10, 7, 10, plan, detach);
+                        var expected = !detach ? List.of("transaction", "mode", "geometry:10", "reorder")
+                                : reset ? List.of("transaction", "start:10")
+                                : List.of("transaction", "mode", "geometry:10", "reparent", "reorder");
+                        check(events.equals(expected), "wrong freeform route: " + events);
+                    }
+                }
+                """);
+    }
+
     @Test public void failedRecoverySubmissionIsNotReplayed() throws Exception {
         verify("""
                 expectedReason = "restore-prepared-task";
@@ -122,7 +140,7 @@ public final class TaskGeometrySubmissionTest {
                 static final int WINDOWING_MODE_FREEFORM = 5;
                 static final Object service = new Object();
                 static final List<String> events = new ArrayList<>();
-                static boolean adapted = true, failTransition;
+                static boolean adapted = true, failTransition, resetsMode;
                 static int transactions, nativeCalls, transitionCalls, barriers, failBarrier;
                 static int missing = -1, nonFreeform = -1;
                 static String expectedReason = "place-desktop-windows";
@@ -171,12 +189,36 @@ public final class TaskGeometrySubmissionTest {
                     }
                     static class Plan {
                         final Object task;
+                        final Rect logicalBounds = new Rect(0, 0, 1280, 678);
                         Plan(Object t) { task=t; }
                         void apply(FrameworkWindowingApi w, Object tx, Object token) {
                             check(task.equals(token) && tx == last, "geometry split across transactions");
                             ((Transaction)tx).placements.add((Integer)token);
                             events.add("geometry:" + token);
                         }
+                    }
+                }
+                static class PlatformDrivers {
+                    static PlatformDrivers current() { return new PlatformDrivers(); }
+                    PlatformDrivers windowing() { return this; }
+                    boolean resetsModeOnReparent() { return resetsMode; }
+                }
+                static class TaskDisplayAreaHandle {
+                    enum Parent { DEFAULT_TASK_CONTAINER; int featureId() { return 1; } }
+                }
+                static class TaskDisplayAreaLaunchCommand {
+                    int feature;
+                    static TaskDisplayAreaLaunchCommand existingTaskOptions(
+                            int display, int mode, Rect bounds, Object area) {
+                        check(display == 7 && mode == 5 && area == null && bounds.bottom == 678,
+                                "wrong launch destination");
+                        return new TaskDisplayAreaLaunchCommand();
+                    }
+                    int toBundle() { return feature; }
+                }
+                static class FrameworkActivityLaunchApi {
+                    static void setTaskDisplayAreaFeature(TaskDisplayAreaLaunchCommand opts, int feature) {
+                        opts.feature = feature;
                     }
                 }
                 static class FrameworkRuntime {
@@ -188,6 +230,14 @@ public final class TaskGeometrySubmissionTest {
                         transactions++; events.add("transaction"); return last = new Transaction();
                     }
                     Class<?> transactionClass() { return Transaction.class; }
+                    void startTask(Object tx, int id, int feature) {
+                        check(tx == last && feature == 1, "wrong target workspace");
+                        events.add("start:" + id);
+                    }
+                    void reparent(Object tx, Object token, Object parent, boolean top) {
+                        check(tx == last && token.equals(10) && parent == null && top, "wrong reparent");
+                        events.add("reparent");
+                    }
                     void setWindowingMode(Object tx, Object token, int mode) {
                         ((Transaction)tx).mode = mode; events.add("mode");
                     }
@@ -233,7 +283,7 @@ public final class TaskGeometrySubmissionTest {
                     resizeBounds(service, 7, ids, bounds);
                 }
                 """ + RuntimeSourceFixture.methods("TaskWindowingCommand", "validateGeometry", "resizeBounds", "requireFreeform", "submitGeometry", "minimize")
-                + RuntimeSourceFixture.methods("ShellPreparedTaskTransition", "restorePreparedTask")
+                + RuntimeSourceFixture.methods("ShellPreparedTaskTransition", "restorePreparedTask", "placeFreeform")
                 + "public static void verify() throws Exception { " + scenario + " }");
     }
 }

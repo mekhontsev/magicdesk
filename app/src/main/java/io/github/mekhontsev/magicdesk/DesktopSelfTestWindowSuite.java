@@ -1804,7 +1804,6 @@ final class DesktopSelfTestWindowSuite {
             final int peerTaskId,
             final Rect peerBounds,
             final DesktopSelfTestGeometry geometry) throws AbortSelfTest {
-        final int[] temporaryTask = {-1};
         DesktopSelfTestSteps.scenario(result, "NATIVE-FULLSCREEN",
                 "Native fullscreen peer order", () -> {
             final String token = "native-fullscreen-" + Long.toHexString(System.nanoTime());
@@ -1814,7 +1813,6 @@ final class DesktopSelfTestWindowSuite {
                         preservePhoneTouchpad(() -> launchFixtureAndObserve(
                                 displayId, token, geometry.rightWindow(),
                                 DesktopSelfTestFixtureAppearance.SECONDARY));
-                temporaryTask[0] = launch.taskId;
                 if (launch.taskId == peerTaskId) {
                     throw new IOException("Android reused the peer task");
                 }
@@ -1869,9 +1867,8 @@ final class DesktopSelfTestWindowSuite {
                                 taskId, peerBounds));
             }
         }, () -> {
-            if (temporaryTask[0] >= 0 && temporaryTask[0] != peerTaskId) {
-                closeTaskThroughDesktop(displayId, temporaryTask[0]);
-            }
+            // Either launch can create a task before its foreground check fails.
+            DesktopSelfTestCleanup.removeFixtureTasksExcept(Collections.singleton(peerTaskId));
             DesktopSelfTestInputSuite.focusTaskThroughDesktop(displayId, peerTaskId);
             waitForFrontTask(displayId, peerTaskId);
             return "temporary window closed; original window retained";

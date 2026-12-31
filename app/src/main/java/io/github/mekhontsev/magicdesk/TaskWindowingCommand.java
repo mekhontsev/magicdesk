@@ -72,7 +72,6 @@ public final class TaskWindowingCommand {
     static boolean normalizeTaskScale(Object service, FrameworkTaskSnapshot expected, float retainedScale)
             throws ReflectiveOperationException {
         if (!FrameworkWindowGeometry.adapted()
-                || !PlatformDrivers.current().windowing().hasNativeScaleCommit()
                 || !NativeWindowScaleCorrection.eligible(expected)
                 || !TaskWindowGeometry.validScale(retainedScale)) {
             throw new IllegalArgumentException("native scale correction unavailable");

@@ -36,6 +36,18 @@ public final class TaskScaleSynchronizationTest {
         @Override public float committedScale() { return disappear ? Float.NaN : wm; }
     }
 
+    @Test public void transactionOwnedScaleNeedsNoDecorationService() throws Exception {
+        Fixture f = new Fixture();
+        assertTrue(TaskScaleSynchronization.apply(null, .75f, .5f, f));
+        assertEquals(1, f.validations);
+        assertEquals(1, f.commits);
+        assertEquals(0, f.reads);
+        assertEquals(0, f.writes);
+        f.stale = true;
+        assertFalse(TaskScaleSynchronization.apply(null, .75f, .5f, f));
+        assertEquals(1, f.commits);
+    }
+
     @Test public void delayedOneWayAcknowledgementPrecedesGeometry() throws Exception {
         Fixture f = new Fixture(); f.delayed = true;
         assertTrue(TaskScaleSynchronization.apply(f, .75f, .5f, f));

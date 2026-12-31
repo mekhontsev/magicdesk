@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class DesktopSelfTestManifestTest {
@@ -56,5 +57,9 @@ public final class DesktopSelfTestManifestTest {
         assertFalse(name, Boolean.parseBoolean(TestManifest.attribute(activity, "noHistory")));
         TestManifest.assertAttribute(activity, "permission", "android.permission.MANAGE_ACTIVITY_TASKS");
         TestManifest.assertAttribute(activity, "resizeableActivity", "true");
+        // A focused hardware-input target must not trigger tablet IME avoidance.
+        assertTrue(name, java.util.Arrays.asList(
+                TestManifest.attribute(activity, "windowSoftInputMode").split("[|]"))
+                .contains("stateAlwaysHidden"));
     }
 }

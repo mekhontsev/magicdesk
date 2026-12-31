@@ -9,6 +9,32 @@ import org.junit.Test;
 
 public final class DesktopSelfTestTasksTest {
     @Test
+    public void scaledWindowUsesOnlyMatchingFootprintAndKeepsIndependentStackEvidence() {
+        var logical = new android.graphics.Rect();
+        logical.left = 1331;
+        logical.top = 179;
+        logical.right = 2604;
+        logical.bottom = 1295;
+        var task = new FrameworkTaskSnapshot(null, 50, 42, 0, 1, 5, 1, null, null,
+                "example/.Main", "", "example", "example", -1, null, logical,
+                false, false, null, null, 0, .8856533f, 320);
+        var entry = new TaskStackParser.Entry(50, 42, 0, "example", "example/.Main", "",
+                "freeform", "standard", new TaskStackParser.Bounds(1331, 179, 2604, 1295), true);
+        var result = DesktopSelfTestTasks.withFootprint(entry, task);
+        assertEquals(2458, result.bounds.right);
+        assertEquals(1167, result.bounds.bottom);
+        assertTrue(result.visible);
+        assertEquals(entry.rootTaskId, result.rootTaskId);
+        assertEquals(2604, entry.bounds.right);
+        var moved = new TaskStackParser.Entry(50, 42, 2, "example", "example/.Main", "",
+                "freeform", "standard", entry.bounds, true);
+        assertTrue(DesktopSelfTestTasks.withFootprint(moved, task).bounds.isEmpty());
+        task.logicalBounds.top = 60;
+        assertTrue(DesktopSelfTestTasks.withFootprint(entry, task).bounds.isEmpty());
+        assertTrue(DesktopSelfTestTasks.withFootprint(entry, null).bounds.isEmpty());
+    }
+
+    @Test
     public void displayRemovalRequiresObservableHierarchyAndTracksOnlyItsOwnPlanes() throws Exception {
         String root = "ACTIVITY MANAGER CONTAINERS (dumpsys activity containers)\n ROOT type=undefined\n";
         String other = root + " " + ShellFullscreenTaskPlanes.slotNamePrefix(10) + "0 type=undefined\n";

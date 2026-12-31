@@ -91,7 +91,6 @@ final class ShellPreparedTaskTransition {
             final int taskId,
             final Rect bounds,
             final Object sourceParentToken,
-            final Object targetParentToken,
             final int densityDpi,
             final Float retainedScale)
             throws ReflectiveOperationException {
@@ -103,7 +102,6 @@ final class ShellPreparedTaskTransition {
                 FreeformApplication.DETACH_AND_SHOW_TRANSITION,
                 densityDpi,
                 sourceParentToken,
-                targetParentToken,
                 retainedScale);
     }
 
@@ -191,7 +189,6 @@ final class ShellPreparedTaskTransition {
                 application,
                 densityDpi,
                 null,
-                null,
                 null);
     }
 
@@ -203,7 +200,6 @@ final class ShellPreparedTaskTransition {
             final FreeformApplication application,
             final int densityDpi,
             final Object sourceParentToken,
-            final Object targetParentToken,
             final Float retainedScale)
             throws ReflectiveOperationException {
         final Object task = HiddenTaskApi.requireTask(
@@ -213,37 +209,21 @@ final class ShellPreparedTaskTransition {
                 FrameworkRuntime.current().windowing();
         final Class<?> transactionClass = windowing.transactionClass();
         final Object transaction = windowing.newTransaction();
-        windowing.setWindowingMode(
-                transaction, taskToken, WINDOWING_MODE_FREEFORM);
-        FrameworkWindowGeometry.plan(task, bounds, retainedScale).apply(windowing, transaction, taskToken);
+        final boolean detach = application == FreeformApplication.DETACH_AND_SHOW_TRANSITION;
+        final var geometry = FrameworkWindowGeometry.plan(task, bounds, retainedScale);
         DesktopTaskDensity.apply(
                 windowing, transaction, taskToken, densityDpi);
         windowing.setForceTranslucent(transaction, taskToken, false);
-        if (application
-                == FreeformApplication.DETACH_AND_SHOW_TRANSITION) {
+        if (detach) {
+            // Reveal and select the task in the same transition. A second
+            // selection can pause the client before its first freeform frame.
             windowing.setHidden(transaction, taskToken, false);
-            // The fullscreen parent belongs to the long-lived shell observer.
-            // Reparent, expose the destination workspace, and reveal the task
-            // in one WMShell transition. A second task-selection transaction
-            // can pause the client between its fullscreen-exit relayout and
-            // first freeform frame.
             if (sourceParentToken != null) {
-                windowing.setFocusable(
-                        transaction, sourceParentToken, false);
-            }
-            if (targetParentToken != null) {
-                windowing.setFocusable(
-                        transaction, targetParentToken, true);
-            }
-            windowing.reparent(
-                    transaction, taskToken, targetParentToken, true);
-            if (targetParentToken != null) {
-                windowing.reorder(transaction, targetParentToken, true);
+                windowing.setFocusable(transaction, sourceParentToken, false);
             }
         }
-        windowing.reorder(transaction, taskToken, true, true);
-        TaskCaptionInsetsCommand.addCaptionInsetOperation(
-                transaction, taskToken, false);
+        placeFreeform(windowing, transaction, taskToken, displayId, taskId, geometry, detach);
+        TaskCaptionInsetsCommand.addCaptionInsetOperation(transaction, taskToken, false);
         final ShellWindowTransitionExecutor.SystemTransition transitionType =
                 application == FreeformApplication.OPEN_TRANSITION
                         ? ShellWindowTransitionExecutor.SystemTransition.OPEN
@@ -252,6 +232,30 @@ final class ShellPreparedTaskTransition {
                 displayId, transitionType, transactionClass, transaction,
                 "freeform-" + application.name());
         FrameworkWindowGeometry.finishPlacement(service, displayId, taskId, bounds);
+    }
+
+    private static void placeFreeform(
+            final FrameworkWindowingApi windowing,
+            final Object transaction,
+            final Object taskToken,
+            final int displayId,
+            final int taskId,
+            final FrameworkWindowGeometry.Plan geometry,
+            final boolean detach) throws ReflectiveOperationException {
+        if (detach && PlatformDrivers.current().windowing().resetsModeOnReparent()) {
+            // WM applies mode changes before hierarchy operations. The existing-task
+            // launch must own both, or either parent can expose the wrong mode.
+            final var options = TaskDisplayAreaLaunchCommand.existingTaskOptions(
+                    displayId, WINDOWING_MODE_FREEFORM, geometry.logicalBounds, null);
+            FrameworkActivityLaunchApi.setTaskDisplayAreaFeature(options,
+                    TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId());
+            windowing.startTask(transaction, taskId, options.toBundle());
+            return;
+        }
+        windowing.setWindowingMode(transaction, taskToken, WINDOWING_MODE_FREEFORM);
+        geometry.apply(windowing, transaction, taskToken);
+        if (detach) windowing.reparent(transaction, taskToken, null, true);
+        windowing.reorder(transaction, taskToken, true, true);
     }
 
     private static void applyPreparedFullscreen(

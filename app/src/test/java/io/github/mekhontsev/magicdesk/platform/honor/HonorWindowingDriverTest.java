@@ -119,7 +119,7 @@ public final class HonorWindowingDriverTest {
             var driver = inspect(Task.class, tx);
             assertEquals(.4114f, driver.taskScale(new Task()), 0);
             assertFalse(driver.hasScaledWindows());
-            assertFalse(driver.hasNativeScaleCommit());
+            assertFalse(driver.prefersUnitScale());
             assertNull(driver.freeformMultiplicity());
             assertTrue(driver.geometryDiagnostic().contains("NoSuchMethodException"));
         }
@@ -134,10 +134,9 @@ public final class HonorWindowingDriverTest {
 
     @Test public void capabilitySelectsExtensionWithoutModelChecks() {
         var driver = inspect(Task.class, Transaction.class);
-        var extension = new HonorPlatformDriver(driver);
-        assertTrue(extension.match(new PlatformDevice("", "", "unlisted", "", "", "", 37)).matched);
-        assertEquals(java.util.Set.of(PlatformComponent.WINDOWING), extension.components());
-        assertFalse(new HonorPlatformDriver(inspect(Object.class, Transaction.class))
+        assertTrue(driver.match(new PlatformDevice("", "", "unlisted", "", "", "", 37)).matched);
+        assertEquals(java.util.Set.of(PlatformComponent.WINDOWING), driver.components());
+        assertFalse(inspect(Object.class, Transaction.class)
                 .match(new PlatformDevice("HONOR", "HONOR", "", "", "", "", 37)).matched);
         assertTrue(driver.supportsIndependentFreeform());
     }

@@ -68,6 +68,7 @@ public final class DesktopSelfTestPhoneUiObserverTest {
                     static long awaitChange(long id, long wait) throws InterruptedException { return id; }
                 }
                 static class DesktopSelfTestGuardWindow { static boolean isVisible() { return false; } }
+                static class DesktopChromeActivity {}
                 static class DesktopSelfTestComponents {
                     static boolean isFixtureComponent(String s) { return "fixture".equals(s); }
                 }
@@ -130,6 +131,21 @@ public final class DesktopSelfTestPhoneUiObserverTest {
                     DesktopSelfTestPhoneUiObserver.observePhoneTasks(List.of(fixture));
                     check(DesktopSelfTestPhoneUiObserver.finish(7).fixtureExposed,
                             "transfer allowance survived round trip");
+                    var chrome = new TaskStackParser.Entry();
+                    chrome.taskId = 12;
+                    chrome.componentName = DesktopChromeActivity.class.getName();
+                    for (int display : new int[]{0, 7}) {
+                        DesktopSelfTestPhoneUiObserver.begin(display);
+                        chrome.windowingMode = "fullscreen";
+                        DesktopSelfTestPhoneUiObserver.observePhoneTasks(List.of(chrome));
+                        chrome.windowingMode = "6";
+                        DesktopSelfTestPhoneUiObserver.observePhoneTasks(List.of(chrome));
+                        chrome.windowingMode = "multi-window";
+                        DesktopSelfTestTasks.tasks = List.of(chrome);
+                        DesktopSelfTestPhoneUiObserver.sampleCurrentTasks();
+                        check(DesktopSelfTestPhoneUiObserver.finish(display).phoneTaskModeChanged == (display == 7),
+                                "only the selected display owns chrome");
+                    }
                 }
                 """);
     }
@@ -139,12 +155,19 @@ public final class DesktopSelfTestPhoneUiObserverTest {
         final DesktopSelfTestPhoneUiObserver.PhoneTaskModeGuard guard =
                 new DesktopSelfTestPhoneUiObserver.PhoneTaskModeGuard();
 
-        assertNull(guard.observe(1, "freeform"));
+        assertNull(guard.observe(1, "freeform", false));
         guard.completeBaseline();
-        assertNull(guard.observe(2, "fullscreen"));
+        assertNull(guard.observe(2, "fullscreen", false));
         assertFalse(guard.violated());
 
-        guard.observe(3, "freeform");
+        guard.observe(3, "freeform", false);
+        assertTrue(guard.violated());
+    }
+
+    @Test public void desktopChromeCannotBecomeAnExtraFloatingWindow() {
+        var guard = new DesktopSelfTestPhoneUiObserver.PhoneTaskModeGuard();
+        guard.completeBaseline();
+        guard.observe(3, "freeform", true);
         assertTrue(guard.violated());
     }
 
@@ -153,9 +176,9 @@ public final class DesktopSelfTestPhoneUiObserverTest {
         final DesktopSelfTestPhoneUiObserver.PhoneTaskModeGuard guard =
                 new DesktopSelfTestPhoneUiObserver.PhoneTaskModeGuard();
 
-        guard.observe(1, "fullscreen");
+        guard.observe(1, "fullscreen", false);
         guard.completeBaseline();
-        guard.observe(1, "freeform");
+        guard.observe(1, "freeform", false);
 
         assertTrue(guard.violated());
     }

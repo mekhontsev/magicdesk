@@ -94,13 +94,18 @@ public final class ShellFullscreenLaunchGuardTest {
     public void homeAndAnchorInsideAPlaneAreOneSibling() {
         final List<FrameworkTaskSnapshotSource.RootEntry> roots = new ArrayList<>(roots(1, -100, 2, 10));
         roots.add(2, root(500, 100));
-        assertEquals(List.of(1, -100, 10, 2),
-                ShellFullscreenLaunchGuard.repairOrder(roots, BOUNDARIES));
+        assertEquals(List.of(1, -100, 10, 2), apply(roots, 1, -100, 2, 10));
     }
 
     @Test
     public void alreadyAdjacentHasNoTransaction() {
         assertTrue(repair(1, -100, 10, 2, -101, 11, 3).isEmpty());
+    }
+
+    @Test
+    public void newPlaneDoesNotReselectAlreadyOrderedApplications() {
+        assertEquals(List.of(-100, 10), ShellFullscreenLaunchGuard.repairOrder(
+                roots(-100, 1, 2, 3, 10), BOUNDARIES));
     }
 
     @Test
@@ -197,8 +202,7 @@ public final class ShellFullscreenLaunchGuardTest {
     public void chromeOutsideTheWorkspaceIsNotReordered() {
         final List<FrameworkTaskSnapshotSource.RootEntry> roots = new ArrayList<>(roots(-100, 1, 10));
         roots.add(0, root(500, 999));
-        assertEquals(List.of(-100, 10, 1),
-                ShellFullscreenLaunchGuard.repairOrder(roots, BOUNDARIES));
+        assertEquals(List.of(-100, 10, 1), apply(roots, -100, 1, 10));
     }
 
     @Test
@@ -228,7 +232,18 @@ public final class ShellFullscreenLaunchGuardTest {
     }
 
     private static List<Integer> repair(final Integer... ids) {
-        return ShellFullscreenLaunchGuard.repairOrder(roots(ids), BOUNDARIES);
+        return apply(roots(ids), ids);
+    }
+
+    private static List<Integer> apply(List<FrameworkTaskSnapshotSource.RootEntry> roots, Integer... ids) {
+        final var moves = ShellFullscreenLaunchGuard.repairOrder(roots, BOUNDARIES);
+        if (moves.isEmpty()) return moves;
+        var result = new ArrayList<>(List.of(ids));
+        for (int i = moves.size() - 1; i >= 0; i--) {
+            assertTrue(result.remove(moves.get(i)));
+            result.add(0, moves.get(i));
+        }
+        return result;
     }
 
     private static List<FrameworkTaskSnapshotSource.RootEntry> roots(final Integer... ids) {

@@ -17,6 +17,11 @@ final class TaskScaleSynchronization {
             throw new IllegalArgumentException("invalid scale change");
         }
         if (!geometry.isCurrent()) return false;
+        if (peer == null) {
+            // The caller verifies both bounds and scale at the transition barrier.
+            geometry.commit();
+            return true;
+        }
         if (peer.read() != before) throw new IllegalStateException("WM and decoration scale disagree");
         boolean requested = false;
         try {

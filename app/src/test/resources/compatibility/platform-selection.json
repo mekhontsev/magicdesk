@@ -2,6 +2,20 @@
   "schemaVersion": 1,
   "fixtures": [
     {
+      "name": "HyperOS hardware without the scaled-window API",
+      "manufacturer": "Xiaomi",
+      "brand": "Redmi",
+      "model": "24074RPD2G",
+      "device": "ruan",
+      "product": "ruan",
+      "fingerprint": "Redmi/ruan/ruan:16/fixture:user/release-keys",
+      "sdk": 36,
+      "nubiaFirmwareAvailable": false,
+      "override": "",
+      "platform": "android",
+      "projectionProvider": "android"
+    },
+    {
       "name": "standard Android 15 device",
       "manufacturer": "Google",
       "brand": "google",

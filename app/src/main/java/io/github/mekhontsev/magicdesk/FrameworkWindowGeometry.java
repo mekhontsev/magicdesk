@@ -32,6 +32,12 @@ final class FrameworkWindowGeometry {
         if (!TaskWindowGeometry.validScale(scale)) {
             throw new IllegalStateException("task window scale is unavailable");
         }
+        if (scale != 1f && retainedScale == null && PlatformDrivers.current().windowing().prefersUnitScale()
+                && !displayBounds.equals(HiddenTaskApi.readBounds(task))) {
+            // A scale-only CHANGE can update TaskInfo without moving the surface.
+            // For an unchanged logical rectangle keep the scale and resize the content.
+            scale = 1f;
+        }
         return new Plan(displayBounds, scale);
     }
 
@@ -81,8 +87,11 @@ final class FrameworkWindowGeometry {
         if (!TaskWindowGeometry.validScale(task.windowScale)) {
             throw new IllegalStateException("task window scale is unavailable after placement");
         }
-        if (task.windowScale != 1f
-                && !TaskDisplayAreaLaunchCommand.satisfiesRequestedBounds(task.bounds, requested)) {
+        boolean fits = TaskDisplayAreaLaunchCommand.satisfiesRequestedBounds(task.bounds, requested);
+        boolean reflow = task.windowScale != 1f && PlatformDrivers.current().windowing().prefersUnitScale()
+                && !requested.equals(task.bounds);
+        if (fits && !reflow) return;
+        if (task.windowScale != 1f) {
             // One finalization of this explicit placement, never an observer-driven repair loop.
             TaskWindowingCommand.resizeBounds(service, displayId, new int[] {taskId}, new Rect[] {requested});
         }

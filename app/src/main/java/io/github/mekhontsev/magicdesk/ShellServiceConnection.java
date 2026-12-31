@@ -23,7 +23,9 @@ final class ShellServiceConnection {
         mConnectedCallback = connectedCallback;
     }
 
-    private static int initializeFramework(IShellCommandService service) throws RemoteException {
+    private record Handshake(int uid, PlatformWindowingDriver.ScalePolicy scalePolicy) {}
+
+    private static Handshake initializeFramework(IShellCommandService service) throws RemoteException {
         if (!BuildConfig.SOURCE_ID.equals(service.sourceId())) {
             throw new SecurityException("command service APK build does not match");
         }
@@ -37,8 +39,8 @@ final class ShellServiceConnection {
             // Unknown Settings must not disable the rest of the privileged service.
             settingError = "desktop developer setting unavailable: " + ShellAccess.usefulMessage(error);
         }
-        service.initializeFramework(desktopToggle, settingError, FrameworkWindowGeometry.enabled());
-        return uid;
+        String policy = service.initializeFramework(desktopToggle, settingError, FrameworkWindowGeometry.enabled());
+        return new Handshake(uid, PlatformWindowingDriver.ScalePolicy.valueOf(policy));
     }
 
     ShellAccess.Snapshot snapshot(ShellAccess.Snapshot source) {
@@ -104,6 +106,12 @@ final class ShellServiceConnection {
         synchronized (mLock) { return mService; }
     }
 
+    PlatformWindowingDriver.ScalePolicy scalePolicy() {
+        synchronized (mLock) {
+            return mService == null ? PlatformWindowingDriver.ScalePolicy.NONE : mAttempt.scalePolicy;
+        }
+    }
+
     IShellCommandService requireConnectedUid(int expectedUid) throws IOException {
         synchronized (mLock) {
             if (!mEnabled || mService == null || mUid != expectedUid)
@@ -162,6 +170,7 @@ final class ShellServiceConnection {
         ShellServiceLauncher.Binding owner;
         boolean finished;
         boolean lostVerifiedService;
+        PlatformWindowingDriver.ScalePolicy scalePolicy;
         String error = "Privileged service is connecting";
 
         Attempt(long timeout) { deadline = SystemClock.uptimeMillis() + timeout; }
@@ -169,12 +178,12 @@ final class ShellServiceConnection {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             synchronized (mLock) { if (mAttempt != this || finished) return; }
             IShellCommandService service = null;
-            int uid = -1;
+            Handshake handshake = null;
             String failure = "Privileged service disconnected during binding";
             try {
                 if (binder != null && binder.pingBinder()) {
                     service = IShellCommandService.Stub.asInterface(binder);
-                    uid = initializeFramework(service);
+                    handshake = initializeFramework(service);
                     failure = "";
                 }
             } catch (RemoteException | RuntimeException exception) {
@@ -185,7 +194,8 @@ final class ShellServiceConnection {
             synchronized (mLock) {
                 if (mAttempt != this || finished) return;
                 mService = service;
-                mUid = service == null ? -1 : uid;
+                mUid = handshake == null ? -1 : handshake.uid();
+                scalePolicy = handshake == null ? PlatformWindowingDriver.ScalePolicy.NONE : handshake.scalePolicy();
                 finished = true;
                 error = failure;
                 mLock.notifyAll();

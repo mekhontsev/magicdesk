@@ -33,7 +33,7 @@ interface detection does not change these boundaries; see
 
 ## Selection And Ownership
 
-`PlatformDrivers` composes the Android baseline with `HonorPlatformDriver` when
+`PlatformDrivers` composes the Android baseline with `HonorWindowingDriver` when
 the task-scale interface is available. Selection does not use manufacturer or
 model names. The extension contributes only `PlatformComponent.WINDOWING`;
 it does not replace shared display, input, HOME or background-work services.

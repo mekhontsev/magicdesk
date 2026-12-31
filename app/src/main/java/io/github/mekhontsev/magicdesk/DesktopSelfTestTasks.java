@@ -6,6 +6,7 @@ import android.graphics.Rect;
 import android.os.SystemClock;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
 
 /** Shared task-stack queries used by self-test suites and cleanup. */
@@ -17,7 +18,40 @@ final class DesktopSelfTestTasks {
     }
 
     static List<TaskStackParser.Entry> readStack() throws IOException {
-        return TaskStackParser.parse(ShellAccess.run("/system/bin/cmd activity stack list"));
+        var stack = TaskStackParser.parse(ShellAccess.run("/system/bin/cmd activity stack list"));
+        if (FrameworkWindowGeometry.enabled()
+                && ShellAccess.windowScalePolicy() != PlatformWindowingDriver.ScalePolicy.NONE
+                && stack.stream().anyMatch(DesktopSelfTestTasks::needsFootprint)) {
+            // Keep the independent root order, mode and visibility. The text stack
+            // reports logical bounds, not the pixels occupied by a scaled client.
+            var tasks = new HashMap<Integer, FrameworkTaskSnapshot>();
+            for (var task : ShellAccess.readTaskInventory(android.view.Display.INVALID_DISPLAY)) {
+                if (task.windowingMode == FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM) {
+                    tasks.put(task.taskId, task);
+                }
+            }
+            stack.replaceAll(entry -> needsFootprint(entry)
+                    ? withFootprint(entry, tasks.get(entry.taskId)) : entry);
+        }
+        return stack;
+    }
+
+    private static boolean needsFootprint(TaskStackParser.Entry entry) {
+        return "freeform".equals(entry.windowingMode) && DesktopSelfTestComponents.isFixtureTask(entry);
+    }
+
+    static TaskStackParser.Entry withFootprint(TaskStackParser.Entry entry, FrameworkTaskSnapshot task) {
+        // Never combine an earlier stack entry with geometry from a later placement.
+        var bounds = TaskStackParser.Bounds.EMPTY;
+        if (task != null && task.taskId == entry.taskId && task.displayId == entry.displayId
+                && entry.packageName.equals(task.packageName)
+                && DesktopSelfTestGeometry.matches(entry.bounds, task.logicalBounds)) {
+            Rect r = task.bounds;
+            bounds = new TaskStackParser.Bounds(r.left, r.top, r.right, r.bottom);
+        }
+        return new TaskStackParser.Entry(entry.rootTaskId, entry.taskId, entry.displayId,
+                entry.packageName, entry.componentName, entry.topActivityName,
+                entry.windowingMode, entry.activityType, bounds, entry.visible);
     }
 
     static TaskStackParser.Entry waitForTask(
@@ -106,19 +140,22 @@ final class DesktopSelfTestTasks {
             final int displayId,
             final int taskId) throws IOException {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
+        List<TaskStackParser.Entry> stack;
+        TaskStackParser.Entry front;
         do {
-            final TaskStackParser.Entry front = findFrontTask(
-                    readStack(),
-                    displayId);
+            stack = readStack();
+            front = findFrontTask(stack, displayId);
             if (front != null && front.taskId == taskId) {
                 return front;
             }
             BoundedStateAwaiter.pause(
-                    BoundedStateAwaiter.Reason.INPUT_FOCUS,
+                    BoundedStateAwaiter.Reason.TASK_HIERARCHY,
                     POLL_MILLIS);
         } while (SystemClock.uptimeMillis() < deadline);
         throw new IOException("task " + taskId
-                + " did not receive front focus on display " + displayId);
+                + " did not become the front application on display " + displayId
+                + "; target=" + describe(findTaskById(stack, taskId))
+                + ", front-app=" + describe(front));
     }
 
     static TaskStackParser.Entry waitForDesktopHostFront(

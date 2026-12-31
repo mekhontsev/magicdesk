@@ -177,6 +177,24 @@ public final class PlatformDriversTest {
     }
 
     @Test
+    public void geometryProbeSkipsUnavailableApiAndReplacesOnlyWindowing() {
+        var device = device("Other", "test", "fixture", "fixture", "fixture");
+        var extension = new WindowGeometryExtension() {
+            @Override public String id() { return "scaled"; }
+            @Override public String name() { return "Scaled window fixture"; }
+            @Override protected boolean canReadTaskScale() { return true; }
+        };
+        var driver = PlatformDrivers.resolve(device, "",
+                ignored -> NubiaFirmwareDetector.unavailable("fixture"),
+                () -> null, () -> extension, () -> { throw new AssertionError("extra probe"); });
+        assertEquals(extension, driver.windowing());
+        for (var component : PlatformComponent.values()) {
+            assertEquals(component == PlatformComponent.WINDOWING ? "scaled" : "android",
+                    driver.selection().provider(component).id);
+        }
+    }
+
+    @Test
     public void debugOverrideSelectsStandardAndroidOnNubiaDevice() {
         final PlatformDevice device = device(
                 "nubia", "nubia", "NX809J", "NX809J", "NX809J");

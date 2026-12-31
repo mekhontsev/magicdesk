@@ -25,10 +25,10 @@ public final class TaskWindowGeometry {
     }
 
     public static Rect logicalBounds(Rect display, float scale) {
-        return scaledSize(display, 1.0 / scale, true);
+        return scaledSize(display, scale, true);
     }
 
-    private static Rect scaledSize(Rect bounds, double scale, boolean outward) {
+    private static Rect scaledSize(Rect bounds, double scale, boolean inverse) {
         if (!Double.isFinite(scale) || scale <= 0) {
             throw new IllegalArgumentException("invalid window scale");
         }
@@ -36,18 +36,24 @@ public final class TaskWindowGeometry {
         if (bounds == null) return result;
         result.left = bounds.left;
         result.top = bounds.top;
-        result.right = edge(bounds.left, (long) bounds.right - bounds.left, scale, outward);
-        result.bottom = edge(bounds.top, (long) bounds.bottom - bounds.top, scale, outward);
+        result.right = edge(bounds.left, (long) bounds.right - bounds.left, scale, inverse);
+        result.bottom = edge(bounds.top, (long) bounds.bottom - bounds.top, scale, inverse);
         return result;
     }
 
-    private static int edge(int origin, long size, double scale, boolean outward) {
-        double extent = size * scale;
+    private static int edge(int origin, long size, double scale, boolean inverse) {
+        double extent = inverse ? size / scale : size * scale;
         if (!Double.isFinite(extent) || extent > Integer.MAX_VALUE
                 || extent < Integer.MIN_VALUE) {
             throw new IllegalArgumentException("window extent overflow");
         }
-        long value = origin + (outward ? (long) Math.ceil(extent) : Math.round(extent));
+        long pixels = inverse ? (long) Math.ceil(extent) : Math.round(extent);
+        // Prefer outward coverage, but don't add a display pixel on every restore
+        // when the adjacent logical size already maps to exactly the requested edge.
+        if (inverse && Math.round(pixels * scale) > size && Math.round((pixels - 1) * scale) == size) {
+            pixels--;
+        }
+        long value = origin + pixels;
         if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) {
             throw new IllegalArgumentException("window coordinate overflow");
         }

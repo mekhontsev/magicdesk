@@ -112,8 +112,10 @@ an anchor into an empty plane while rearranging existing roots.
 controller. Before an admitted Activity launch, it reads the complete typed
 root order and restores each separator immediately below its plane with one
 atomic hierarchy transaction, only when adjacency differs. It preserves the
-relative order, geometry, parent and mode of application roots. The callback
-has no destination options, so every configured observer protects its own
+relative order, geometry, parent and mode of application roots. It raises only
+the shortest necessary prefix of the target order. Re-raising an already
+ordered background root can select it even if its final Z position is unchanged.
+The callback has no destination options, so every configured observer protects its own
 display without guessing from the target package. Selection and focus remain
 owned by the workspace gateway, not this launch guard.
 
@@ -676,7 +678,13 @@ A cold fullscreen launch has no existing surface to migrate. MagicDesk reserves
 an anchored plane before starting the Activity and passes that plane through
 `ActivityOptions.setLaunchTaskDisplayArea` together with fullscreen mode and
 `ACTIVITY_TYPE_STANDARD`; there is no planned intermediate freeform root or
-post-launch reparent. For windowed and fullscreen launches, a task callback is
+post-launch reparent. The first selection uses the same workspace order as
+activation. Even a focused new task can have visible floating roots above it.
+Only those exposed roots contribute to the mixed hierarchy and surface order;
+the launch does not restore covered peers. Selection reuses the task inventory
+and skips the mixed-order query for a single fullscreen target without freeforms.
+
+For windowed and fullscreen launches, a task callback is
 an ID hint, not proof of a profile or display. Before claiming or placing the
 task, MagicDesk confirms its profile, Activity identity, type and display from
 framework task state. An ambiguous match is not claimed. Rollback may remove
@@ -841,14 +849,19 @@ bounds before WMShell has recreated the task decoration. Orientation task
 callbacks wake the shell observer immediately and route the task through the
 same ownership-specific restore operation.
 
-A task in a fullscreen plane exits through ActivityTaskManager's
-existing-task launch path with its final freeform mode, display, and bounds.
+A task exits its fullscreen plane in one WMShell transition. Normally the
+transaction applies freeform geometry, reparents to the standard workspace and
+raises the task. On firmware that clears the mode override on reparent, an
+existing-task launch in that transaction selects the default task display
+area, mode and bounds together. A separate mode change would run before the
+hierarchy operations and expose a freeform task inside the fullscreen plane.
 Each plane has one retained standard anchor task that keeps the source
 hierarchy non-empty until the reparent transition commits and lets the idle
 plane be reused without organizer deletion and recreation.
 On scaled-window firmware, fullscreen residency also retains the observed
-freeform scale. Restore applies that scale and the requested bounds together;
-the fullscreen task's identity scale must not replace it. Native caption
+freeform scale. Restore uses it to compute logical bounds, then checks the
+visible footprint after the transition. The fullscreen task's identity scale
+must not replace the retained value. Native caption
 adoption uses the preceding typed snapshot, and retirement discards the scale.
 Cross-display preparation similarly retains captured source geometry. A cold
 window without a known scale still uses the bounded placement finalization.
