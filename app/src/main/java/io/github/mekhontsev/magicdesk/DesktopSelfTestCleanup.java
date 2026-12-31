@@ -154,14 +154,7 @@ final class DesktopSelfTestCleanup {
             if (target == DesktopSelfTestTarget.SIMULATED
                     && lease != null) {
                 try {
-                    final String configured = ShellAccess.run(
-                            "/system/bin/settings get global "
-                                    + SimulatedDisplayLease.SETTING).trim();
-                    if (!configured.isEmpty() && !"null".equals(configured)) {
-                        clean = false;
-                        detail.append(SimulatedDisplayLease.SETTING).append('=')
-                                .append(configured).append("; ");
-                    }
+                    verifyOverlayRestored();
                 } catch (IOException | RuntimeException error) {
                     clean = false;
                     detail.append("setting verification: ")
@@ -179,6 +172,12 @@ final class DesktopSelfTestCleanup {
         if (desktopAttempted && displayId >= Display.DEFAULT_DISPLAY && displayAlreadyRemoved != null) {
             verifyPhoneDestination(result, displayAlreadyRemoved);
         }
+    }
+
+    static void verifyOverlayRestored() throws IOException {
+        String configured = ShellAccess.run("/system/bin/settings get global " + SimulatedDisplayLease.SETTING).trim();
+        if (!configured.isEmpty() && !"null".equals(configured))
+            throw new IOException(SimulatedDisplayLease.SETTING + "=" + configured);
     }
 
     static void removeFixtureTasks() throws IOException {

@@ -130,11 +130,11 @@ final class ComposedWorkspace implements AutoCloseable {
 
     void openBuiltIn(Intent intent, String label, DesktopLaunchPresentation presentation,
             DesktopActivityLaunchResult.Completion completion) {
-        var entry = intent.getComponent() == null ? null
-                : BuiltInDesktopAppCatalog.findComponent(intent.getComponent().getClassName());
-        if (entry == null) { unavailable(label, completion); return; }
+        var target = intent.getComponent() == null ? null
+                : BuiltInDesktopAppCatalog.windowTarget(intent.getComponent().getClassName());
+        if (target == null) { unavailable(label, completion); return; }
         var app = new AppItem(host.appProfile(), label, host.getPackageName(), true,
-                AppItem.FULLSCREEN_REASON_NONE, null, entry.launchTarget);
+                AppItem.FULLSCREEN_REASON_NONE, null, target);
         open(app, intent, presentation, null, completion);
     }
 

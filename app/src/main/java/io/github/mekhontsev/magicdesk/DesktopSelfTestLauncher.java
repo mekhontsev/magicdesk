@@ -48,16 +48,14 @@ final class DesktopSelfTestLauncher {
 
     static boolean start(final Activity activity, final DesktopSelfTestTarget target,
             final DesktopDisplayOutput.Kind kind, final DesktopSelfTestExecutionPolicy policy,
-            final long requestedRunId) {
+            final long requestedRunId, final DesktopEngine defaultEngine) {
         if (sActive != null || DesktopSelfTestController.isRunning()) {
             return false;
         }
-        final String targetName = kind == null
-                ? target.name().toLowerCase(java.util.Locale.ROOT)
-                : kind.name().toLowerCase(java.util.Locale.ROOT);
-        final long runId = requestedRunId > 0L ? requestedRunId
-                : DesktopSelfTestRunState.beginRequest(
-                        targetName, policy, System.currentTimeMillis());
+        // An accepted automation run already owns its engine; the Activity cannot replace it.
+        final long runId = requestedRunId > 0L ? requestedRunId : DesktopSelfTestRunState.beginRequest(
+                (kind == null ? target.name() : kind.name()).toLowerCase(java.util.Locale.ROOT),
+                defaultEngine, policy, System.currentTimeMillis());
         if (!DesktopSelfTestRunState.isStarting(runId)) {
             return false;
         }
@@ -81,17 +79,18 @@ final class DesktopSelfTestLauncher {
         if (!preparing()) {
             return;
         }
-        final String issue = DesktopSelfTestController.unavailableReason(mContext);
+        final var engine = DesktopSelfTestRunState.snapshot().engine;
+        final String issue = AutomationDeviceState.capture(mContext).selfTestUnavailableReason(engine);
         if (issue != null) {
             finishPreparation(false, issue);
             return;
         }
-        if (DesktopRuntimeBridge.hasWorkspaces()) {
+        if (!DesktopEngine.workspaceIds().isEmpty()) {
             // A rejected launch must not close a user's existing session.
             completePreparation(false, "close the active desktop first");
             return;
         }
-        DesktopSelfTestHostObserver.begin(mRunId);
+        if (engine == DesktopEngine.SYSTEM) DesktopSelfTestHostObserver.begin(mRunId);
         if (mTarget == DesktopSelfTestTarget.SIMULATED) {
             run(null);
         } else if (mTarget == DesktopSelfTestTarget.PHONE) {

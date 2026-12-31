@@ -65,6 +65,20 @@ final class ShellVirtualDisplays implements AutoCloseable {
         return catalog(null);
     }
 
+    /** The public catalog deliberately hides live private displays. Check both ownership and Android. */
+    synchronized boolean hasWindow(int id, String uniqueId, IBinder owner) {
+        if (mDisplays.containsKey(id)) {
+            if (!requireOwned(id, uniqueId, owner).privateWindow)
+                throw new IllegalArgumentException("not a private window display");
+            return true;
+        }
+        // Android can still report the display after VirtualDisplay.release() returned.
+        for (var display : catalog(owner)) {
+            if (display.id == id && uniqueId.equals(display.uniqueId)) return true;
+        }
+        return false;
+    }
+
     private DesktopDisplayInfo[] catalog(IBinder owner) {
         try {
             final DisplayManager manager = ShellIdentityContext.create(mContext)

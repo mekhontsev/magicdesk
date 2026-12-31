@@ -5,6 +5,34 @@ import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 public final class ComposedWorkspaceTest {
+    @Test public void privateDisplayNeedsBothReleaseAndAndroidRemoval() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class IBinder {}
+                final IBinder ticket = new IBinder();
+                static class Entry { boolean privateWindow = true; }
+                final Map<Integer,Entry> mDisplays = new HashMap<>();
+                static class Info { int id = 7; String uniqueId = "client"; }
+                boolean removed;
+                Entry requireOwned(int id, String key, IBinder owner) {
+                    if (owner!=ticket) throw new IllegalArgumentException();
+                    return mDisplays.get(id);
+                }
+                Info[] catalog(IBinder owner) { return removed ? new Info[0] : new Info[]{new Info()}; }
+                public static void verify() {
+                    var f = new Fixture();
+                    f.mDisplays.put(7,new Entry());
+                    check(f.hasWindow(7,"client",f.ticket),"hidden live window");
+                    try { f.hasWindow(7,"client",new IBinder()); throw new AssertionError("other ticket"); }
+                    catch(IllegalArgumentException expected) {}
+                    f.mDisplays.clear();
+                    check(f.hasWindow(7,"client",f.ticket),"Android still reports released display");
+                    check(!f.hasWindow(7,"other",f.ticket),"reused display ID");
+                    f.removed = true;
+                    check(!f.hasWindow(7,"client",f.ticket),"display not gone");
+                }
+                """ + RuntimeSourceFixture.methods("ShellVirtualDisplays", "hasWindow"));
+    }
+
     @Test public void resizeAnchorsOppositeEdgesAndReservesTheWholeClientArea() {
         var g = new WorkspaceGeometry(1440, 840, 182, 128);
         var b = g.initial(0);

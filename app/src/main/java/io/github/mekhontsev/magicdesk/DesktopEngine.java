@@ -12,6 +12,16 @@ enum DesktopEngine {
     final int label;
     DesktopEngine(int label) { this.label = label; }
 
+    String wireName() { return name().toLowerCase(java.util.Locale.ROOT); }
+
+    static DesktopEngine parse(String name) {
+        return switch (name) {
+            case "magicdesk" -> MAGICDESK;
+            case "system" -> SYSTEM;
+            default -> throw new IllegalArgumentException("Unknown desktop engine");
+        };
+    }
+
     static boolean systemAvailable() {
         return RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT);
     }

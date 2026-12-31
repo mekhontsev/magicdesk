@@ -67,6 +67,11 @@ final class DesktopSelfTestRunState {
             final String target,
             final DesktopSelfTestExecutionPolicy mode,
             final long requestedAtMillis) {
+        return beginRequest(target, DesktopEngine.SYSTEM, mode, requestedAtMillis);
+    }
+
+    static long beginRequest(String target, DesktopEngine engine, DesktopSelfTestExecutionPolicy mode,
+            long requestedAtMillis) {
         final Snapshot snapshot;
         synchronized (LOCK) {
             if (sSnapshot.state.active()) {
@@ -77,6 +82,7 @@ final class DesktopSelfTestRunState {
                     runId,
                     State.STARTING,
                     clean(target),
+                    engine,
                     modeName(mode),
                     "PREPARE",
                     "",
@@ -132,6 +138,7 @@ final class DesktopSelfTestRunState {
                     runId,
                     State.RUNNING,
                     selectedTarget,
+                    requestedRunId > 0L ? current.engine : DesktopEngine.SYSTEM,
                     selectedMode,
                     "PREPARE",
                     current.runId == runId
@@ -378,6 +385,16 @@ final class DesktopSelfTestRunState {
         }
     }
 
+    static boolean runningWindowed(long id) {
+        var run = snapshot();
+        return run.engine == DesktopEngine.MAGICDESK && run.runId == id && run.state == State.RUNNING;
+    }
+
+    static void noteWindowedClosed(long runId, int displayId) {
+        if (runningWindowed(runId))
+            requestCancellation(runId, "windowed desktop closed on display " + displayId, "session_closed");
+    }
+
     static boolean isActive() {
         synchronized (LOCK) {
             return sSnapshot.state.active();
@@ -460,6 +477,7 @@ final class DesktopSelfTestRunState {
         final long runId;
         final State state;
         final String target;
+        final DesktopEngine engine;
         final String mode;
         final String stage;
         final String lastCompletedStage;
@@ -476,6 +494,7 @@ final class DesktopSelfTestRunState {
                 final long runId,
                 final State state,
                 final String target,
+                final DesktopEngine engine,
                 final String mode,
                 final String stage,
                 final String lastCompletedStage,
@@ -489,6 +508,7 @@ final class DesktopSelfTestRunState {
             this.runId = runId;
             this.state = state;
             this.target = target;
+            this.engine = engine;
             this.mode = mode;
             this.stage = stage;
             this.lastCompletedStage = lastCompletedStage;
@@ -516,6 +536,7 @@ final class DesktopSelfTestRunState {
                     .put("state", state.wireName())
                     .put("active", active())
                     .put("target", target.isEmpty() ? JSONObject.NULL : target)
+                    .put("engine", engine == null ? JSONObject.NULL : engine.wireName())
                     .put("mode", mode.isEmpty() ? JSONObject.NULL : mode)
                     .put("stage", stage.isEmpty() ? JSONObject.NULL : stage)
                     .put("lastCompletedStage", lastCompletedStage.isEmpty()
@@ -535,7 +556,7 @@ final class DesktopSelfTestRunState {
 
         private Snapshot withStage(final String value, final String label) {
             return new Snapshot(
-                    runId, state, target, mode, value, lastCompletedStage,
+                    runId, state, target, engine, mode, value, lastCompletedStage,
                     cancellationReason,
                     requestedAtMillis, startedAtMillis, completedAtMillis,
                     detail, progress.withStageLabel(label), outcome);
@@ -545,7 +566,7 @@ final class DesktopSelfTestRunState {
                 final DesktopSelfTestResult.State result,
                 final String label, final String checkDetail) {
             return new Snapshot(
-                    runId, state, target, mode, stage, value,
+                    runId, state, target, engine, mode, stage, value,
                     cancellationReason,
                     requestedAtMillis, startedAtMillis, completedAtMillis,
                     detail, progress.completed(value, result, label, checkDetail), outcome);
@@ -553,7 +574,7 @@ final class DesktopSelfTestRunState {
 
         private Snapshot withCancellationRequested(final String detail, final String reason) {
             return new Snapshot(
-                    runId, state, target, mode, stage, lastCompletedStage, reason,
+                    runId, state, target, engine, mode, stage, lastCompletedStage, reason,
                     requestedAtMillis, startedAtMillis, completedAtMillis,
                     detail, progress, outcome);
         }
@@ -565,7 +586,7 @@ final class DesktopSelfTestRunState {
                 final long completedAt,
                 final String outcome) {
             return new Snapshot(
-                    runId, value, target, mode, currentStage,
+                    runId, value, target, engine, mode, currentStage,
                     lastCompletedStage,
                     cancellationReason,
                     requestedAtMillis, startedAtMillis, completedAt,
@@ -574,7 +595,7 @@ final class DesktopSelfTestRunState {
 
         private static Snapshot idle() {
             return new Snapshot(
-                    0L, State.IDLE, "", "", "", "", "",
+                    0L, State.IDLE, "", null, "", "", "", "",
                     0L, 0L, 0L, "no run in this process", Progress.EMPTY, "none");
         }
 

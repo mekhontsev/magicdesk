@@ -26,7 +26,7 @@ it does not consume MCP grants or expose the automation tool catalog.
 | Choose a display or control a tool | [Display preparation](#display-preparation), [tool commands](#control-and-tool-commands), [appearance](#appearance) |
 | Inspect and drive applications | [Semantic UI automation](#semantic-ui-automation), [Linux scope](#linux-scope), [typed D-Bus](#typed-d-bus) |
 | Transfer files or update the app | [File transfers and updates](#file-transfers-and-updates), [Android integration](#android-integration) |
-| Run a managed Desktop self-test | [Self-tests](#self-tests) |
+| Run a desktop self-test | [Self-tests](#self-tests) |
 
 ## Appearance
 
@@ -1366,6 +1366,7 @@ when disabled. Termux retains actual installation/permission facts beside `enabl
 and the effective error. These are not device probes. The APK minimum is Android 11; managed Desktop and its
 self-tests require Android 15+. On Android 11-14, `readiness.selfTestReady` is false
 with `selfTestUnavailableReason`, even when the phone is awake and unlocked.
+`readiness.windowedSelfTestReady` checks the MagicDesk engine independently.
 This does not block independent automation, shell, Files or terminal operations.
 `capture_screenshot` and `sample_pixels` also work without Desktop. An explicit
 display id selects that display. Without a target they select the sole Desktop
@@ -2247,6 +2248,26 @@ discover and invoke App Functions exported by other applications.
 
 ## Self-Tests
 
+Select the window manager independently of the test display in Diagnostics.
+On Android 11-14 only Windowed desktop is available. The choice applies to
+one run and does not change the user's preferred desktop.
+
+- `run_self_test(engine="magicdesk", target="simulated")` exercises Windowed
+  desktop (Android 11+). Two real test Activities run on separate private
+  displays. Checks compare the frame stack with Android task placement,
+  client bounds, typed text and, on API 34+, pixels on the output. They cover
+  Alt+Tab, taskbar minimize/restore, Show desktop, resize, maximize, fullscreen,
+  focus after closing a window and release of the remaining client on teardown.
+  The display owner checks private display identity at launch and removal;
+  the public display catalog hides these displays even while they are live.
+  The run does not provision managed Desktop or acquire HOME.
+- `run_self_test(engine="system", target="simulated")` exercises Android
+  freeform and managed Desktop (Android 15+). This is the default when
+  `engine` is omitted, irrespective of the selected display preference.
+
+Both use the same permission, display targets, execution modes, cancellation,
+and report lifecycle. Synthetic input does not qualify physical peripherals.
+
 Diagnostics shows live test progress from the same `DesktopSelfTestRunState`
 snapshot exposed by MCP: current stage code/label, last completed check/result,
 PASS/WARN/FAIL/NOT_TESTED counts, cancellation and cleanup state. Visible UI
@@ -2267,7 +2288,7 @@ display. The reference excludes translucent pixels and waits for presentation
 effects to complete; it does not assume an opaque background or available blur.
 Missing, occluded and partially covered content remains a failure. These
 on-demand visual checks do not change the theme, window state or input assertions.
-Every target first opens and closes an independent freeform fixture on the selected
+Each System test first opens and closes an independent freeform fixture on the selected
 display, before acquiring HOME or starting Desktop. `FREEFORM-INDEPENDENT` checks
 the application's first frame, actual windowing mode, visibility, bounds and cleanup;
 accepting a launch alone is not a pass. It uses the shared shell launch and WCT
@@ -2289,7 +2310,7 @@ includes a source build identity, process instance id, and installation time,
 so builds sharing a version number and restarted processes can be distinguished.
 
 `get_self_test` separates `currentRun` from `lastCompletedResult`. Each has its
-own run id, target, build identity, and structured checks/failures. Current-run
+own run id, engine, target, build identity, and structured checks/failures. Current-run
 checks retain the last 512 entries and preserve the first failure separately;
 the saved result retains the first 512 checks and up to 512 failures with
 explicit truncation flags. `includeReport=true` adds a bounded text report from

@@ -698,6 +698,7 @@ final class AutomationCommandCatalog {
                         "Run desktop self-test",
                         "Launch the built-in UI self-test on an exact display target.",
                         objectSchema(new JSONObject()
+                                .put("engine", enumProperty("Window owner: system (default, Android 15+) or magicdesk (Android 11+).", "system", "magicdesk"))
                                 .put("target", enumProperty(
                                         "Self-test display target.",
                                         "phone", "simulated",
@@ -2579,6 +2580,7 @@ final class AutomationCommandCatalog {
                         "Whether the run is starting, running, or cleaning up."))
                 .put("target", nullableStringProperty(
                         "Selected phone, simulated, wired, or wireless target."))
+                .put("engine", nullableStringProperty("Selected system or magicdesk window owner."))
                 .put("mode", nullableStringProperty(
                         "Selected full or fail_fast execution mode."))
                 .put("stage", nullableStringProperty(

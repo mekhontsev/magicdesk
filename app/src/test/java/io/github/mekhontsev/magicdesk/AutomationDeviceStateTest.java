@@ -8,6 +8,7 @@ public final class AutomationDeviceStateTest {
         final var state = new AutomationDeviceState(true, false, false, 35,
                 new RuntimeLimits.Values(RuntimeLimits.Access.APP_ONLY, true, true));
         assertFalse(state.toJson(true).getBoolean("selfTestReady"));
+        assertFalse(state.toJson(true).getBoolean("windowedSelfTestReady"));
         assertEquals("check_limits", state.toJson(false).getJSONArray("requiredActions").getString(0));
         assertEquals("Desktop is disabled in Limits", state.selfTestUnavailableReason());
         assertNull(state.phoneUiUnavailableReason());
@@ -34,10 +35,24 @@ public final class AutomationDeviceStateTest {
         assertTrue(missing.toJson(true).isNull("interactive"));
     }
 
-    @Test public void android14CanBeInteractiveWithoutSupportingDesktopTests() throws Exception {
+    @Test public void windowedDoesNotNeedManagedDesktopButStillNeedsAnUnlockedPhone() throws Exception {
+        var limits = new RuntimeLimits.Values(RuntimeLimits.Access.SHELL, true, false);
+        for (int sdk : new int[]{30, 34, 35, 36}) {
+            var ready = new AutomationDeviceState(true, false, false, sdk, limits).toJson(true);
+            assertTrue(ready.getBoolean("windowedSelfTestReady"));
+            assertFalse(ready.getBoolean("selfTestReady"));
+            assertFalse(new AutomationDeviceState(true, false, true, sdk, limits)
+                    .toJson(true).getBoolean("windowedSelfTestReady"));
+        }
+    }
+
+    @Test public void android14SupportsOnlyWindowedSelfTests() throws Exception {
         final var ready = new AutomationDeviceState(true, false, false, 34, RuntimeLimits.DEFAULT);
         assertNull(ready.phoneUiUnavailableReason());
         assertNotNull(ready.selfTestUnavailableReason());
+        assertNull(ready.selfTestUnavailableReason(DesktopEngine.MAGICDESK));
+        assertTrue(ready.toJson(true).getBoolean("windowedSelfTestReady"));
+        assertFalse(ready.toJson(false).getBoolean("windowedSelfTestReady"));
         assertFalse(ready.toJson(true).getBoolean("selfTestReady"));
         assertEquals(ready.selfTestUnavailableReason(), ready.toJson(true).getString("selfTestUnavailableReason"));
         assertEquals(ready.selfTestUnavailableReason(), ready.toJson(false).getString("selfTestUnavailableReason"));

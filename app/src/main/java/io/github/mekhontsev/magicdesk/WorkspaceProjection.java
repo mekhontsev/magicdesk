@@ -28,6 +28,7 @@ final class WorkspaceProjection implements AutoCloseable {
     final View view;
     private Surface surface;
     private ApplicationDisplay source;
+    ApplicationDisplay source() { return source; }
     int sourceId() { return source == null ? -1 : source.id(); }
     private boolean attached, closed;
     private int width, height, density;

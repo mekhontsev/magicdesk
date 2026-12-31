@@ -24,19 +24,19 @@ public final class DiagnosticsActivityTest {
                 boolean mSharing;
                 static void setButtonEnabled(Button button,boolean enabled) {button.enabled=enabled;}
                 static class ShellAccess { static boolean ready; static boolean isReady(){return ready;} }
-                static class Build { static class VERSION { static int SDK_INT; } }
-                static class RuntimeCapabilities {
+                static class RuntimeLimits {
                     static boolean allowed;
-                    static boolean allowsDesktop(int sdk){return allowed && sdk>=35;}
+                    static RuntimeLimits active(){return new RuntimeLimits();}
+                    boolean privilegedAllowed(){return allowed;}
                 }
                 """ + RuntimeSourceFixture.methods("DiagnosticsActivity", "setActionsEnabled") + """
                 public static void verify() {
                     Fixture f=new Fixture();
-                    for(int sdk:new int[]{34,35}) for(boolean limit:new boolean[]{false,true})
+                    for(boolean limit:new boolean[]{false,true})
                             for(boolean shell:new boolean[]{false,true}) for(boolean idle:new boolean[]{false,true}) {
-                        Build.VERSION.SDK_INT=sdk; RuntimeCapabilities.allowed=limit; ShellAccess.ready=shell;
+                        RuntimeLimits.allowed=limit; ShellAccess.ready=shell;
                         f.setActionsEnabled(idle);
-                        check(f.mSelfTest.enabled==(idle && shell && limit && sdk>=35), "self-test prerequisites");
+                        check(f.mSelfTest.enabled==(idle && shell && limit), "windowed test prerequisites");
                         check(f.mVendorProbe.enabled==(idle && shell), "vendor probe prerequisites");
                         check(f.mRefresh.enabled==idle && f.mCopy.enabled==idle && f.mShare.enabled==idle
                                 && f.mOnboarding.enabled==idle,"independent diagnostic actions");
@@ -109,7 +109,7 @@ public final class DiagnosticsActivityTest {
         final String source = source();
         final String completion = between(source,
                 "private void finishReportCollection(",
-                "private void chooseDesktopSelfTestTarget()");
+                "private void chooseDesktopSelfTestTarget(");
         assertTrue(completion.contains("showReport(report, resultStatus);"));
         assertTrue(completion.contains("mLoading = false;"));
         assertTrue(RuntimeSourceFixture.methods("DiagnosticsActivity", "renderRunState")
@@ -127,7 +127,7 @@ public final class DiagnosticsActivityTest {
     @Test
     public void selfTestOutcomeAndCleanupSurviveReportFailure() throws IOException {
         final String completion = between(source(),
-                "private void finishReportCollection(", "private void chooseDesktopSelfTestTarget()");
+                "private void finishReportCollection(", "private void chooseDesktopSelfTestTarget(");
         assertTrue(completion.contains("R.string.diagnostics_self_test_cancelled"));
         assertTrue(completion.contains("state.terminal()"));
         assertTrue(completion.contains("state.detail"));

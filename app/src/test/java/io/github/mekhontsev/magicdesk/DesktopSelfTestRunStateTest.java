@@ -12,6 +12,32 @@ import org.junit.Test;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DesktopSelfTestRunStateTest {
+    @Test
+    public void engineBelongsToAcceptedRunAcrossDiagnosticsAndCleanup() throws Exception {
+        long id = DesktopSelfTestRunState.beginRequest("wired", DesktopEngine.MAGICDESK,
+                DesktopSelfTestExecutionPolicy.FULL, 100L);
+        assertEquals("magicdesk", DesktopSelfTestRunState.snapshot().toJson().getString("engine"));
+        assertEquals(id, DesktopSelfTestRunState.startRun(id, "external",
+                DesktopSelfTestExecutionPolicy.FULL, 200L));
+        DesktopSelfTestRunState.beginCleanup(id);
+        DesktopSelfTestRunState.noteWindowedClosed(id, 4);
+        assertFalse(DesktopSelfTestRunState.snapshot().cancellationRequested);
+        DesktopSelfTestRunState.complete(id, false, true, 300L, "done", 0L);
+        var saved = DesktopSelfTestRunState.snapshot().toJson();
+        assertEquals("magicdesk", saved.getString("engine"));
+        assertEquals("wired", saved.getString("target"));
+    }
+
+    @Test public void onlyClosingTheCurrentWindowedHostCancelsItsRun() {
+        long id = DesktopSelfTestRunState.beginRequest("phone", DesktopEngine.MAGICDESK,
+                DesktopSelfTestExecutionPolicy.FULL, 100L);
+        DesktopSelfTestRunState.startRun(id, "phone", DesktopSelfTestExecutionPolicy.FULL, 200L);
+        DesktopSelfTestRunState.noteWindowedClosed(id - 1, 0);
+        assertFalse(DesktopSelfTestRunState.snapshot().cancellationRequested);
+        DesktopSelfTestRunState.noteWindowedClosed(id, 0);
+        assertTrue(DesktopSelfTestRunState.snapshot().cancellationRequested);
+    }
+
     @Before
     @After
     public void resetRunState() {

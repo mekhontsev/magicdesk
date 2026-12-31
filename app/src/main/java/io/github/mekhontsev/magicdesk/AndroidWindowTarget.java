@@ -41,8 +41,7 @@ record AndroidWindowTarget(Context context, AppItem app, ComponentName component
         if (component == null || !context.getPackageName().equals(component.getPackageName())
                 || !component.getPackageName().equals(app.packageName)
                 || !component.getClassName().equals(app.launchTarget.activityClassName)
-                || BuiltInDesktopAppCatalog.findComponent(component.getClassName()) == null
-                || component.getClassName().equals(ComposedDesktopActivity.class.getName())
+                || BuiltInDesktopAppCatalog.windowTarget(component.getClassName()) == null
                 || !AppProfile.current(context).owns(app.profile.userId))
             throw new IOException("Invalid built-in window");
         var pm = context.getPackageManager();

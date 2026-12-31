@@ -190,6 +190,10 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         return mVirtualDisplays.list();
     }
 
+    @Override public boolean hasWindowDisplay(int displayId, String uniqueId, IBinder ownerToken) {
+        return mVirtualDisplays.hasWindow(displayId, uniqueId, ownerToken);
+    }
+
     @Override public DesktopDisplayInfo createVirtualDisplay(final int width,
             final int height, final int densityDpi, final boolean protectedContent,
             final boolean alwaysUnlocked, final boolean privateWindow, final IBinder ownerToken) {
@@ -209,8 +213,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             IWindowDisplayObserver observer) {
         if (builtIn != null && (taskId >= 0 || !activity.equals(builtIn.getComponent())
                 || !BuildConfig.APPLICATION_ID.equals(activity.getPackageName())
-                || BuiltInDesktopAppCatalog.findComponent(activity.getClassName()) == null
-                || activity.getClassName().equals(ComposedDesktopActivity.class.getName())))
+                || BuiltInDesktopAppCatalog.windowTarget(activity.getClassName()) == null))
             throw new IllegalArgumentException("Invalid built-in window");
         mVirtualDisplays.watchWindow(displayId, uniqueId, ownerToken, observer);
         if (taskId >= 0) {

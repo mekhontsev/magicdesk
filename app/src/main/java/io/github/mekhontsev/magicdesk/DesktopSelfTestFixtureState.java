@@ -74,10 +74,12 @@ final class DesktopSelfTestFixtureState {
             final Context context,
             final String token,
             final int displayId) throws IOException {
-        await(context,
-                DesktopSelfTestActivity.FIRST_FRAME_MARKER_FILE,
-                token + "|" + displayId + "|freeform",
-                displayId);
+        awaitFirstFrame(context, token, displayId, "freeform");
+    }
+
+    static void awaitFirstFrame(Context context, String token, int displayId, String expectedMode) throws IOException {
+        await(context, DesktopSelfTestActivity.FIRST_FRAME_MARKER_FILE,
+                token + "|" + displayId + "|" + expectedMode, displayId);
     }
 
     static void awaitText(

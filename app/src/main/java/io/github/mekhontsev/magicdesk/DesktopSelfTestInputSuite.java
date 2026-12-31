@@ -1159,7 +1159,7 @@ final class DesktopSelfTestInputSuite {
                                 task.bounds, fixture.bounds));
     }
 
-    private static int awaitFixtureColor(
+    static int awaitFixtureColor(
             final DisplayCaptureSource captureSource,
             final int x,
             final int y,
@@ -2312,9 +2312,13 @@ final class DesktopSelfTestInputSuite {
             final String token,
             final String digit) throws IOException {
         waitForTaskInputFocus(displayId, taskId);
-        sendTestKey(displayId, digit);
-        DesktopSelfTestFixtureState.awaitText(
-                context, token, displayId, digit);
+        sendAndVerifyText(context, displayId, displayId, token, digit);
+    }
+
+    static void sendAndVerifyText(Context context, int output, int client, String token, String digit)
+            throws IOException {
+        sendTestKey(output, digit);
+        DesktopSelfTestFixtureState.awaitText(context, token, client, digit);
     }
 
     static void waitForTaskInputFocus(

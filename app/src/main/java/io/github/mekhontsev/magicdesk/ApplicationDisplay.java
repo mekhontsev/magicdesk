@@ -27,6 +27,7 @@ final class ApplicationDisplay implements AutoCloseable {
     }
 
     int id() { return source.id; }
+    boolean present() throws RemoteException { return service.hasWindowDisplay(source.id, source.uniqueId, owner); }
     boolean contains(int displayId) { return source.id == displayId; }
 
     void prepareDrop(AndroidWindowDrag drag, android.os.Handler worker, Runnable start) {

@@ -50,7 +50,14 @@ final class AutomationDeviceState {
     }
 
     String selfTestUnavailableReason() {
-        if (!RuntimeCapabilities.supportsDesktop(sdk)) return "Desktop self-tests require Android 15 or newer";
+        return selfTestUnavailableReason(DesktopEngine.SYSTEM);
+    }
+
+    String selfTestUnavailableReason(DesktopEngine engine) {
+        if (engine == DesktopEngine.MAGICDESK)
+            return mLimits.privilegedAllowed() ? phoneUiUnavailableReason() : "Privileged access is disabled in Limits";
+        if (!RuntimeCapabilities.supportsDesktop(sdk))
+            return "System desktop self-tests require Android 15 or newer";
         return mLimits.desktopAllowed() ? phoneUiUnavailableReason() : "Desktop is disabled in Limits";
     }
 
@@ -71,6 +78,7 @@ final class AutomationDeviceState {
                 .put("deviceLocked", nullable(deviceLocked))
                 .put("keyguardLocked", nullable(keyguardLocked))
                 .put("selfTestReady", selfTestReason == null)
+                .put("windowedSelfTestReady", shellReady && selfTestUnavailableReason(DesktopEngine.MAGICDESK) == null)
                 .put("selfTestUnavailableReason", selfTestReason == null ? JSONObject.NULL : selfTestReason)
                 .put("requiredActions", actions);
     }

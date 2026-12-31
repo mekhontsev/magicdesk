@@ -11,6 +11,14 @@ import java.util.List;
 
 /** Owns the event-driven phone input barrier for non-phone self-tests. */
 final class DesktopSelfTestPhoneInputGuard {
+    static void protect(Context context, DesktopSelfTestTarget target, DesktopSelfTestResult result)
+            throws DesktopSelfTestSteps.AbortSelfTest {
+        if (target != DesktopSelfTestTarget.PHONE) {
+            DesktopSelfTestSteps.require(result, "PHONEUI-000", "Protect the phone during the self-test",
+                    () -> begin(context, result.runId()));
+        }
+    }
+
     private static final int MAX_EVENTS = 16;
     private static final long LIFECYCLE_TIMEOUT_MILLIS = 5_000L;
     private static final List<String> EVENTS = new ArrayList<>();

@@ -16,6 +16,7 @@ public final class ComposedDesktopActivity extends DesktopShellActivity implemen
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Integer, Opening> pending = new HashMap<>();
     private DisplayConnections.Watch connection;
+    long selfTestRunId() { return getIntent().getLongExtra(DiagnosticsActivity.EXTRA_SELF_TEST_RUN_ID, 0); }
 
     private record Opening(int display, String token, BuiltInWindowLauncher.Callback callback) implements Runnable {
         void finish(Throwable error) {
@@ -58,6 +59,7 @@ public final class ComposedDesktopActivity extends DesktopShellActivity implemen
         if (opening != null && !opening.token.equals(getIntent().getStringExtra(REQUEST))) opening = null;
         if (output == null || (state == null && opening == null) || (!output.canHostDesktop && !output.requiresPortableDesktop)
                 || output.id != getCurrentDisplayId() || !ShellAccess.isReady()
+                || selfTestRunId() != 0 && !DesktopSelfTestRunState.runningWindowed(selfTestRunId())
                 || DesktopRuntimeBridge.hasWorkspace(output.id)
                 || BuiltInWindowRegistry.composed(output.id, output.uniqueId) != null) {
             finishAndRemoveTask();
@@ -65,7 +67,8 @@ public final class ComposedDesktopActivity extends DesktopShellActivity implemen
             return;
         }
         connection = DisplayConnections.watch(output.id, this::finishAndRemoveTask);
-        initializeLocalShell(state, output);
+        initializeLocalShell(state, output, selfTestRunId() == 0 ? DesktopSessionPolicy.USER
+                : DesktopSessionPolicy.ISOLATED_SELF_TEST);
         BuiltInWindowRegistry.register(this);
         DesktopAutomationEventJournal.record("desktop", "opened", true, "display=" + output.id);
         if (opening != null) opening.finish(null);
@@ -76,6 +79,7 @@ public final class ComposedDesktopActivity extends DesktopShellActivity implemen
         if (connection != null) {
             connection.close();
             BuiltInWindowRegistry.unregister(this);
+            if (selfTestRunId() != 0) DesktopSelfTestRunState.noteWindowedClosed(selfTestRunId(), getCurrentDisplayId());
             DesktopAutomationEventJournal.record("desktop", "closed", true, "display=" + getCurrentDisplayId());
             ControlActivity.refreshPanel();
         }

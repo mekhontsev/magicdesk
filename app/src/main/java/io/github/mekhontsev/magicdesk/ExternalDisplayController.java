@@ -32,6 +32,24 @@ public final class ExternalDisplayController {
         return findSource(ShellAccess.listDesktopDisplays(), "overlay");
     }
 
+    static int awaitOverlayDisplay() throws IOException {
+        // DisplayManager may publish the overlay before WindowManager creates its DisplayContent.
+        final long deadline = android.os.SystemClock.uptimeMillis() + START_TIMEOUT_MS;
+        IOException pending = null;
+        do {
+            int id = findOverlayDisplayId();
+            if (id > 0) {
+                try {
+                    if (ShellAccess.readDisplayDensity(id) > 0) return id;
+                } catch (IOException notReady) {
+                    pending = notReady;
+                }
+            }
+            BoundedStateAwaiter.pause(BoundedStateAwaiter.Reason.DISPLAY_STATE, STATE_POLL_MS);
+        } while (android.os.SystemClock.uptimeMillis() < deadline);
+        throw new IOException("Simulated display did not become ready in WindowManager", pending);
+    }
+
     static int findSource(final DesktopDisplayInfo[] displays, final String source) {
         return findSource(displays, source, null);
     }

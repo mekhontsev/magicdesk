@@ -139,6 +139,6 @@ public final class DesktopSelfTestCleanupOrchestrationTest {
                         int display, SimulatedDisplayLease lease) { run(result, target, display, lease, true); }
                 public static void verify() { DesktopSelfTestResult result = new DesktopSelfTestResult();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods("DesktopSelfTestCleanup",
-                "run", "closeDesktopSessionAndWait", "requireShell"));
+                "run", "closeDesktopSessionAndWait", "requireShell", "verifyOverlayRestored"));
     }
 }

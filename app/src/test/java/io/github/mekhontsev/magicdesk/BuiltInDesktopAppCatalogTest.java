@@ -14,6 +14,15 @@ import java.util.HashSet;
 import java.util.Set;
 
 public final class BuiltInDesktopAppCatalogTest {
+    @Test public void fixtureIsOnlyAWindowClientAndCannotExposeArbitraryComponents() {
+        String fixture = DesktopSelfTestActivity.class.getName();
+        assertNull(BuiltInDesktopAppCatalog.findComponent(fixture));
+        assertEquals(fixture, BuiltInDesktopAppCatalog.windowTarget(fixture).activityClassName);
+        assertNull(BuiltInDesktopAppCatalog.windowTarget(ComposedDesktopActivity.class.getName()));
+        assertNull(BuiltInDesktopAppCatalog.windowTarget(DesktopSelfTestBrowserActivity.class.getName()));
+        assertNull(BuiltInDesktopAppCatalog.windowTarget("some.other.Activity"));
+    }
+
     @Test public void toolHostsDoNotInheritDesktopOrShellPrerequisites() {
         assertEquals(RuntimeCapabilities.Service.SHELL,
                 BuiltInDesktopAppCatalog.requiredService(BuiltInDesktopAppCatalog.filesTarget()));

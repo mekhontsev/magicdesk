@@ -173,6 +173,14 @@ final class BuiltInDesktopAppCatalog {
     private BuiltInDesktopAppCatalog() {
     }
 
+    // A diagnostic fixture is a private-display client, never a launcher or tool entry.
+    static AppLaunchTarget windowTarget(String component) {
+        if (DesktopSelfTestComponents.FIXTURE_CLASS.equals(component))
+            return AppLaunchTarget.explicit(PACKAGE_NAME, component, "");
+        var entry = findComponent(component);
+        return entry == null || entry == COMPOSED_DESKTOP ? null : entry.launchTarget;
+    }
+
     static boolean hostsApplications(AppLaunchTarget target) {
         final Entry entry = find(target);
         return entry == X11_WINDOW || entry == WAYLAND_WINDOW;

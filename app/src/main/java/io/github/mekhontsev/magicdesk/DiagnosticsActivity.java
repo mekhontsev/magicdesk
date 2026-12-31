@@ -8,7 +8,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Rect;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
@@ -117,7 +116,7 @@ public final class DiagnosticsActivity extends Activity {
         intent.removeExtra(EXTRA_SELF_TEST_DISPLAY_KIND);
         intent.removeExtra(EXTRA_SELF_TEST_EXECUTION_POLICY);
         intent.removeExtra(EXTRA_SELF_TEST_RUN_ID);
-        DesktopSelfTestLauncher.start(this, target, kind, policy, runId);
+        DesktopSelfTestLauncher.start(this, target, kind, policy, runId, DesktopEngine.SYSTEM);
         renderRunState();
         return true;
     }
@@ -257,7 +256,9 @@ public final class DiagnosticsActivity extends Activity {
             mReportView.setTextSize(16);
             mReportView.setTextIsSelectable(false);
             mReportView.setText(getString(R.string.diagnostics_self_test_progress,
-                    state.target, state.stage, progress.stageLabel,
+                    state.target + " (" + getString(state.engine == DesktopEngine.MAGICDESK
+                            ? R.string.composed_desktop : R.string.desktop_engine_system) + ")",
+                    state.stage, progress.stageLabel,
                     progress.passed, progress.warnings, progress.failed, progress.notTested,
                     state.lastCompletedStage, progress.lastResult, progress.lastLabel,
                     progress.lastDetail));
@@ -353,7 +354,17 @@ public final class DiagnosticsActivity extends Activity {
             if (state.active()) {
                 DesktopSelfTestRunState.requestCancellation(state.runId);
             } else {
-                chooseDesktopSelfTestTarget();
+                if (!DesktopEngine.systemAvailable()) {
+                    chooseDesktopSelfTestTarget(DesktopEngine.MAGICDESK);
+                    return;
+                }
+                UiDialogs.builder(this)
+                        .setTitle(R.string.diagnostics_self_test)
+                        .setItems(new String[]{getString(R.string.desktop_engine_system),
+                                getString(R.string.composed_desktop)}, (dialog, which) ->
+                                chooseDesktopSelfTestTarget(which == 0 ? DesktopEngine.SYSTEM : DesktopEngine.MAGICDESK))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
             }
         });
         final LinearLayout.LayoutParams selfTestParams =
@@ -449,7 +460,7 @@ public final class DiagnosticsActivity extends Activity {
         renderRunState();
     }
 
-    private void chooseDesktopSelfTestTarget() {
+    private void chooseDesktopSelfTestTarget(DesktopEngine engine) {
         if (mLoading || DesktopSelfTestRunState.isActive()
                 || DesktopSelfTestController.isRunning()) {
             return;
@@ -466,7 +477,7 @@ public final class DiagnosticsActivity extends Activity {
                             ? DesktopSelfTestTarget.SIMULATED : which == 1
                             ? DesktopSelfTestTarget.EXTERNAL : DesktopSelfTestTarget.PHONE;
                     DesktopSelfTestLauncher.start(this, target, null,
-                            DesktopSelfTestExecutionPolicy.FULL, 0L);
+                            DesktopSelfTestExecutionPolicy.FULL, 0L, engine);
                     renderRunState();
                 })
                 .setNegativeButton(android.R.string.cancel, null)
@@ -663,7 +674,7 @@ public final class DiagnosticsActivity extends Activity {
         setButtonEnabled(mCopy, enabled && mReport != null && !mReport.text.isEmpty());
         setButtonEnabled(mShare, enabled && mReport != null && !mReport.text.isEmpty() && !mSharing);
         final boolean shellReady = enabled && ShellAccess.isReady();
-        setButtonEnabled(mSelfTest, shellReady && RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT));
+        setButtonEnabled(mSelfTest, shellReady && RuntimeLimits.active().privilegedAllowed());
         setButtonEnabled(mOnboarding, enabled);
         setButtonEnabled(mVendorProbe, shellReady);
     }

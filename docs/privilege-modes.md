@@ -82,8 +82,8 @@ or a retry through another manager after a permission or service failure.
 Independent **Termux integration** and **Managed Desktop** switches default to on.
 Disabling Termux blocks its RUN_COMMAND execution, PTYs and graphical executors, not shell-backed sessions or
 the installed Termux app itself. Disabling Managed Desktop blocks System workspace
-startup, setup and self-tests. Independent display resources, input control and
-the MagicDesk windowed host still require privileged access, not managed Desktop.
+startup, setup and System self-tests. Independent display resources, input control,
+the MagicDesk windowed host and its self-tests require privileged access, not managed Desktop.
 System requires privileged access, API 35 and completed device setup.
 
 `RuntimeLimits` stores app-private settings and freezes them at process startup.

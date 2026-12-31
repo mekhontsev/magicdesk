@@ -378,12 +378,8 @@ final class DesktopAutomationController {
 
     private DesktopAutomationResult startDesktop(JSONObject args)
             throws JSONException, IOException, InterruptedException {
-        var engine = switch (optionalString(args, "engine", "")) {
-            case "magicdesk" -> DesktopEngine.MAGICDESK;
-            case "system" -> DesktopEngine.SYSTEM;
-            case "" -> null;
-            default -> throw new IllegalArgumentException("Unknown desktop engine");
-        };
+        var name = optionalString(args, "engine", "");
+        var engine = name.isEmpty() ? null : DesktopEngine.parse(name);
         if (engine == DesktopEngine.SYSTEM) RuntimeCapabilities.requireDesktop();
         if (args.has("displayId")) {
             if (args.has("target")) throw new IllegalArgumentException("use displayId or target, not both");
@@ -1080,7 +1076,8 @@ final class DesktopAutomationController {
     private DesktopAutomationResult runSelfTest(final JSONObject args)
             throws JSONException {
         final AutomationDeviceState readiness = AutomationDeviceState.capture(mContext);
-        final String unavailable = readiness.selfTestUnavailableReason();
+        final var engine = DesktopEngine.parse(optionalString(args, "engine", "system"));
+        final String unavailable = readiness.selfTestUnavailableReason(engine);
         if (unavailable != null) {
             return DesktopAutomationResult.failure(
                     unavailable, readiness.toJson(ShellAccess.currentSnapshot().isReady()));
@@ -1126,7 +1123,7 @@ final class DesktopAutomationController {
         }
         final long requestedAtMillis = System.currentTimeMillis();
         final long runId = DesktopSelfTestRunState.beginRequest(
-                rawTarget, executionPolicy, requestedAtMillis);
+                rawTarget, engine, executionPolicy, requestedAtMillis);
         if (runId <= 0L) {
             return DesktopAutomationResult.failure(
                     DesktopAutomationErrorCode.ACTION_FAILED,

@@ -35,6 +35,7 @@ public final class DesktopSelfTestResult {
     private final long mStartedAtMillis;
     private final long mRunId;
     private final String mTarget;
+    private final String mEngine;
     private final String mMode;
     private final List<Check> mChecks = new ArrayList<>();
     private long mFinishedAtMillis;
@@ -51,6 +52,7 @@ public final class DesktopSelfTestResult {
         final boolean bound = runId > 0L && run.runId == runId;
         mStartedAtMillis = bound && run.startedAtMillis > 0L ? run.startedAtMillis : startedAtMillis;
         mTarget = bound ? run.target : "";
+        mEngine = bound ? run.engine.wireName() : "";
         mMode = bound ? run.mode : "";
     }
 
@@ -130,7 +132,8 @@ public final class DesktopSelfTestResult {
                 ? mFinishedAtMillis : System.currentTimeMillis();
         final StringBuilder output = new StringBuilder(4_096);
         output.append("## Desktop self-test\n")
-                .append("Run: ").append(mRunId).append(" target=").append(mTarget).append('\n')
+                .append("Run: ").append(mRunId).append(" target=").append(mTarget)
+                .append(" engine=").append(mEngine).append('\n')
                 .append("Generated UTC: ").append(utc(mStartedAtMillis)).append('\n')
                 .append("Duration: ")
                 .append(Math.max(0L, finishedAt - mStartedAtMillis))
@@ -191,6 +194,7 @@ public final class DesktopSelfTestResult {
         }
         final JSONObject value = new JSONObject().put("available", true)
                 .put("runId", mRunId).put("target", mTarget).put("mode", mMode)
+                .put("engine", mEngine)
                 .put("buildId", BuildConfig.SOURCE_ID)
                 .put("versionName", BuildConfig.VERSION_NAME)
                 .put("startedAtMillis", mStartedAtMillis)

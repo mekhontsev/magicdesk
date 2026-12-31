@@ -98,9 +98,12 @@ final class DesktopSelfTestController {
             return finish(result, null, runId);
         }
         final Context appContext = context.getApplicationContext();
+        final var engine = DesktopSelfTestRunState.snapshot().engine;
+        final var windowed = engine == DesktopEngine.MAGICDESK
+                ? new DesktopSelfTestWindowedSuite(appContext, result) : null;
         DesktopSelfTestPhoneInputGuard.cancel();
         DesktopSelfTestTaskStackGuard.cancel();
-        if (!DesktopSelfTestHostObserver.isActive(runId)) {
+        if (windowed == null && !DesktopSelfTestHostObserver.isActive(runId)) {
             DesktopSelfTestHostObserver.begin(runId);
         }
         int displayId = Display.INVALID_DISPLAY;
@@ -114,7 +117,7 @@ final class DesktopSelfTestController {
         result.arm(policy);
         try {
             DesktopSelfTestRunState.checkpoint();
-            final String phoneUiIssue = unavailableReason(appContext);
+            final String phoneUiIssue = AutomationDeviceState.capture(appContext).selfTestUnavailableReason(engine);
             if (phoneUiIssue != null) {
                 result.add(DesktopSelfTestResult.State.FAIL,
                         "SELFTEST-PRECONDITION-000",
@@ -128,7 +131,7 @@ final class DesktopSelfTestController {
             result.add(DesktopSelfTestResult.State.PASS,
                     "SELFTEST-TARGET-001",
                     "Selected test display",
-                    target.name());
+                    target.name() + ", engine=" + engine.wireName());
             require(result, "API-SHELL-001", "Privileged command service", () -> {
                 final int uid = ShellAccess.connectAndGetUid();
                 if (!ShellAccess.isSupportedServiceUid(uid)) {
@@ -141,18 +144,19 @@ final class DesktopSelfTestController {
                     "SELFTEST-WORKSPACE-001",
                     "Isolate the self-test workspace",
                     "saved workspace restore and persistence disabled");
-            workspaceLease = WorkspaceIsolationLease.open();
-            staleTransitionBaseline = inspectWindowTransitionPrecondition(
-                    appContext, result);
+            if (windowed == null) {
+                workspaceLease = WorkspaceIsolationLease.open();
+                staleTransitionBaseline = inspectWindowTransitionPrecondition(appContext, result);
+            }
             requireNoActiveDesktop(appContext, result);
-            if (!DesktopSelfTestCapabilityAudit.run(
+            if (windowed == null && !DesktopSelfTestCapabilityAudit.run(
                     appContext, result, target, selectedDisplay)) {
                 throw new AbortSelfTest();
             }
             if (target == DesktopSelfTestTarget.SIMULATED) {
                 final boolean existingOverlay =
                         inspectConfiguredOverlay(result);
-                requireNoStaleDesktopRepositories(result);
+                if (windowed == null) requireNoStaleDesktopRepositories(result);
                 if (!existingOverlay) {
                     lease = require(result,
                             "DISPLAY-001",
@@ -165,16 +169,8 @@ final class DesktopSelfTestController {
                             "Create simulated display lease",
                             "using the pre-existing overlay display");
                 }
-                displayId = require(result,
-                        "DISPLAY-002", "Create simulated display", () -> {
-                            final int created = waitForOverlayDisplay();
-                            if (created <= Display.DEFAULT_DISPLAY) {
-                                throw new IOException(
-                                        "Android did not create "
-                                                + SimulatedDisplayLease.SPEC);
-                            }
-                            return Integer.valueOf(created);
-                        }, null).intValue();
+                displayId = require(result, "DISPLAY-002", "Create simulated display",
+                        ExternalDisplayController::awaitOverlayDisplay);
                 final int simulatedDisplayId = displayId;
                 require(result, "DISPLAY-DPI-001",
                         "Prepare standard simulated display density", () -> {
@@ -188,36 +184,40 @@ final class DesktopSelfTestController {
             } else {
                 displayId = requireSelectedDisplay(target, selectedDisplay, result);
             }
-            if (target == DesktopSelfTestTarget.PHONE) {
-                preparePhoneSystemPanel(result);
-            }
-            DesktopSelfTestFreeformProbe.run(appContext, displayId, result);
-            DesktopSelfTestWindowSuite.run(
-                    appContext, target, displayTarget, result, workspaceLease);
-            // Custom suites may finish without another Steps.require/check.
-            // Honour Stop before starting expected display destruction.
-            DesktopSelfTestRunState.checkpoint();
-            if (target == DesktopSelfTestTarget.SIMULATED) {
-                // Expected display destruction must not be classified as host
-                // or phone-UI instability by the lifecycle observers.
-                recordDesktopHostObservation(result);
-                recordPhoneUiObservation(result, displayId);
-                observationsRecorded = true;
-                if (lease != null) {
-                    DesktopSelfTestDisplayRemovalSuite.run(
-                            result, displayId, lease);
+            if (windowed != null) {
+                windowed.run(target, displayId);
+            } else {
+                if (target == DesktopSelfTestTarget.PHONE) {
+                    preparePhoneSystemPanel(result);
+                }
+                DesktopSelfTestFreeformProbe.run(appContext, displayId, result);
+                DesktopSelfTestWindowSuite.run(
+                        appContext, target, displayTarget, result, workspaceLease);
+                // Custom suites may finish without another Steps.require/check.
+                // Honour Stop before starting expected display destruction.
+                DesktopSelfTestRunState.checkpoint();
+                if (target == DesktopSelfTestTarget.SIMULATED) {
+                    // Expected display destruction must not be classified as host
+                    // or phone-UI instability by the lifecycle observers.
+                    recordDesktopHostObservation(result);
+                    recordPhoneUiObservation(result, displayId);
+                    observationsRecorded = true;
+                    if (lease != null) {
+                        DesktopSelfTestDisplayRemovalSuite.run(
+                                result, displayId, lease);
+                    } else {
+                        DesktopSelfTestDisplayRemovalSuite.addNotTested(
+                                result,
+                                "the pre-existing simulated display is not "
+                                        + "owned by the self-test");
+                    }
                 } else {
                     DesktopSelfTestDisplayRemovalSuite.addNotTested(
                             result,
-                            "the pre-existing simulated display is not "
-                                    + "owned by the self-test");
+                            "the selected display is not owned by the self-test");
                 }
-            } else {
-                DesktopSelfTestDisplayRemovalSuite.addNotTested(
-                        result,
-                        "the selected display is not owned by the self-test");
+                displayRemovalRecorded = true;
             }
-            displayRemovalRecorded = true;
         } catch (DesktopSelfTestRunState.Cancelled cancelled) {
             result.cancel();
         } catch (DesktopSelfTestResult.StopAfterFirstFailure stopped) {
@@ -253,7 +253,7 @@ final class DesktopSelfTestController {
                         orientationLease,
                         observationsRecorded,
                         displayRemovalRecorded,
-                        staleTransitionBaseline);
+                        staleTransitionBaseline, windowed);
             } catch (RuntimeException error) {
                 result.add(DesktopSelfTestResult.State.FAIL,
                         "SELFTEST-CLEANUP-000",
@@ -275,8 +275,17 @@ final class DesktopSelfTestController {
             final PhoneOrientationLease orientationLease,
             final boolean observationsRecorded,
             final boolean displayRemovalRecorded,
-            final Map<String, Integer> staleTransitionBaseline) {
+            final Map<String, Integer> staleTransitionBaseline,
+            final DesktopSelfTestWindowedSuite windowed) {
         try {
+            if (windowed != null) {
+                try {
+                    recordPhoneInputGuard(result, displayId);
+                } finally {
+                    windowed.cleanup(displayId, displayLease);
+                }
+                return;
+            }
             try {
                 DesktopSelfTestTaskStackGuard.finish(result);
                 if (!observationsRecorded) {
@@ -300,9 +309,10 @@ final class DesktopSelfTestController {
                 }
             } finally {
                 restorePhoneOrientation(result, orientationLease);
-                recordWindowTransitionHealth(
-                        context, result, staleTransitionBaseline);
-                recordWindowTransitionLogHealth(result, displayId);
+                if (windowed == null) {
+                    recordWindowTransitionHealth(context, result, staleTransitionBaseline);
+                    recordWindowTransitionLogHealth(result, displayId);
+                }
                 restoreResultTask(result, target, resultTaskId);
             }
         }
@@ -375,10 +385,6 @@ final class DesktopSelfTestController {
                     "Return to diagnostics after phone self-test",
                     usefulMessage(error));
         }
-    }
-
-    static String unavailableReason(final Context context) {
-        return AutomationDeviceState.capture(context).selfTestUnavailableReason();
     }
 
     private static Map<String, Integer> inspectWindowTransitionPrecondition(
@@ -547,7 +553,7 @@ final class DesktopSelfTestController {
             final Context context,
             final DesktopSelfTestResult result) throws AbortSelfTest {
         final int activeDisplay = findBlockingDesktopDisplay(
-                DesktopRuntimeBridge.workspaceDisplayIds().stream().findFirst().orElse(-1),
+                DesktopEngine.workspaceIds().stream().findFirst().orElse(-1),
                 Display.INVALID_DISPLAY);
         if (activeDisplay >= 0) {
             failAndAbort(result, "SELFTEST-PRECONDITION-001",
@@ -693,20 +699,6 @@ final class DesktopSelfTestController {
         return selected;
     }
 
-    private static int waitForOverlayDisplay() throws IOException {
-        final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
-        do {
-            final int displayId = ExternalDisplayController.findOverlayDisplayId();
-            if (displayId > Display.DEFAULT_DISPLAY) {
-                return displayId;
-            }
-            BoundedStateAwaiter.pause(
-                    BoundedStateAwaiter.Reason.DISPLAY_STATE,
-                    POLL_MILLIS);
-        } while (SystemClock.uptimeMillis() < deadline);
-        return -1;
-    }
-
     private static void recordDesktopHostObservation(final DesktopSelfTestResult result) {
         final DesktopSelfTestHostObserver.Observation observation =
                 DesktopSelfTestHostObserver.finish();
@@ -727,7 +719,7 @@ final class DesktopSelfTestController {
                 observation.detail);
     }
 
-    private static void recordPhoneUiObservation(
+    private static DesktopSelfTestPhoneInputGuard.Observation recordPhoneInputGuard(
             final DesktopSelfTestResult result,
             final int displayId) {
         final DesktopSelfTestPhoneInputGuard.Observation inputGuard =
@@ -750,6 +742,11 @@ final class DesktopSelfTestController {
                     "Keep self-test input off the phone display",
                     inputGuard.detail);
         }
+        return inputGuard;
+    }
+
+    private static void recordPhoneUiObservation(DesktopSelfTestResult result, int displayId) {
+        var inputGuard = recordPhoneInputGuard(result, displayId);
         String restorationError = null;
         try {
             if (inputGuard.observed && inputGuard.closed) {

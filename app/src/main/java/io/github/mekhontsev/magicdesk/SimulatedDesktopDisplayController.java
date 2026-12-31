@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 
@@ -105,23 +104,14 @@ final class SimulatedDesktopDisplayController {
 
     private static int acquireNew(final VirtualDisplaySpec spec) throws IOException {
         final SimulatedDisplayLease lease = SimulatedDisplayLease.open(spec);
-        final long deadline = SystemClock.uptimeMillis()
-                + ExternalDisplayController.START_TIMEOUT_MS;
         boolean acquired = false;
         try {
-            do {
-                final int createdDisplayId = ExternalDisplayController.findOverlayDisplayId();
-                if (createdDisplayId > Display.DEFAULT_DISPLAY) {
-                    sUniqueId = DesktopDisplayCatalog.systemUniqueId(createdDisplayId);
-                    sLease = lease;
-                    sDisplayId = createdDisplayId;
-                    acquired = true;
-                    return createdDisplayId;
-                }
-                BoundedStateAwaiter.pause(BoundedStateAwaiter.Reason.DISPLAY_STATE,
-                        ExternalDisplayController.STATE_POLL_MS);
-            } while (SystemClock.uptimeMillis() < deadline);
-            throw new IOException("Android did not create the requested preview display");
+            final int createdDisplayId = ExternalDisplayController.awaitOverlayDisplay();
+            sUniqueId = DesktopDisplayCatalog.systemUniqueId(createdDisplayId);
+            sLease = lease;
+            sDisplayId = createdDisplayId;
+            acquired = true;
+            return createdDisplayId;
         } finally {
             if (!acquired) { lease.close(); }
         }

@@ -238,7 +238,8 @@ public abstract class DesktopShellActivity extends BackActionActivity
 
     final ComposedWorkspace composedWindows() { return mWindows; }
 
-    final void initializeLocalShell(Bundle state, DesktopDisplayInfo output) {
+    final void initializeLocalShell(Bundle state, DesktopDisplayInfo output, DesktopSessionPolicy policy) {
+        mSessionPolicy = policy;
         mExpectedDisplayId = output.id;
         mDisplayTarget = output.surfaceTarget();
         mWindows = new ComposedWorkspace(this, output);

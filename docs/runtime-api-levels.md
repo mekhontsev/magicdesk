@@ -58,11 +58,12 @@ service startup never acquires a new HOME lease.
 
 Below API 35 the control panel omits the window manager selector. **Start desktop**
 and **Start portable desktop here** use the MagicDesk windowed host; neither
-requests managed Desktop. `get_state.readiness.selfTestReady`
-includes the Desktop SDK prerequisite; `selfTestUnavailableReason` distinguishes
-an unsupported test from a locked phone. MCP and UI test entry points reject
-before session/display preparation. Device readiness and client grants remain
-separate from these feature requirements.
+requests managed Desktop. Diagnostics offers only the Windowed desktop self-test
+on these releases. `get_state.readiness.selfTestReady` and
+`selfTestUnavailableReason` describe the default System test, which rejects
+unsupported requests before session/display preparation. `windowedSelfTestReady`
+describes the MagicDesk engine independently of managed Desktop support.
+Device readiness and client grants remain separate.
 
 Termux-only operation does not need the privileged display catalog. The panel
 and Start can select any display exposed to the app. Interactive launches without

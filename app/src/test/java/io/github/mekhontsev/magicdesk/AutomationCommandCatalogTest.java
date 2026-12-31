@@ -688,6 +688,10 @@ public final class AutomationCommandCatalogTest {
         final JSONObject runTool = tool(tools, "run_self_test");
         final JSONObject schema = runTool
                 .getJSONObject("inputSchema");
+        final JSONArray engines = schema.getJSONObject("properties")
+                .getJSONObject("engine").getJSONArray("enum");
+        assertTrue(contains(engines, "system"));
+        assertTrue(contains(engines, "magicdesk"));
         final JSONArray modes = schema.getJSONObject("properties")
                 .getJSONObject("mode")
                 .getJSONArray("enum");

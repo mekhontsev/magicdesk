@@ -537,9 +537,9 @@ the handoff format without requiring the agent to inherit prior chat history.
    complete normal Device Setup only for managed Desktop on Android 15+.
 2. Open **Tools > Diagnostics**, refresh the normal report, then explicitly run
    **Extended vendor probe** if the standard driver lacks a firmware feature.
-3. On Android 15+, run the self-test for each available phone, simulated, wired,
-   and wireless target while the device is awake and unlocked. On Android 11-14,
-   use the independent-service matrix instead.
+3. Run the Windowed desktop self-test on Android 11+ and the System self-test
+   on Android 15+ for each available phone, simulated, wired and wireless target.
+   Keep the phone awake and unlocked. Record the engine with each result.
 4. Open **Compatibility checklist** and record manual results for startup,
    window geometry, fullscreen restore, physical input, capture, task restore,
    HOME-role lifecycle, and output configuration on each target.
