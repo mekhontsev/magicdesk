@@ -20,7 +20,7 @@ final class DisplayAppLauncher {
     static void launch(Activity activity, AppItem app, int displayId, String uniqueId,
             DesktopLaunchPresentation presentation, BooleanSupplier canLaunch,
             Runnable onStarted, Consumer<Throwable> onFailure) {
-        launch(activity, app, DesktopRuntimeBridge.resolveToolTarget("auto", displayId), uniqueId, presentation,
+        launch(activity, app, DesktopEngine.resolveToolTarget("auto", displayId), uniqueId, presentation,
                 canLaunch, onStarted, onFailure);
     }
 
@@ -36,7 +36,7 @@ final class DisplayAppLauncher {
             AppProfile.requireCurrent(context, reference.application);
             return new LauncherAppRepository(context).findOrLoad(
                     java.util.List.of(), reference.application, reference.launchTarget(), false);
-        }, DesktopRuntimeBridge.resolveToolTarget("auto", output.id), output.uniqueId,
+        }, DesktopEngine.resolveToolTarget("auto", output.id), output.uniqueId,
                 DesktopLaunchPresentation.automatic(), canLaunch, () -> complete.accept(null), complete);
     }
 
@@ -51,9 +51,11 @@ final class DisplayAppLauncher {
                 if (local) RuntimeCapabilities.current(context).require(context,
                         BuiltInDesktopAppCatalog.requiredService(app.launchTarget));
                 InteractiveActivityLaunch.requireDestination(context, target.displayId, uniqueId);
-                target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
+                target.requireCurrent(DesktopEngine::has);
                 if (!canLaunch.getAsBoolean()) { return; }
                 if (!local) {
+                    if (target.desktop && BuiltInWindowRegistry.composed(target.displayId, uniqueId) != null)
+                        throw new IllegalStateException("Windowed desktop requires an app from the current profile");
                     WorkProfileLauncher.start(context, app, target.displayId, presentation);
                 } else if (target.desktop) {
                     context.getMainExecutor().execute(() -> {
@@ -62,7 +64,7 @@ final class DisplayAppLauncher {
                                 result -> context.getMainExecutor().execute(() -> {
                                     if (!canLaunch.getAsBoolean()) return;
                                     if (result.succeeded()) onStarted.run();
-                                    else onFailure.accept(new IllegalStateException(result.error));
+                                    else onFailure.accept(result.asException());
                                 }));
                     });
                     return;

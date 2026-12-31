@@ -14,6 +14,10 @@ enum DesktopEngine {
 
     String wireName() { return name().toLowerCase(java.util.Locale.ROOT); }
 
+    RuntimeCapabilities.Service service() {
+        return this == SYSTEM ? RuntimeCapabilities.Service.DESKTOP : RuntimeCapabilities.Service.SHELL;
+    }
+
     static DesktopEngine parse(String name) {
         return switch (name) {
             case "magicdesk" -> MAGICDESK;
@@ -26,23 +30,43 @@ enum DesktopEngine {
         return RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT);
     }
 
-    static DesktopEngine preferred(Context context, DesktopDisplayInfo display) {
+    static DesktopEngine preferred(Context context) {
         if (!systemAvailable()) return MAGICDESK;
-        return display != null && context.getSharedPreferences("desktop_engine", Context.MODE_PRIVATE)
-                .getBoolean(DisplayProfiles.key(display), false) ? MAGICDESK : SYSTEM;
+        return context.getSharedPreferences("desktop_engine", Context.MODE_PRIVATE)
+                .getBoolean("magicdesk", false) ? MAGICDESK : SYSTEM;
     }
 
-    void remember(Context context, DesktopDisplayInfo display) {
+    void remember(Context context) {
         context.getSharedPreferences("desktop_engine", Context.MODE_PRIVATE).edit()
-                .putBoolean(DisplayProfiles.key(display), this == MAGICDESK).apply();
+                .putBoolean("magicdesk", this == MAGICDESK).apply();
     }
 
     record Live(DesktopDisplayInfo source, DesktopEngine engine) { }
 
-    static Live visible(DesktopDisplayInfo output, Set<Integer> managed) {
+    static DesktopEngine forLaunch(Context context, Live desktop) {
+        return desktop == null ? preferred(context) : desktop.engine();
+    }
+
+    record Launch(DesktopEngine engine, boolean portable) { }
+
+    static Launch resolveLaunch(Context context, DesktopDisplayInfo output, DesktopEngine requested, boolean portable) {
+        if (requested != null) return new Launch(requested, requested.requiresPortable(output, portable));
+        // A portable request addresses the viewer's source, not a desktop behind it.
+        var managed = DesktopRuntimeBridge.workspaceDisplayIds();
+        if (portable || output.requiresPortableDesktop) {
+            var viewer = DisplayPresentations.attachedTo(output);
+            if (viewer != null) {
+                var existing = on(viewer.source, managed);
+                if (existing != null) return new Launch(existing.engine(), true);
+            }
+        }
+        var engine = forLaunch(context, portable ? null : on(output, managed));
+        return new Launch(engine, engine.requiresPortable(output, portable));
+    }
+
+    static Live visible(DesktopDisplayInfo output, Set<Integer> managed, DisplayPresentations.Session viewer) {
         if (output == null) return null;
-        var viewer = DisplayPresentations.forOutput(output.id);
-        if (viewer != null && output.uniqueId.equals(viewer.output.uniqueId)) {
+        if (viewer != null) {
             var presented = on(viewer.source, managed);
             if (presented != null) return presented;
         }
@@ -51,6 +75,10 @@ enum DesktopEngine {
 
     static boolean has(int id) {
         return BuiltInWindowRegistry.composed(id, null) != null || DesktopRuntimeBridge.hasWorkspace(id);
+    }
+
+    static boolean hasAny() {
+        return DesktopRuntimeBridge.hasWorkspaces() || BuiltInWindowRegistry.hasComposedWorkspace();
     }
 
     static Set<Integer> workspaceIds() {

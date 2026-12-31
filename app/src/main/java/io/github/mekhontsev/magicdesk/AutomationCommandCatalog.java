@@ -291,7 +291,7 @@ final class AutomationCommandCatalog {
                 .put(actionTool(
                         "start_desktop",
                         "Start desktop",
-                        "Start a desktop. With displayId, defaults to the current or preferred engine. Only system requires a portable workspace for untrusted public outputs. OUTCOME_UNKNOWN does not cancel startup; inspect workspaces and presentations.",
+                        "Start a desktop. Defaults to the live workspace engine, otherwise the control panel preference. Only system requires a portable workspace for untrusted public outputs. OUTCOME_UNKNOWN does not cancel startup; inspect workspaces and presentations.",
                         objectSchema(new JSONObject()
                                 .put("engine", enumProperty("Window owner: system (Android 15+) or magicdesk (Android 11+).", "system", "magicdesk"))
                                 .put("displayId", integerProperty("Exact display ID returned by list_displays."))

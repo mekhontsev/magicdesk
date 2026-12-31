@@ -62,15 +62,30 @@ public final class DesktopRuntimePreparationTest {
                     static final DesktopDisplayTarget PHONE = new DesktopDisplayTarget();
                     static DesktopDisplayTarget phone() { return PHONE; }
                 }
-                static class DesktopRuntimeBridge { static boolean hasWorkspaces() { return false; } }
-                static class DesktopSelfTestController { static String unavailableReason(Object c) { return null; } }
-                static class DesktopSelfTestHostObserver { static void begin(long id) {} }
+                enum DesktopEngine { SYSTEM, MAGICDESK;
+                    static boolean active;
+                    static boolean hasAny() { return active; }
+                }
+                static class DesktopSelfTestRunState {
+                    static final DesktopSelfTestRunState state = new DesktopSelfTestRunState();
+                    DesktopEngine engine = DesktopEngine.SYSTEM;
+                    static DesktopSelfTestRunState snapshot() { return state; }
+                }
+                static class AutomationDeviceState {
+                    static AutomationDeviceState capture(Object c) { return new AutomationDeviceState(); }
+                    String selfTestUnavailableReason(DesktopEngine engine) {
+                        check(engine == DesktopSelfTestRunState.state.engine, "checked wrong engine");
+                        return null;
+                    }
+                }
+                static class DesktopSelfTestHostObserver { static int starts; static void begin(long id) { starts++; } }
                 Object mContext;
                 long mRunId = 1;
                 DesktopSelfTestTarget mTarget = DesktopSelfTestTarget.PHONE;
                 boolean preparing() { return true; }
                 void finishPreparation(boolean cancel,String reason) { throw new AssertionError(reason); }
-                void completePreparation(boolean cancel,String reason) { throw new AssertionError(reason); }
+                String rejection;
+                void completePreparation(boolean cancel,String reason) { rejection = reason; }
                 int runs, externalProbes;
                 DesktopDisplayTarget selectedDisplay;
                 void run(DesktopDisplayTarget target) {
@@ -97,6 +112,16 @@ public final class DesktopRuntimePreparationTest {
                     external.prepare();
                     check(external.externalProbes == 1 && external.runs == 0,
                             "external test started without selecting its display");
+                    check(DesktopSelfTestHostObserver.starts == 3, "missing system observer");
+                    DesktopSelfTestRunState.state.engine = DesktopEngine.MAGICDESK;
+                    Fixture windowed = new Fixture();
+                    windowed.prepare();
+                    check(windowed.runs == 1 && DesktopSelfTestHostObserver.starts == 3, "Windowed started a system observer");
+                    DesktopEngine.active = true;
+                    Fixture busy = new Fixture();
+                    busy.prepare();
+                    check(busy.runs == 0 && busy.rejection != null && DesktopSelfTestHostObserver.starts == 3,
+                            "existing desktop was not protected");
                 }
                 """ + RuntimeSourceFixture.methods("DesktopSelfTestLauncher", "prepare"));
     }

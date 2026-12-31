@@ -154,29 +154,50 @@ final class BuiltInWindowRegistry {
                 app.fullscreenReason, icon, app.launchTarget).withReference(identity);
     }
 
+    private static ComposedDesktopActivity composedHost(Activity activity) {
+        return activity instanceof ComposedDesktopActivity host && !host.isDestroyed() && !host.isFinishing()
+                && host.composedWindows() != null ? host : null;
+    }
+
+    static boolean hasComposedWorkspace() {
+        synchronized (WINDOWS) {
+            for (var reference : WINDOWS) if (composedHost(reference.get()) != null) return true;
+        }
+        return false;
+    }
+
     static java.util.List<ComposedWorkspace> composedWorkspaces() {
         var result = new java.util.ArrayList<ComposedWorkspace>();
         synchronized (WINDOWS) {
             for (var reference : WINDOWS) {
-                if (reference.get() instanceof ComposedDesktopActivity host && !host.isDestroyed()
-                        && !host.isFinishing() && host.composedWindows() != null) result.add(host.composedWindows());
+                var host = composedHost(reference.get());
+                if (host != null) result.add(host.composedWindows());
             }
         }
         return result;
     }
 
     static ComposedWorkspace.Frame composedFrame(int taskId) {
-        for (var workspace : composedWorkspaces()) {
-            for (var frame : workspace.frames()) if (frame.task().taskId == taskId) return frame;
+        synchronized (WINDOWS) {
+            for (var reference : WINDOWS) {
+                var host = composedHost(reference.get());
+                if (host == null) continue;
+                for (var frame : host.composedWindows().frames()) if (frame.task().taskId == taskId) return frame;
+            }
         }
         return null;
+    }
+
+    static int outputFor(int displayId, int taskId) {
+        var frame = composedFrame(taskId);
+        return frame != null && displayId == frame.sourceId() ? frame.task().displayId : displayId;
     }
 
     static ComposedDesktopActivity composed(int id, String uniqueId) {
         synchronized (WINDOWS) {
             for (var reference : WINDOWS) {
-                if (!(reference.get() instanceof ComposedDesktopActivity host)
-                        || host.isDestroyed() || host.isFinishing() || host.composedWindows() == null) continue;
+                var host = composedHost(reference.get());
+                if (host == null) continue;
                 var output = host.composedWindows().output;
                 if (output.id == id && (uniqueId == null || uniqueId.equals(output.uniqueId))) return host;
             }

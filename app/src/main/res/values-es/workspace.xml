@@ -1,4 +1,5 @@
 <resources>
+    <string name="desktop_engine_default">Nuevos escritorios</string>
     <string name="desktop_engine_system">Sistema</string>
     <string name="composed_desktop">Escritorio con ventanas</string>
     <string name="window_minimize">Minimizar</string>

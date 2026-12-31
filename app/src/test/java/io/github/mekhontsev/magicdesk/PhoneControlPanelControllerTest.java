@@ -132,7 +132,7 @@ public final class PhoneControlPanelControllerTest {
         final String commands = RuntimeSourceFixture.methods("DisplayTableView", "renderCommands");
         assertTrue(commands.contains("final boolean enabled = display != null && shellReady && !busy;"));
         assertTrue(commands.contains("updateButton(mIndependent, enabled,"));
-        assertTrue(commands.contains("updateActionLabels(active, input)"));
+        assertTrue(commands.contains("updateActionLabels(desktop != null, input, viewer != null)"));
         assertTrue(commands.contains("MagicDeskRuntime.readyInputDisplayId() == display.id"));
         assertTrue(commands.contains("enabled && !input && !inputPending"));
         assertTrue(commands.contains("enabled && display.canRemove()"));
@@ -168,7 +168,9 @@ public final class PhoneControlPanelControllerTest {
         assertFalse(render.contains("mRuntime.setEnabled"));
         assertFalse(render.contains("mTermux.setEnabled"));
         assertFalse(render.contains("mDesktop.setEnabled"));
-        assertTrue(render.contains("IntegrationStatusDialogs.desktopStatus(state.capabilities)"));
+        assertTrue(render.contains("DesktopEngine.preferred(mActivity)"));
+        assertTrue(render.contains("mActivity.getString(engine.label)"));
+        assertFalse(status.contains("mDesktop.setVisibility"));
         assertTrue(render.contains("IntegrationStatusDialogs.termuxStatus(state.termux)"));
         final String button = RuntimeSourceFixture.methods("PhoneControlPanelController", "integrationButton");
         assertTrue(button.contains("setSingleLine(false)"));
@@ -184,8 +186,8 @@ public final class PhoneControlPanelControllerTest {
         final String display = java.nio.file.Files.readString(java.nio.file.Path.of(
                 "src/main/java/io/github/mekhontsev/magicdesk/DisplayTableView.java"));
         int previous = -1;
-        for (String name : new String[]{"mStart", "mPortable", "mApps", "mIndependent", "mShowDisplay",
-                "mStopShowing", "mInput", "mOutput", "mClose", "mRemove"}) {
+        for (String name : new String[]{"mStart", "mPortableOrClose", "mApps", "mIndependent",
+                "mPresentation", "mInput", "mOutput", "mRemove"}) {
             final int position = display.indexOf(name + " = button(commands,");
             assertTrue(name, position > previous);
             previous = position;
@@ -199,6 +201,10 @@ public final class PhoneControlPanelControllerTest {
             previous = position;
         }
         assertFalse(general.contains("mPhoneScreen"));
+        assertTrue(general.contains("R.string.action_open_touchpad, R.drawable.ic_touchpad"));
+        assertTrue(display.contains("R.drawable.ic_mouse_pointer, R.string.display_control"));
+        RuntimeSourceFixture.assertOrder(general, "new DisplayTableView(", "parent.addView(sessionActions,",
+                "parent.addView(installLinux,");
     }
 
     @Test
@@ -403,41 +409,34 @@ public final class PhoneControlPanelControllerTest {
 
     @Test public void presentationButtonsUseTheSelectedOutputAndSharedPrerequisites() throws Exception {
         RuntimeSourceFixture.verify("""
-                static class View { static final int VISIBLE = 0, INVISIBLE = 4; }
-                static class Button {
-                    boolean enabled; int visibility; Runnable action;
-                    void setVisibility(int value) { visibility = value; }
-                }
-                static class R {
-                    static class drawable { static int ic_eye = 1, ic_close = 2, ic_file_new_window = 3; }
-                    static class string { static int display_show_another = 1, display_stop_showing = 2, display_start_portable = 3; }
-                }
-                static class DesktopDisplayInfo { int id; DesktopDisplayInfo(int value) { id = value; } }
-                static class RuntimeCapabilities { static boolean allowsDesktop(int sdk) { return sdk >= 35; } }
+                static class Button { boolean enabled; Runnable action; }
+                record DesktopDisplayInfo(int id) {}
                 enum DisplayPresentationMode {
                     DIRECT, MIRROR;
                     static DisplayPresentationMode forSource(DesktopDisplayInfo d) { return d.id == 72 ? DIRECT : MIRROR; }
                 }
                 static class DisplayPresentations {
-                    static class Session { }
-                    static Session active = new Session(), detached;
-                    static Session forOutput(int id) { return id == 73 ? active : null; }
+                    static class Session {}
+                    static Session detached;
                     static void detach(Session session) { detached = session; }
                 }
                 static class DisplaySourceDialog {
                     static DesktopDisplayInfo output;
                     static void show(Object activity, DesktopDisplayInfo d, DesktopDisplayInfo[] catalog) { output = d; }
                 }
-                enum DesktopEngine { SYSTEM, MAGICDESK }
+                enum DesktopEngine { SYSTEM, MAGICDESK;
+                    record Live(DesktopDisplayInfo source, DesktopEngine engine) {}
+                }
                 static class Actions {
-                    DesktopDisplayInfo output; DesktopEngine selected;
+                    DesktopDisplayInfo output; DesktopEngine selected; DesktopEngine.Live closed;
                     void startDesktop(DesktopDisplayInfo d, DesktopEngine engine, boolean portable) {
                         check(portable, "started a direct desktop"); output = d; selected = engine;
                     }
+                    void closeDesktop(DesktopEngine.Live live) { closed = live; }
                 }
                 Object mActivity = new Object();
                 Actions mActions = new Actions();
-                Button mShowDisplay = new Button(), mStopShowing = new Button(), mPortable = new Button();
+                Button mPresentation = new Button(), mPortableOrClose = new Button();
                 DesktopDisplayInfo[] mDisplays = {new DesktopDisplayInfo(72), new DesktopDisplayInfo(73)};
                 void updateButton(Button b, boolean enabled, Runnable action) {
                     b.enabled = enabled; b.action = action;
@@ -445,31 +444,36 @@ public final class PhoneControlPanelControllerTest {
                 public static void verify() {
                     Fixture f = new Fixture();
                     var source = f.mDisplays[0]; var output = f.mDisplays[1];
-                    f.renderPresentationActions(output, true, false, DesktopEngine.SYSTEM);
-                    check(f.mShowDisplay.enabled && f.mStopShowing.enabled && f.mPortable.enabled, "missing direct actions");
-                    f.mShowDisplay.action.run(); f.mStopShowing.action.run(); f.mPortable.action.run();
+                    var viewer = new DisplayPresentations.Session();
+                    var desktop = new DesktopEngine.Live(source, DesktopEngine.MAGICDESK);
+                    f.renderPresentationActions(output, true, null, DesktopEngine.SYSTEM, null);
+                    check(f.mPresentation.enabled && f.mPortableOrClose.enabled, "missing direct actions");
+                    f.mPresentation.action.run(); f.mPortableOrClose.action.run();
                     check(DisplaySourceDialog.output == output && f.mActions.output == output,
                             "presentation action used source instead of selected output");
-                    check(DisplayPresentations.detached == DisplayPresentations.active, "stopped another presentation");
-                    f.renderPresentationActions(source, true, false, DesktopEngine.SYSTEM);
-                    check(!f.mStopShowing.enabled && f.mStopShowing.visibility == View.VISIBLE,
-                            "unavailable Stop showing must stay visible but disabled");
-                    check(!f.mPortable.enabled, "portable action enabled for a direct virtual source");
-                    f.renderPresentationActions(output, true, false, DesktopEngine.MAGICDESK);
-                    check(f.mShowDisplay.enabled && f.mStopShowing.enabled && f.mPortable.enabled,
-                            "windowed viewer required managed Desktop");
-                    f.mPortable.action.run();
+                    f.renderPresentationActions(output, true, desktop, desktop.engine(), viewer);
+                    check(f.mPresentation.enabled && f.mPortableOrClose.enabled, "cannot detach or close");
+                    f.mPresentation.action.run();
+                    check(DisplayPresentations.detached == viewer && f.mActions.closed == null, "parking closed a workspace");
+                    f.mPortableOrClose.action.run();
+                    check(f.mActions.closed == desktop, "closed output instead of the presented desktop");
+                    f.renderPresentationActions(output, false, desktop, desktop.engine(), viewer);
+                    check(!f.mPresentation.enabled && !f.mPortableOrClose.enabled, "busy close/detach enabled");
+                    f.renderPresentationActions(source, true, null, DesktopEngine.SYSTEM, null);
+                    check(!f.mPortableOrClose.enabled, "portable action enabled for a direct virtual source");
+                    f.mPresentation.action.run();
+                    check(DisplaySourceDialog.output == source, "still bound to old viewer");
+                    f.renderPresentationActions(output, true, null, DesktopEngine.MAGICDESK, viewer);
+                    check(f.mPresentation.enabled && f.mPortableOrClose.enabled, "viewer without a desktop");
+                    f.mPortableOrClose.action.run();
                     check(f.mActions.selected == DesktopEngine.MAGICDESK, "lost engine");
-                    f.renderPresentationActions(output, true, true, DesktopEngine.MAGICDESK);
-                    check(!f.mPortable.enabled && f.mStopShowing.enabled, "portable replaced an active desktop");
-                    f.renderPresentationActions(output, false, false, DesktopEngine.SYSTEM);
-                    check(!f.mShowDisplay.enabled && !f.mStopShowing.enabled && !f.mPortable.enabled, "busy/unavailable actions enabled");
-                    f.renderPresentationActions(null, false, false, DesktopEngine.SYSTEM);
-                    check(!f.mStopShowing.enabled && f.mStopShowing.visibility == View.VISIBLE,
-                            "empty selection changed the action grid");
+                    f.renderPresentationActions(output, false, null, DesktopEngine.SYSTEM, null);
+                    check(!f.mPresentation.enabled && !f.mPortableOrClose.enabled, "busy actions enabled");
+                    f.renderPresentationActions(null, false, null, DesktopEngine.SYSTEM, null);
+                    check(!f.mPresentation.enabled && !f.mPortableOrClose.enabled, "empty selection enabled");
                     f.mDisplays = new DesktopDisplayInfo[]{output};
-                    f.renderPresentationActions(output, true, false, DesktopEngine.SYSTEM);
-                    check(!f.mShowDisplay.enabled, "Show offered a nonexistent source");
+                    f.renderPresentationActions(output, true, null, DesktopEngine.SYSTEM, null);
+                    check(!f.mPresentation.enabled, "Show offered a nonexistent source");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayTableView", "renderPresentationActions"));
     }
@@ -477,11 +481,20 @@ public final class PhoneControlPanelControllerTest {
     @Test public void catalogRefreshRebindsOnlyChangedCommandPresentation() throws Exception {
         RuntimeSourceFixture.verify("""
                 static class R {
-                    static class drawable { static int ic_eye = 1, ic_play = 2; }
-                    static class string { static int display_show=3, display_start=4, display_input_active=5, display_control=6; }
+                    static class drawable {
+                        static int ic_eye = 1, ic_play = 2, ic_close = 3, ic_file_new_window = 4,
+                                ic_show_desktop = 5, ic_eye_off = 6;
+                    }
+                    static class string {
+                        static int display_show=3, display_start=4, display_input_active=5, display_control=6,
+                                action_close_desktop=7, display_start_portable=8, display_stop_showing=9, display_show_another=10;
+                    }
                 }
                 static class Button {
                     int changes, text, icon; CharSequence description, tooltip;
+                    boolean pressed, pending;
+                    void setPressed(boolean value) { pressed = value; }
+                    void cancelPendingInputEvents() { pending = false; }
                     void setText(int id) { text = id; changes++; }
                     String getText() { return String.valueOf(text); }
                     void setContentDescription(CharSequence value) { description = value; }
@@ -492,20 +505,32 @@ public final class PhoneControlPanelControllerTest {
                     void setControlIcon(Button b, int id) { b.icon = id; draws++; }
                 }
                 UI mUi = new UI(); Button mStart = new Button(), mInput = new Button();
-                boolean mStartShowsDesktop, mInputActive;
+                Button mPortableOrClose = new Button(), mPresentation = new Button();
+                boolean mStartShowsDesktop, mInputActive, mShowing;
                 public static void verify() {
                     Fixture f = new Fixture();
-                    f.updateActionLabels(false, false);
-                    f.updateActionLabels(true, false);
-                    f.updateActionLabels(true, false);
-                    check(f.mUi.draws == 1 && f.mStart.changes == 1 && f.mInput.changes == 0, "unchanged toolbar rebound");
-                    check(f.mStart.icon == R.drawable.ic_eye && f.mStart.text == R.string.display_show, "show state");
-                    f.updateActionLabels(true, true);
-                    check(f.mUi.draws == 1 && f.mInput.text == R.string.display_input_active, "input changed artwork");
-                    f.updateActionLabels(false, false);
-                    check(f.mUi.draws == 2 && f.mStart.icon == R.drawable.ic_play && f.mStart.text == R.string.display_start, "start state");
+                    f.updateActionLabels(false, false, false);
+                    f.mPortableOrClose.pressed = f.mPortableOrClose.pending = true;
+                    f.updateActionLabels(true, false, false);
+                    check(!f.mPortableOrClose.pressed && !f.mPortableOrClose.pending, "old press can close new desktop");
+                    f.mPortableOrClose.pressed = true;
+                    f.updateActionLabels(true, false, false);
+                    check(f.mPortableOrClose.pressed, "unchanged action discarded a press");
+                    check(f.mUi.draws == 2 && f.mStart.changes == 1 && f.mInput.changes == 0, "unchanged toolbar rebound");
+                    check(f.mStart.icon == R.drawable.ic_show_desktop && f.mStart.text == R.string.display_show, "show state");
+                    check(f.mPortableOrClose.icon == R.drawable.ic_close &&
+                            f.mPortableOrClose.text == R.string.action_close_desktop, "close state");
+                    f.updateActionLabels(true, true, false);
+                    check(f.mUi.draws == 2 && f.mInput.text == R.string.display_input_active, "input changed artwork");
+                    f.updateActionLabels(true, true, true);
+                    check(f.mUi.draws == 3 && f.mPresentation.icon == R.drawable.ic_eye_off &&
+                            f.mPresentation.text == R.string.display_stop_showing, "stop state");
+                    f.updateActionLabels(false, false, false);
+                    check(f.mUi.draws == 6 && f.mStart.icon == R.drawable.ic_play && f.mStart.text == R.string.display_start, "start state");
+                    check(f.mPortableOrClose.text == R.string.display_start_portable && f.mPresentation.icon == R.drawable.ic_eye &&
+                            f.mPresentation.text == R.string.display_show_another, "new display actions not restored");
                     check(f.mInput.changes == 2 && f.mInput.text == R.string.display_control, "input restore");
-                    for (Button b : new Button[]{f.mStart,f.mInput})
+                    for (Button b : new Button[]{f.mStart,f.mInput,f.mPortableOrClose,f.mPresentation})
                         check(b.getText().equals(b.description) && b.getText().equals(b.tooltip), "stale accessibility label");
                 }
                 """ + RuntimeSourceFixture.methods("DisplayTableView", "updateActionLabels", "updateLabel", "describeButton"));
@@ -831,18 +856,6 @@ public final class PhoneControlPanelControllerTest {
         final PlatformProjectionDriver.ModeSelection readOnly = new PlatformProjectionDriver.ModeSelection(
                 null, null, null, java.util.List.of(), false, true, true);
         assertFalse(DisplayTableView.canConfigureOutput(wired, true, readOnly, java.util.Set.of(), true, false));
-    }
-
-    @Test
-    public void closeDesktopRequiresReadySession() {
-        assertTrue(DisplayTableView.canClose(
-                true, true, false));
-        assertFalse(DisplayTableView.canClose(
-                true, false, false));
-        assertFalse(DisplayTableView.canClose(
-                false, true, false));
-        assertFalse(DisplayTableView.canClose(
-                true, true, true));
     }
 
     @Test

@@ -132,8 +132,8 @@ mode restoration. Restoration receipts retain both the previous and applied mode
 so Close does not overwrite another owner's change. Disconnected
 physical displays are reconciled by stable identity when they return.
 
-Control Panel highlights **Desktop: Limited** in the warning color when required setup is complete but
-WMShell advertises no desktop provider. The status opens an explanation of
+Control Panel highlights **Desktop: System** in the warning color when required setup is complete but
+WMShell advertises no desktop provider. Tap it to see **Limited** and an explanation of
 freeform fallback and firmware window-control limitations. **Unverified** means
 the provider probe could not be read, not that the provider is absent. These
 statuses do not change access grants or independent tool availability. Native
@@ -349,7 +349,7 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
   uses a trusted portable workspace automatically. **MagicDesk** uses ordinary
   Activity placement, subject to Android's display launch rules. The portable Viewer uses
   an Activity or, when Activity placement fails, an Android `Presentation` on
-  an eligible output. **Start portable desktop here** also offers this path on trusted
+  an eligible output. **Start portable desktop** also offers this path on trusted
   outputs. It reuses a compatible available virtual display before creating one.
   Google Cast receivers can expose this kind of public, untrusted display;
   it is distinct from a Miracast connection.

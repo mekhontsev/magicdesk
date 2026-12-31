@@ -36,13 +36,8 @@ final class StartEntryLauncher {
                             else { failed.accept(new IllegalStateException(result.message)); }
                         }));
             } else if (entry.app != null && entry.recent == null) {
-                if (local(activity, destination)) {
-                    ((ComposedDesktopActivity) activity).launchForPresentation(entry.app, presentation, null,
-                            completion(alive, started, failed));
-                } else {
-                    DisplayAppLauncher.launch(activity, entry.app, placement(destination), destination.uniqueId(),
-                            presentation, alive, started, failed);
-                }
+                DisplayAppLauncher.launch(activity, entry.app, placement(destination), destination.uniqueId(),
+                        presentation, alive, started, failed);
             } else if (entry.kind == StartMenuEntry.Kind.TERMINALS) {
                 TerminalSessionsDialog.show(activity, placement(destination), destination.uniqueId(), presentation);
                 started.run();
@@ -61,12 +56,9 @@ final class StartEntryLauncher {
                 }
                 final DesktopLaunchRequest request = DesktopLaunchRequest.from(entry.desktopApplication.configured(activity),
                         DesktopLaunchArguments.empty(), entry.desktopApplication.desktopFilePath);
-                var selected = local(activity, destination)
-                        ? request.withPresentation(presentation.mode == DesktopLaunchMode.AUTO
-                                ? request.presentation.withInstancePolicy(presentation.instancePolicy) : presentation)
-                        : ApplicationEntryLauncher.present(request, placement(destination), presentation);
-                request(activity, selected,
-                        destination, alive, started, failed);
+                var target = placement(destination);
+                launch(activity, ApplicationEntryLauncher.present(request, target, presentation),
+                        target, destination.uniqueId(), alive, started, failed);
             } else {
                 final Intent intent;
                 if (entry.file != null) {
@@ -84,31 +76,18 @@ final class StartEntryLauncher {
         } catch (RuntimeException error) { failed.accept(error); }
     }
 
-    private static boolean local(Activity activity, StartDisplaySelector.Target destination) {
-        return activity instanceof ComposedDesktopActivity host && host.getCurrentDisplayId() == destination.displayId()
-                && "auto".equals(destination.placement());
-    }
-
-    private static DesktopActivityLaunchResult.Completion completion(BooleanSupplier alive, Runnable started,
-            Consumer<Throwable> failed) {
-        return result -> {
-            if (!alive.getAsBoolean()) return;
-            if (result.succeeded()) started.run();
-            else failed.accept(result.asException());
-        };
-    }
-
     static ToolLaunchTarget placement(StartDisplaySelector.Target destination) {
-        return DesktopRuntimeBridge.resolveToolTarget(destination.placement(), destination.displayId());
+        return DesktopEngine.resolveToolTarget(destination.placement(), destination.displayId());
     }
 
     static void request(Activity activity, DesktopLaunchRequest request, StartDisplaySelector.Target destination,
             BooleanSupplier alive, Runnable started, Consumer<Throwable> failed) {
-        if (local(activity, destination)) {
-            ((ComposedDesktopActivity) activity).launchEntry(request, completion(alive, started, failed));
-            return;
-        }
-        ApplicationEntryLauncher.launch(activity, request, placement(destination), destination.uniqueId(), alive,
+        launch(activity, request, placement(destination), destination.uniqueId(), alive, started, failed);
+    }
+
+    private static void launch(Activity activity, DesktopLaunchRequest request, ToolLaunchTarget target,
+            String uniqueId, BooleanSupplier alive, Runnable started, Consumer<Throwable> failed) {
+        ApplicationEntryLauncher.launch(activity, request, target, uniqueId, alive,
                 error -> { if (error == null) started.run(); else failed.accept(error); });
     }
 }

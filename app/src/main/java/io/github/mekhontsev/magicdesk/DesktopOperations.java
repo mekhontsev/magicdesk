@@ -54,14 +54,6 @@ public final class DesktopOperations {
         return TRANSITIONS.showPreferredDesktop();
     }
 
-    static boolean showWiredDesktop() {
-        return TRANSITIONS.showWiredDesktop();
-    }
-
-    static boolean showWiredDesktop(final DesktopSessionPolicy policy) {
-        return TRANSITIONS.showWiredDesktop(policy);
-    }
-
     static boolean showSimulatedDesktop() { return TRANSITIONS.showSimulatedDesktop(); }
 
     static boolean showDesktop(final DesktopDisplayTarget target) {

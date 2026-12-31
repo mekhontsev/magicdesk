@@ -227,7 +227,7 @@ public final class BlackScreenModeTest {
     }
 
     @Test public void returnIsTransientAndConsoleShortcutIsIndependentOfExecutor() throws Exception {
-        String restore = RuntimeSourceFixture.methods("AppUpdateResumeActivity", "restorePower");
+        String restore = RuntimeSourceFixture.methods("AppUpdateResume", "restorePower");
         assertTrue(restore.contains("requestBlackScreen(true, false, restored)"));
         String exit = RuntimeSourceFixture.methods("ControlActivity", "returnFromBlackScreen");
         assertTrue(exit.contains("moveTaskToBack(true)"));

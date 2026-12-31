@@ -265,8 +265,8 @@ final class DesktopAutomationStateReader {
         final String query = normalized(args, "query").toLowerCase(Locale.ROOT);
         final int limit = pageLimit(args);
         final int offset = pageOffset(args);
-        var frames = AutomationWorkspaces.frames();
-        final TaskRepository.Snapshot snapshot = AutomationWorkspaces.project(TaskRepository.loadAllNow(), frames);
+        var frames = ComposedWorkspace.frameIndex();
+        final TaskRepository.Snapshot snapshot = ComposedWorkspace.project(TaskRepository.loadAllNow(), frames);
         final DesktopWindowObservation windows = DesktopWindowObservation.capture();
         final List<TaskRepository.TaskEntry> filtered = new ArrayList<>();
         if (snapshot.available) {

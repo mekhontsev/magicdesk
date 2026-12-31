@@ -164,7 +164,7 @@
     <string name="display_switch_failed">Impossible de changer d\'écran : %1$s</string>
     <string name="display_stop_showing">Arrêter l\'affichage</string>
     <string name="display_show_another">Afficher un autre écran…</string>
-    <string name="display_start_portable">Démarrer un bureau portable ici</string>
+    <string name="display_start_portable">Démarrer un bureau portable</string>
     <string name="display_presented_on">sur %1$s [%2$d]</string>
     <string name="shortcut_display">Ctrl + Alt + Tab</string>
     <string name="action_next">Suivant</string>
@@ -450,7 +450,7 @@
     <string name="action_close_desktop">Fermer le bureau</string>
     <string name="phone_recent_unavailable">Applications récentes indisponibles : %1$s</string>
     <string name="action_connect_wireless_display">Sans fil</string>
-    <string name="external_display_resolution">Résolution et fréquence de rafraîchissement</string>
+    <string name="external_display_resolution">Résolution et fréquence</string>
     <string name="external_display_system_native">Système / natif</string>
     <string name="external_display_current_mode">Actuel : %1$s</string>
     <string name="action_open_touchpad">Ouvrir le pavé tactile</string>

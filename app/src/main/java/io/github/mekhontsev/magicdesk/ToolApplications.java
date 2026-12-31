@@ -8,6 +8,13 @@ final class ToolApplications {
     record WindowPlacement(ToolLaunchTarget target, String uniqueId, DesktopLaunchPresentation presentation) { }
     private ToolApplications() { }
 
+    static ToolLaunchTarget targetFor(android.app.Activity activity) {
+        int display = activity.getDisplay() == null ? 0 : activity.getDisplay().getDisplayId();
+        var frame = BuiltInWindowRegistry.composedFrame(activity.getTaskId());
+        return frame != null && display == frame.sourceId()
+                ? frame.target() : DesktopEngine.resolveToolTarget("auto", display);
+    }
+
     static Intent intent(final Context context, final String name) {
         return switch (name) {
             case "files" -> FileManagerActivity.createIntent(context);
@@ -59,17 +66,20 @@ final class ToolApplications {
             });
             return;
         }
-        var host = target.desktop ? BuiltInWindowRegistry.composed(target.displayId, uniqueId)
-                : context instanceof ComposedDesktopActivity local && local.getCurrentDisplayId() == target.displayId
-                        && local.composedWindows() != null ? local : null;
+        var host = target.desktop ? BuiltInWindowRegistry.composed(target.displayId, uniqueId) : null;
         if (host != null) {
             var policy = presentation == null ? DesktopLaunchPresentation.automatic() : presentation;
-            host.runOnUiThread(() -> host.composedWindows().openBuiltIn(intent, host.getString(entry.fallbackLabelResId),
-                    policy, result -> {
-                        if (result.succeeded()) RecentApplications.recordBuiltIn(host, intent, entry.launchTarget,
-                                RecentLaunchScope.DESKTOP);
-                        BuiltInWindowLauncher.complete(context, callback, result.succeeded() ? null : result.asException());
-                    }));
+            host.runOnUiThread(() -> {
+                if (BuiltInWindowRegistry.composed(target.displayId, uniqueId) != host) {
+                    BuiltInWindowLauncher.complete(context, callback, new IllegalStateException("Desktop closed or replaced"));
+                    return;
+                }
+                host.composedWindows().openBuiltIn(intent, host.getString(entry.fallbackLabelResId), policy, result -> {
+                    if (result.succeeded()) RecentApplications.recordBuiltIn(host, intent, entry.launchTarget,
+                            RecentLaunchScope.DESKTOP);
+                    BuiltInWindowLauncher.complete(context, callback, result.succeeded() ? null : result.asException());
+                });
+            });
             return;
         }
         BuiltInWindowLauncher.launch(context, intent, entry.launchTarget, target, uniqueId, presentation, callback);
@@ -147,6 +157,11 @@ final class ToolApplications {
 
     /** One-shot ownership capture on the command queue; never infers ownership from the display alone. */
     static WindowPlacement windowPlacement(int display, int taskId) throws java.io.IOException {
+        var frame = BuiltInWindowRegistry.composedFrame(taskId);
+        if (frame != null) {
+            if (display != frame.sourceId()) throw new java.io.IOException("Source window has moved");
+            return frame.placement();
+        }
         boolean managed = false;
         DesktopLaunchMode mode = DesktopLaunchMode.FULLSCREEN;
         RelativeWindowBounds bounds = null;
@@ -169,6 +184,13 @@ final class ToolApplications {
 
     /** Pure position changes need not deliver Activity.onConfigurationChanged. Read the final local bounds. */
     static DesktopLaunchPresentation replacementPresentation(android.app.Activity activity, WindowPlacement placement) {
+        var frame = BuiltInWindowRegistry.composedFrame(activity.getTaskId());
+        if (frame != null) {
+            if (activity.getDisplay() == null || activity.getDisplay().getDisplayId() != frame.sourceId()
+                    || !frame.belongsTo(placement.target(), placement.uniqueId()))
+                throw new IllegalStateException("Window changed desktop");
+            return frame.placement().presentation();
+        }
         if (activity.getDisplay() == null || activity.getDisplay().getDisplayId() != placement.target().displayId) {
             throw new IllegalStateException("Window moved away from its verified destination");
         }

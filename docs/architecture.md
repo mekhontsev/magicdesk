@@ -189,9 +189,15 @@ overview and Alt+Tab controller. Windowed desktop retains the observed Android
 task IDs for titles and previews. Each task is on its own private display, so
 the frame stack supplies order, bounds, minimization and focus on the output.
 This projected list must not be used to move Android tasks by display ID.
+Start, automation and application entries resolve the same desktop targets.
+An explicit independent launch stays independent even when invoked by a
+desktop host. A tool opened by a private client follows the frame's output;
+the client's fullscreen display does not describe the frame's geometry.
+Reusing a live frame presents it through its owner, never as a task transfer.
 
-`DesktopEngine` selects window ownership, not placement. Manual and connection
-actions use the same output preference for new workspaces. An existing workspace
+`DesktopEngine` selects window ownership, not placement. The panel, connection
+actions and automation share one preference for new workspaces across displays.
+An explicit automation override does not change it. An existing workspace
 is authoritative, including when its source is shown on another output.
 `DesktopPresentationLauncher` selects a compatible source and waits for the
 selected host before attaching the existing fullscreen Viewer. Closing a Viewer

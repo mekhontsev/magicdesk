@@ -15,6 +15,19 @@ public final class ShellServiceProvider extends ContentProvider {
 
     @Override public Bundle call(String method, String token, Bundle extras) {
         if (!ShellAccess.isSupportedServiceUid(Binder.getCallingUid())) throw new SecurityException("privileged caller required");
+        if ("resumeUpdate".equals(method) && extras != null) {
+            var context = getContext();
+            context.enforceCallingPermission(android.Manifest.permission.INSTALL_PACKAGES, "installer required");
+            long identity = Binder.clearCallingIdentity();
+            try {
+                MagicDeskAppUpdates.requireInstalled(context, extras.getString("updateId"),
+                        extras.getInt("sessionId", -1), extras.getBinder("worker") != null);
+                AppUpdateResume.start(context, extras);
+                var result = new Bundle();
+                result.putBoolean("accepted", true);
+                return result;
+            } finally { Binder.restoreCallingIdentity(identity); }
+        }
         if (!"attach".equals(method) || extras == null) throw new IllegalArgumentException("invalid service handoff");
         return ShellProcessLauncher.attach(token, extras, Binder.getCallingPid(), Binder.getCallingUid());
     }

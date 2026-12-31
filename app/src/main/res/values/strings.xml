@@ -165,7 +165,7 @@
     <string name="display_switch_failed">Could not switch displays: %1$s</string>
     <string name="display_stop_showing">Stop showing</string>
     <string name="display_show_another">Show another display...</string>
-    <string name="display_start_portable">Start portable desktop here</string>
+    <string name="display_start_portable">Start portable desktop</string>
     <string name="display_presented_on">on %1$s [%2$d]</string>
     <string name="shortcut_display">Ctrl + Alt + Tab</string>
     <string name="action_next">Next</string>
@@ -675,6 +675,7 @@
     <string name="child_process_manual">In Developer options, look for “%1$s”. Some devices do not offer this switch.</string>
     <string name="child_process_developer_options">Developer options</string>
     <string name="control_status_desktop_active">Desktop active</string>
+    <string name="control_integration_lines" translatable="false">%1$s\n%2$s</string>
     <string name="control_runtime_status">Access: %1$s</string>
     <string name="control_access_title">Access</string>
     <string name="control_desktop_title">Desktop</string>

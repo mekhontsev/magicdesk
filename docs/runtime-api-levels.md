@@ -57,7 +57,7 @@ involved. Stale-HOME recovery remains an app-startup responsibility; independent
 service startup never acquires a new HOME lease.
 
 Below API 35 the control panel omits the window manager selector. **Start desktop**
-and **Start portable desktop here** use the MagicDesk windowed host; neither
+and **Start portable desktop** use the MagicDesk windowed host; neither
 requests managed Desktop. Diagnostics offers only the Windowed desktop self-test
 on these releases. `get_state.readiness.selfTestReady` and
 `selfTestUnavailableReason` describe the default System test, which rejects

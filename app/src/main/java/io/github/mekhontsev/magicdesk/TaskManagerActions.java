@@ -22,7 +22,7 @@ final class TaskManagerActions {
     void open(TaskManagerApplications.Entry entry) {
         if (!entry.windows().isEmpty()) { chooseWindow(entry, WindowAction.OPEN); return; }
         try {
-            final var target = DesktopRuntimeBridge.resolveToolTarget("auto", activity.getDisplay().getDisplayId());
+            final var target = ToolApplications.targetFor(activity);
             if (entry.target() instanceof TaskManagerApplications.Terminal terminal) {
                 final var live = ConsoleTerminalRegistry.status(terminal.session().id);
                 if (live == null) throw new IOException("Terminal session has ended");
@@ -46,9 +46,8 @@ final class TaskManagerActions {
             add(menu, R.string.task_manager_force_stop, () -> chooseWindow(entry, WindowAction.FORCE_STOP));
         if (!entry.processes().isEmpty()) add(menu, R.string.task_manager_processes, () -> processes.accept(entry));
         if (entry.target() instanceof TaskManagerApplications.AndroidApp app) {
-            add(menu, R.string.task_manager_logs, () -> BuiltInWindowLauncher.launch(activity,
-                    AppLogViewerActivity.createIntent(activity, app.task().packageName, entry.title()),
-                    AppLogViewerActivity.launchTarget(), this::result));
+            add(menu, R.string.task_manager_logs, () -> ToolApplications.openSibling(activity,
+                    AppLogViewerActivity.createIntent(activity, app.task().packageName, entry.title()), this::result));
             addAppStop(menu, () -> AppProfile.current(activity).application(app.task()));
         } else if (entry.target() instanceof TaskManagerApplications.Terminal terminal
                 && !terminal.session().tmuxSessionId.isEmpty()) {
@@ -129,6 +128,17 @@ final class TaskManagerActions {
     }
 
     private void window(TaskRepository.TaskEntry task, WindowAction action) {
+        var frame = BuiltInWindowRegistry.composedFrame(task.taskId);
+        if (frame != null && action != WindowAction.FORCE_STOP) {
+            try {
+                if (!frame.matches(task)) throw new IOException("Window has changed");
+                frame.workspace().requireWindow(frame);
+                frame.workspace().request(frame.task(), action == WindowAction.OPEN
+                        ? ShellTaskCatalog.Action.ACTIVATE : ShellTaskCatalog.Action.CLOSE);
+                refresh.run();
+            } catch (IOException | RuntimeException error) { result(error); }
+            return;
+        }
         if (action == WindowAction.CLOSE) { MagicDeskRuntime.closeTask(task, this::taskResult); return; }
         if (action == WindowAction.FORCE_STOP) {
             final var hosted = BuiltInWindowRegistry.forceCloseAction(task);

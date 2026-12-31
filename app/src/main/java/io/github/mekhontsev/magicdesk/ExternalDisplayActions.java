@@ -126,9 +126,8 @@ final class ExternalDisplayActions {
                 DisplayPresentations.resumeParked(context, output, this::completed);
             } else if (action == DisplayConnectionAction.Choice.DESKTOP
                     || action == DisplayConnectionAction.Choice.PORTABLE) {
-                var engine = DesktopEngine.preferred(context, output);
-                RuntimeCapabilities.current(context).require(context, engine == DesktopEngine.SYSTEM
-                        ? RuntimeCapabilities.Service.DESKTOP : RuntimeCapabilities.Service.SHELL);
+                var engine = DesktopEngine.preferred(context);
+                RuntimeCapabilities.current(context).require(context, engine.service());
                 engine.launch(context, output, action == DisplayConnectionAction.Choice.PORTABLE, this::completed);
             }
         }

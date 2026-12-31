@@ -131,6 +131,7 @@ public final class DesktopPresentationLauncherTest {
         verify("""
                 source(7, 160);
                 BuiltInWindowRegistry.windows.add(7);
+                check(DesktopEngine.hasAny(), "only a Windowed desktop was ignored");
                 var automatic = DesktopEngine.resolveToolTarget("auto", -1);
                 var session = new Fixture().destination();
                 check(automatic.desktop && automatic.displayId == 7, "automation did not find the desktop");
@@ -141,16 +142,54 @@ public final class DesktopPresentationLauncherTest {
                 """);
     }
 
+    @Test public void aRepeatedPortableRequestUsesThePresentedHostAndNotTheOutputOrDefault() throws Exception {
+        verify("""
+                var context = new Context();
+                var retained = source(5, 144);
+                DesktopRuntimeBridge.active.add(output.id);
+                BuiltInWindowRegistry.windows.add(retained.id);
+                DisplayPresentations.outputs.put(output.id, new DisplayPresentations.Session(retained));
+                var system = DesktopEngine.SYSTEM;
+                var windowed = DesktopEngine.MAGICDESK;
+                check(DesktopEngine.resolveLaunch(context, output, null, true).equals(new DesktopEngine.Launch(windowed, true)),
+                        "output or default stole a portable request");
+                check(DesktopEngine.resolveLaunch(context, output, null, false).equals(new DesktopEngine.Launch(system, false)),
+                        "direct request was redirected through Viewer");
+                check(DesktopEngine.resolveLaunch(context, output, system, true).engine() == system,
+                        "explicit engine silently ignored");
+                DesktopRuntimeBridge.active.clear();
+                output.requiresPortableDesktop = true;
+                check(DesktopEngine.resolveLaunch(context, output, null, false).equals(new DesktopEngine.Launch(windowed, true)),
+                        "required presentation became a new direct launch");
+                BuiltInWindowRegistry.windows.clear();
+                DesktopRuntimeBridge.active.add(retained.id);
+                windowed.remember(context);
+                check(DesktopEngine.resolveLaunch(context, output, null, true).equals(new DesktopEngine.Launch(system, true)),
+                        "preference replaced an attached System desktop");
+                DisplayPresentations.outputs.clear();
+                check(DesktopEngine.resolveLaunch(context, output, null, true).engine() == windowed,
+                        "parked workspace changed the choice for new launches");
+                check(DesktopEngine.resolveLaunch(context, output, system, false).portable(),
+                        "explicit System lost the portable output requirement");
+                """);
+    }
+
     @Test public void portableUsesTheChosenOwnerAndDoesNotBorrowOtherDesktops() throws Exception {
         verify("""
                 var context = new Context();
-                check(DesktopEngine.preferred(context, output) == DesktopEngine.SYSTEM, "changed default");
-                DesktopEngine.MAGICDESK.remember(context, output);
-                check(DesktopEngine.preferred(context, output) == DesktopEngine.MAGICDESK, "lost choice");
+                check(DesktopEngine.preferred(context) == DesktopEngine.SYSTEM, "changed default");
+                DesktopEngine.MAGICDESK.remember(context);
+                check(DesktopEngine.preferred(context) == DesktopEngine.MAGICDESK, "lost choice");
                 var system = source(4, 160);
-                check(DesktopEngine.preferred(context, system) == DesktopEngine.SYSTEM, "choice leaked");
+                check(DesktopEngine.forLaunch(context, DesktopEngine.on(system, Set.of())) == DesktopEngine.MAGICDESK,
+                        "another output ignored the global choice");
+                check(DesktopEngine.forLaunch(context, DesktopEngine.on(system, Set.of(4))) == DesktopEngine.SYSTEM,
+                        "preference replaced an existing managed workspace");
+                DesktopEngine.SYSTEM.remember(context);
+                check(DesktopEngine.forLaunch(context, DesktopEngine.on(output, Set.of())) == DesktopEngine.SYSTEM,
+                        "stale output preference");
                 RuntimeCapabilities.supported = false;
-                check(DesktopEngine.preferred(context, system) == DesktopEngine.MAGICDESK, "old SDK chose managed");
+                check(DesktopEngine.preferred(context) == DesktopEngine.MAGICDESK, "old SDK chose managed");
                 DesktopRuntimeBridge.active.add(4);
                 var other = source(5, 144);
                 DisplayProfileStore.origins.put(other.uniqueId, "origin:3");
@@ -168,17 +207,25 @@ public final class DesktopPresentationLauncherTest {
                 check(DisplayPresentations.opens == 0, "viewer opened before shell was ready");
                 ToolApplications.opened.onComplete(null);
                 check(!DesktopPresentationLauncher.startingFor(output), "finished launch kept output reserved");
-                var live = DesktopEngine.visible(output, Set.of(4));
+                var live = DesktopEngine.visible(output, Set.of(4), DisplayPresentations.attachedTo(output));
                 check(live.source() == parked && live.engine() == DesktopEngine.MAGICDESK, "wrong command target");
-                check(DesktopEngine.visible(output, Set.of(3, 4)).source() == parked, "viewer covered direct host");
+                var replacement = new DesktopDisplayInfo(output.id);
+                replacement.uniqueId = "replacement";
+                check(DisplayPresentations.attachedTo(replacement) == null, "recycled id could stop another viewer");
+                check(DesktopEngine.visible(output, Set.of(3, 4), DisplayPresentations.attachedTo(output)).source() == parked,
+                        "viewer covered direct host");
                 DisplayPresentations.outputs.clear();
-                check(DesktopEngine.visible(output, Set.of(3, 4)).source() == output, "direct workspace lost");
-                check(DesktopEngine.visible(output, Set.of(4)) == null, "detached viewer still owned output");
+                check(DesktopEngine.visible(output, Set.of(3, 4), DisplayPresentations.attachedTo(output)).source() == output,
+                        "direct workspace lost");
+                check(DesktopEngine.visible(output, Set.of(4), DisplayPresentations.attachedTo(output)) == null,
+                        "detached viewer still owned output");
                 RuntimeCapabilities.supported = true;
+                check(DesktopEngine.forLaunch(context, DesktopEngine.on(parked, Set.of(4))) == DesktopEngine.MAGICDESK,
+                        "new preference replaced the parked host");
                 start();
                 check(DesktopOperations.source != parked && ToolApplications.display == 6, "managed stole windowed");
                 complete(true);
-                check(DesktopEngine.preferred(context, system) == DesktopEngine.SYSTEM, "SDK fallback persisted");
+                check(DesktopEngine.preferred(context) == DesktopEngine.SYSTEM, "SDK fallback persisted");
                 """);
     }
 
@@ -199,6 +246,7 @@ public final class DesktopPresentationLauncherTest {
                 static class Build { static class VERSION { static int SDK_INT = 35; } }
                 static class BuiltInWindowRegistry {
                     static Set<Integer> windows = new HashSet<>();
+                    static boolean hasComposedWorkspace() { return !windows.isEmpty(); }
                     record Workspace(DesktopDisplayInfo output) {}
                     static List<Workspace> composedWorkspaces() {
                         return windows.stream().map(DesktopDisplayCatalog.displays::get).map(Workspace::new).toList();
@@ -223,6 +271,7 @@ public final class DesktopPresentationLauncherTest {
                 static class DisplayMetrics { static final int DENSITY_DEVICE_STABLE = 420; }
                 static class TaskCommandQueue { static void execute(Runnable r) { r.run(); } }
                 static class RuntimeCapabilities {
+                    enum Service { DESKTOP, SHELL }
                     static boolean supported = true;
                     static boolean allowsDesktop(int sdk) { return supported; }
                     static void requireDesktop() { if (!supported) throw new IllegalStateException("API 35 required"); }
@@ -243,6 +292,7 @@ public final class DesktopPresentationLauncherTest {
                 }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> active = new HashSet<>();
+                    static boolean hasWorkspaces() { return !active.isEmpty(); }
                     static boolean hasWorkspace(int id) { return active.contains(id); }
                     static Set<Integer> workspaceDisplayIds() { return Set.copyOf(active); }
                 }
@@ -304,6 +354,7 @@ public final class DesktopPresentationLauncherTest {
                     static Map<Integer, Session> outputs = new HashMap<>();
                     static Set<Integer> rejected = new HashSet<>();
                     static Session forOutput(int id) { return outputs.get(id); }
+                """ + RuntimeSourceFixture.methods("DisplayPresentations", "attachedTo") + """
                     static boolean canAttachOutput(DesktopDisplayInfo source, DesktopDisplayInfo output) {
                         return source.id != output.id && (!source.secure || output.secure) && !rejected.contains(source.id)
                                 && outputs.values().stream().noneMatch(s -> s.source.id == source.id);

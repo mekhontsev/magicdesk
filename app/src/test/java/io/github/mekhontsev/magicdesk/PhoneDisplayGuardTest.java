@@ -205,7 +205,8 @@ public final class PhoneDisplayGuardTest {
         assertFalse(menu.contains("DesktopOperations"));
         assertFalse(menu.contains("externalDesktopActive"));
         assertFalse(menu.contains("R.string.status_phone_screen_off"));
-        assertTrue(RuntimeSourceFixture.methods("ControlActivity", "refresh")
+        assertTrue(RuntimeSourceFixture.methods("ControlActivity", "refresh").contains("panelStatus()"));
+        assertTrue(RuntimeSourceFixture.methods("ControlActivity", "panelStatus")
                 .contains("PhoneDisplayGuard.isScreenOff()"));
         String guard = Files.readString(Path.of(RuntimeSourceFixture.MAIN + "PhoneDisplayGuard.java"));
         assertFalse(guard.contains("platform.nubia"));

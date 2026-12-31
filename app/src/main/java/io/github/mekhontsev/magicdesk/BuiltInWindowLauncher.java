@@ -17,16 +17,6 @@ final class BuiltInWindowLauncher {
     private BuiltInWindowLauncher() {
     }
 
-    static void launch(
-            final Activity activity,
-            final Intent intent,
-            final AppLaunchTarget target,
-            final Callback callback) {
-        final int displayId = activity.getDisplay() == null
-                ? 0 : activity.getDisplay().getDisplayId();
-        launch(activity, intent, target, DesktopRuntimeBridge.resolveToolTarget("auto", displayId), null, callback);
-    }
-
     static void launch(final Context context, final Intent source,
             final AppLaunchTarget target, final ToolLaunchTarget placement,
             final String uniqueId, final Callback callback) {
@@ -59,7 +49,7 @@ final class BuiltInWindowLauncher {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 if (presentation == null && entry.multipleWindows) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-                } else if (presentation == null && (DesktopRuntimeBridge.hasWorkspaces()
+                } else if (presentation == null && (DesktopEngine.hasAny()
                         || BuiltInWindowRegistry.needsSeparateTask(target, displayId))) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
                 }

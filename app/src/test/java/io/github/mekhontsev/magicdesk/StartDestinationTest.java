@@ -19,7 +19,7 @@ public final class StartDestinationTest {
                     }
                 }
                 static class StartDisplaySelector { record Target(int displayId, String uniqueId, String placement) { } }
-                static class DesktopRuntimeBridge { static boolean desktop; static boolean hasWorkspace(int id) { return desktop; } }
+                static class DesktopEngine { static boolean desktop; static boolean has(int id) { return desktop; } }
                 static class OrdinaryActivityLaunch { static boolean available; static boolean canLaunchWindowed() { return available; } }
                 static class R { static class string {
                     static final int action_open = 1, action_open_fullscreen = 2, action_open_floating = 3,
@@ -40,7 +40,7 @@ public final class StartDestinationTest {
                     var targets = new ArrayList<StartDisplaySelector.Target>();
                     var presentations = new ArrayList<DesktopLaunchPresentation>();
                     for (boolean desktop : new boolean[]{false, true}) for (boolean available : new boolean[]{false, true}) {
-                        DesktopRuntimeBridge.desktop = desktop; OrdinaryActivityLaunch.available = available;
+                        DesktopEngine.desktop = desktop; OrdinaryActivityLaunch.available = available;
                         var menu = new ApplicationContextMenu();
                         check(!menu.options.newWindow, "new menu inherited a checked option");
                         addMenuItems(menu, target, selected, (t, p) -> { targets.add(t); presentations.add(p); });
@@ -90,10 +90,16 @@ public final class StartDestinationTest {
                 record Target(int displayId) { }
                 static class DisplaySelector { int display; Target target() { return new Target(display); } }
                 static class Button { int text; void setText(int value) { text = value; } }
-                static class DesktopRuntimeBridge {
+                static class DesktopEngine {
                     static Set<Integer> desktops = Set.of(4, 7);
                     static ToolLaunchTarget resolveToolTarget(String placement, int display) { return ToolLaunchTarget.resolve(placement, display, desktops); }
-                    static boolean hasWorkspace(int display) { return desktops.contains(display); }
+                    static boolean has(int display) { return desktops.contains(display); }
+                }
+                static class DesktopRuntimeBridge {
+                    static boolean hasWorkspace(int display) { return display == 4 && DesktopEngine.has(display); }
+                    static ToolLaunchTarget resolveToolTarget(String placement, int display) {
+                        return ToolLaunchTarget.resolve(placement, display, hasWorkspace(display) ? Set.of(4) : Set.of());
+                    }
                 }
                 DisplaySelector mDisplay = new DisplaySelector();
                 Button mModeButton = new Button();
@@ -108,8 +114,10 @@ public final class StartDestinationTest {
                     f.mMode = Mode.WINDOWED;
                     check(f.recentScope() == RecentLaunchScope.DESKTOP, "managed window history missing");
                     f.mDisplay.display = 7;
-                    check(f.recentScope() == RecentLaunchScope.DESKTOP, "Desktop histories are not global");
-                    DesktopRuntimeBridge.desktops = Set.of();
+                    check(f.recentScope() == RecentLaunchScope.DESKTOP, "Windowed launch used independent history");
+                    f.refresh();
+                    check(f.mMode == Mode.WINDOWED, "Windowed mode depended on Android freeform");
+                    DesktopEngine.desktops = Set.of();
                     check(f.recentScope() == RecentLaunchScope.INDEPENDENT, "workspace loss broke read-only history");
                     f.refresh();
                     check(f.mMode == Mode.DEFAULT && f.mModeButton.text == R.string.start_mode_default,

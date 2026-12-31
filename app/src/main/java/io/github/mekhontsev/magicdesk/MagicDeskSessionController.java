@@ -35,32 +35,19 @@ final class MagicDeskSessionController {
                 target,
                 success -> {
                     mOperationInProgress = false;
-                    final int statusResource = presentationStatusResource(
-                            target, success);
                     mActivity.runOnUiThread(() -> {
                         if (mActivity.isFinishing()
                                 || mActivity.isDestroyed()) {
                             return;
                         }
-                        mHost.showSessionStatus(
-                                mActivity.getString(statusResource));
+                        if (success) mHost.resetSessionStatus();
+                        else mHost.showSessionStatus(mActivity.getString(R.string.status_desktop_present_failed));
                     });
                 });
         if (!accepted) {
             mOperationInProgress = false;
         }
         return accepted;
-    }
-
-    private static int presentationStatusResource(
-            final DesktopDisplayTarget target,
-            final boolean success) {
-        if (!success) {
-            return R.string.status_desktop_present_failed;
-        }
-        return target.isDefaultWorkspace()
-                ? R.string.control_status_ready
-                : R.string.control_status_desktop_active;
     }
 
     void exit() {
@@ -221,8 +208,7 @@ final class MagicDeskSessionController {
         if (success) {
             mActivity.runOnUiThread(() -> {
                 if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
-                    mHost.showSessionStatus(mActivity.getString(
-                            R.string.control_status_ready));
+                    mHost.resetSessionStatus();
                 }
             });
             return;

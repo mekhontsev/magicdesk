@@ -73,7 +73,7 @@ Termux can be ready even when Desktop is unavailable.
 | --- | --- |
 | **Access** | Whether the privileged service is connected and running as Shell or root. Tap to authorize it. |
 | **Termux** | Whether setup is complete and a command has returned a result. [Check the connection](#open-linux-applications) if it shows **Available** instead of **Ready**. |
-| **Desktop** | Whether window setup is complete or Android needs a restart. You do not need to start a session to check. |
+| **Desktop** | The window manager for new desktops. Tap to change it, check readiness or open System setup. |
 | **Process limit** | Whether Android restricts child processes. Check here if Linux programs disappear unexpectedly. |
 
 **Limited** means the framework does not advertise a Desktop provider.
@@ -428,15 +428,16 @@ window. Select the destination and window mode using the same Start controls as
 other applications, then choose the source inside Viewer. It mirrors the source
 without changing its existing output attachment. In the display panel, select
 an output and use **Show another display...** to choose a source by name, ID and
-Desktop status. This opens an independent fullscreen Viewer or changes the
-existing Viewer's source without moving applications. **Stop showing** appears
-among the selected output's buttons and closes only that Viewer, retaining the source.
-It is not required before unplugging the output or switching sources.
+Desktop status. This opens a fullscreen Viewer without moving applications.
+The same button becomes **Stop showing**. It closes only that Viewer, retaining
+the source. You do not need to stop showing before unplugging the output.
 
-Select the display, then **System** for Android's window manager or **MagicDesk**
-for MagicDesk frames. The selection is saved per output. **Start desktop** starts
-there directly, except that **System** uses a portable workspace on an untrusted
-public external display. **Start portable desktop here** uses a virtual display
+Tap **Desktop** above the display list. Choose **System** for Android's window
+manager or **MagicDesk** for MagicDesk frames. This sets the default for new
+desktops on all displays, including connection actions. A running or parked
+desktop keeps its own window manager. Select the destination display.
+**Start desktop** starts there directly, except that **System** uses a portable workspace on an untrusted
+public external display. **Start portable desktop** uses a virtual display
 with either window manager. MagicDesk reuses a compatible source where possible,
 preserving its scale and applications, or creates one. It never switches a live
 workspace to another window manager. **Show desktop** and **Close desktop** on
@@ -456,7 +457,7 @@ or creating a virtual display does not trigger a new action.
 - **Resume parked workspace** shows the live virtual display last presented on
   that output. It does nothing if the source is gone or already showing
   elsewhere. It does not create a workspace or take control of input.
-- **Start desktop** and **Start portable desktop here** use the same window
+- **Start desktop** and **Start portable desktop** use the same window
   manager and startup rules as the display panel for that output.
 - **Open application…** opens an Android app from the current profile or a
   saved graphical Linux entry without starting Desktop. If you change the
@@ -510,9 +511,9 @@ alone never changes Android's keyboard preference.
 
 ## Windowed Desktop
 
-Connect the [privileged service](#privileged-service), select the phone
-or another display in Phone Control Panel, choose **MagicDesk**, then
-**Start desktop** or **Start portable desktop here**. On Android 11–14,
+Connect the [privileged service](#privileged-service). In Phone Control Panel
+choose **Desktop → MagicDesk**, select the phone or another display, then press
+**Start desktop** or **Start portable desktop**. On Android 11–14,
 MagicDesk is the only choice and the selector is hidden.
 No Device setup or Home selection is needed. The output must not already
 run managed Desktop.
@@ -542,7 +543,7 @@ Only managed Desktop needs this preparation. Connect the
 3. Reboot only if setup requests it; cached framework configuration may require
    that step. MagicDesk never reboots automatically.
 4. Restart Shizuku as needed and reopen MagicDesk.
-5. Select a display, choose **System**, and press **Start desktop**.
+5. In Phone Control Panel choose **Desktop → System**, select a display and press **Start desktop**.
 
 Each display can run its own Desktop. Select another display and start there
 without closing an existing workspace. **Show desktop** returns to the selected workspace, keeping its managed

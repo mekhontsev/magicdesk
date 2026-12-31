@@ -3,6 +3,38 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class DesktopUiWorkspaceRoutingTest {
+    @Test public void fileShortcutsUseTheSelectedHostWithoutRequiringSystemDesktop() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class DesktopApplicationShortcut { }
+                static class DesktopLaunchArguments { }
+                static class DesktopWebShortcut { }
+                static class DesktopShellActivity {
+                    int launches;
+                    int getCurrentDisplayId() { return 7; }
+                    Object panels() { return null; }
+                    boolean launchDesktopShortcut(DesktopApplicationShortcut app, DesktopLaunchArguments args, String path) {
+                        check("example.desktop".equals(path), "lost entry identity");
+                        launches++; return true;
+                    }
+                    boolean launchDesktopWebShortcut(DesktopWebShortcut shortcut) { launches++; return true; }
+                }
+                static class BuiltInWindowRegistry {
+                    static DesktopShellActivity host = new DesktopShellActivity();
+                    static DesktopShellActivity composed(int id, String key) { return id == 7 ? host : null; }
+                }
+                DesktopShellActivity usableDesktop(int display, boolean panels) { return null; }
+                public static void verify() {
+                    var gateway = new Fixture();
+                    check(gateway.launchDesktopShortcut(new DesktopApplicationShortcut(), new DesktopLaunchArguments(),
+                            "example.desktop", 7), "local desktop entry dropped");
+                    check(gateway.launchDesktopWebShortcut(new DesktopWebShortcut(), 7), "local web shortcut dropped");
+                    check(!gateway.launchDesktopWebShortcut(new DesktopWebShortcut(), 6), "wrong display borrowed");
+                    check(BuiltInWindowRegistry.host.launches == 2, "wrong launch count");
+                }
+                """ + RuntimeSourceFixture.methods("DesktopUiGateway",
+                        "windowHost", "launchDesktopShortcut", "launchDesktopWebShortcut"));
+    }
+
     @Test
     public void queuedActionDoesNotFollowReplacedHostOrClosedWorkspace() throws Exception {
         RuntimeSourceFixture.verify("""

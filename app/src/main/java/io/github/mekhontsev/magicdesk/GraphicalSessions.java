@@ -321,7 +321,7 @@ final class GraphicalSessions {
     }
 
     static void openWindow(Activity source, Session session, long window, BuiltInWindowLauncher.Callback done) {
-        int display = source.getDisplay() == null ? 0 : source.getDisplay().getDisplayId();
+        int display = ToolApplications.targetFor(source).displayId;
         if (!showViewer(source, session, window, display, null, null, done))
             ToolApplications.openSibling(source, session.windowIntent(source, window), done);
     }
@@ -337,6 +337,12 @@ final class GraphicalSessions {
         if (!session.desktop()) return false;
         int taskId = session.presentation().viewerTask(display, window);
         if (taskId < 0) return false;
+        var frame = BuiltInWindowRegistry.composedFrame(taskId);
+        if (frame != null) {
+            frame.present(target == null ? frame.target() : target, uniqueId, DesktopLaunchPresentation.automatic(),
+                    result -> BuiltInWindowLauncher.complete(context, done, result.succeeded() ? null : result.asException()));
+            return true;
+        }
         if (target == null) {
             var local = InteractiveActivityLaunch.showOwnTask(context, taskId, display, DesktopLaunchPresentation.automatic());
             if (local == InteractiveActivityLaunch.OwnTaskResult.MISSING) return false;

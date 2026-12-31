@@ -200,7 +200,7 @@ final class TaskManagerView {
                 row.expand.setVisibility(View.GONE); row.root.setPadding(0, 0, 0, 0);
                 row.more.setOnClickListener(v -> actions.menu(v, entry));
             }
-            row.title.setTooltipText(row.title.getText()); row.detail.setTooltipText(row.detail.getText());
+            row.root.setTooltipText(row.title.getText() + "\n" + row.detail.getText());
             return recycled;
         }
     }
@@ -212,6 +212,13 @@ final class TaskManagerView {
         final ImageButton more = button(R.drawable.ic_more, R.string.terminal_session_actions_generic, null);
         Row() {
             root.setMinimumHeight(dp(78));
+            // Tooltip views consume taps. Keep the whole row on the ListView activation path.
+            root.setOnClickListener(v -> {
+                int position = list.getPositionForView(v);
+                if (position != AdapterView.INVALID_POSITION)
+                    list.performItemClick(v, position, list.getItemIdAtPosition(position));
+            });
+            root.setFocusable(false);
             root.addView(expand, square(32));
             final LinearLayout identity = new LinearLayout(activity); identity.setOrientation(LinearLayout.VERTICAL);
             identity.setPadding(dp(4), dp(6), dp(6), dp(6));

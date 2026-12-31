@@ -90,7 +90,7 @@ final class LauncherEntries {
                     if (!alive.getAsBoolean()) return;
                     try {
                         requireIdentity(context, target);
-                        var placement = DesktopRuntimeBridge.resolveToolTarget("auto", displayId);
+                        var placement = DesktopEngine.resolveToolTarget("auto", displayId);
                         var request = DesktopLaunchRequest.from(shortcut, DesktopLaunchArguments.empty(), target.path());
                         ApplicationEntryLauncher.launch(context,
                                 ApplicationEntryLauncher.present(request, placement, DesktopLaunchPresentation.automatic()),

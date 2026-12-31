@@ -118,6 +118,9 @@ final class DesktopSelfTestWindowedSuite {
                 "window layer not ready");
         verify(!DesktopRuntimeBridge.hasWorkspace(id) && DesktopHomeRoleLease.snapshot() == null,
                 "Windowed desktop acquired managed workspace or HOME");
+        verify(StartEntryLauncher.placement(new StartDisplaySelector.Target(id, output.uniqueId)).desktop
+                && !StartEntryLauncher.placement(new StartDisplaySelector.Target(id, output.uniqueId, "display")).desktop,
+                "Start did not distinguish desktop and independent placement");
         return "display=" + id + ", host=" + hostTask;
     }
 
@@ -144,6 +147,9 @@ final class DesktopSelfTestWindowedSuite {
         var client = new Client(observed.taskId, display, token, appearance);
         clients.add(client);
         verify(display.id() == source && display.present(), "private display not observed: " + source);
+        var sibling = ToolApplications.windowPlacement(source, observed.taskId);
+        verify(sibling.target().desktop && sibling.target().displayId == output
+                && workspace.output.uniqueId.equals(sibling.uniqueId()), "child tool targeted private client display");
         DesktopSelfTestFixtureState.awaitFirstFrame(context, token, source, "fullscreen");
         return client;
     }

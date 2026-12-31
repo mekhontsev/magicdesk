@@ -101,8 +101,9 @@ public final class QuickControlsPresentationTest {
         final String controller = source("PhoneControlPanelController");
         assertTrue(controller.contains("mActions.openSettings()"));
         final String commands = RuntimeSourceFixture.methods("DisplayTableView", "renderCommands");
-        assertTrue(commands.contains("DesktopEngine.visible(display, desktops)"));
-        assertTrue(commands.contains("mActions.closeDesktop(desktop)"));
+        assertTrue(commands.contains("DesktopEngine.visible(display, desktops, viewer)"));
+        assertTrue(RuntimeSourceFixture.methods("DisplayTableView", "renderPresentationActions")
+                .contains("mActions.closeDesktop(desktop)"));
         assertTrue(controller.contains("mActions.exitMagicDesk()"));
         assertFalse(controller.contains("mActions.openApplications()"));
         assertTrue(source("DisplayTableView").contains("mActions.openApplications(display)"));

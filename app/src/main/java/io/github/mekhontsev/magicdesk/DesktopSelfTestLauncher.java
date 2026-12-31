@@ -85,7 +85,7 @@ final class DesktopSelfTestLauncher {
             finishPreparation(false, issue);
             return;
         }
-        if (!DesktopEngine.workspaceIds().isEmpty()) {
+        if (DesktopEngine.hasAny()) {
             // A rejected launch must not close a user's existing session.
             completePreparation(false, "close the active desktop first");
             return;

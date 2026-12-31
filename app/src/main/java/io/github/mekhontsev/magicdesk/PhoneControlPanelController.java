@@ -150,13 +150,12 @@ final class PhoneControlPanelController {
         final int notice = keyboardNotice(MagicDeskRuntime.inputKeyboardPlacement());
         if (notice != 0) mKeyboardNotice.setText(notice);
         mKeyboardNotice.setVisibility(notice == 0 ? View.GONE : View.VISIBLE);
-        mRuntime.setText(mActivity.getString(
-                R.string.control_runtime_status, state.runtime));
-        mTermux.setText(mActivity.getString(R.string.control_termux_status,
-                mActivity.getString(IntegrationStatusDialogs.termuxStatus(state.termux))));
-        mDesktop.setText(mActivity.getString(R.string.control_desktop_status,
-                mActivity.getString(IntegrationStatusDialogs.desktopStatus(state.capabilities))));
-        UiAppearance.text(mDesktop, IntegrationStatusDialogs.desktopColor(state.capabilities));
+        setIntegration(mRuntime, R.string.control_access_title, R.string.control_runtime_status, state.runtime);
+        setIntegration(mTermux, R.string.console_shell_termux, R.string.control_termux_status,
+                mActivity.getString(IntegrationStatusDialogs.termuxStatus(state.termux)));
+        final var engine = DesktopEngine.preferred(mActivity);
+        setIntegration(mDesktop, R.string.control_desktop_title, R.string.control_desktop_status, mActivity.getString(engine.label));
+        UiAppearance.text(mDesktop, IntegrationStatusDialogs.desktopColor(engine, state.capabilities));
         mLocalApps.setVisibility(state.displays.length > 0 ? View.GONE : View.VISIBLE);
         final boolean busy = state.sessionOperationInProgress || state.displayOperation;
         mDisplayTable.render(state.displays, state.desktopDisplays, state.shellReady, busy,
@@ -265,7 +264,6 @@ final class PhoneControlPanelController {
         mTermux.setOnClickListener(view -> mActions.showTermuxInfo());
         mDesktop = integrationButton(R.string.control_desktop_title);
         mDesktop.setOnClickListener(view -> mActions.showDesktopInfo());
-        if (!RuntimeCapabilities.supportsDesktop(android.os.Build.VERSION.SDK_INT)) mDesktop.setVisibility(View.GONE);
         integrations.addView(mRuntime, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         integrations.addView(mTermux, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         integrations.addView(mDesktop, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -281,13 +279,21 @@ final class PhoneControlPanelController {
         UiAppearance.text(mProcessLimit, disabled == null ? MUTED : disabled ? UiColor.SUCCESS : UiColor.ATTENTION);
     }
 
+    private void setIntegration(Button button, int title, int description, String value) {
+        String summary = mActivity.getString(description, value);
+        if (android.text.TextUtils.equals(summary, button.getContentDescription())) return;
+        button.setText(mActivity.getString(R.string.control_integration_lines, mActivity.getString(title), value));
+        button.setContentDescription(summary);
+    }
+
     private Button integrationButton(final int title) {
         final Button button = mUi.menuItem(title, TEXT);
         button.setTextSize(14);
+        button.setGravity(Gravity.CENTER);
         UiAppearance.text(button, ACCENT);
         button.setPaintFlags(button.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
         button.setSingleLine(false);
-        button.setMaxLines(3);
+        button.setMaxLines(4);
         button.setEllipsize(null);
         button.setMinHeight(dp(48));
         button.setPadding(dp(8), dp(6), dp(8), dp(6));
@@ -298,9 +304,6 @@ final class PhoneControlPanelController {
         mLocalApps = mUi.controlAction(R.string.section_apps, R.drawable.ic_sections, TEXT);
         mLocalApps.setOnClickListener(view -> mActions.openApplications(null));
         parent.addView(mLocalApps, fullWidthActionParams());
-        final Button installLinux = mUi.controlAction(R.string.linux_install_title, R.drawable.ic_linux_install, TEXT);
-        installLinux.setOnClickListener(view -> mActions.openLinuxInstaller());
-        parent.addView(installLinux, fullWidthActionParams());
         mDisplayTable = new DisplayTableView(mActivity, mUi, mActions, parent);
         final GridLayout sessionActions = actionGrid();
 
@@ -316,12 +319,15 @@ final class PhoneControlPanelController {
                 R.string.action_open_touchpad, R.drawable.ic_touchpad, TEXT);
         mTouchpad.setOnClickListener(view -> mActions.openTouchpad());
         addGridAction(sessionActions, mTouchpad);
-        mReleaseInput = mUi.controlAction(R.string.display_release_input, R.drawable.ic_close, TEXT);
+        mReleaseInput = mUi.controlAction(R.string.display_release_input, R.drawable.ic_undo, TEXT);
         mReleaseInput.setOnClickListener(view -> mActions.releaseInput());
         addGridAction(sessionActions, mReleaseInput);
 
-
         parent.addView(sessionActions, fullWidthWrapParams(dp(4)));
+
+        final Button installLinux = mUi.controlAction(R.string.linux_install_title, R.drawable.ic_linux_install, TEXT);
+        installLinux.setOnClickListener(view -> mActions.openLinuxInstaller());
+        parent.addView(installLinux, fullWidthActionParams());
     }
 
     private void addSystemActions(final LinearLayout parent) {

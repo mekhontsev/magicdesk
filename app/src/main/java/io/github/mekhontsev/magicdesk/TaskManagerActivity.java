@@ -112,7 +112,7 @@ public final class TaskManagerActivity extends Activity implements ShellAccess.S
                 return;
             }
         }
-        final TaskRepository.Snapshot tasks = taskSnapshot();
+        final var tasks = ComposedWorkspace.project(taskSnapshot(), ComposedWorkspace.frameIndex());
         final var entries = TaskManagerApplications.collect(this,
                 tasks != null && tasks.available ? allTasks(tasks) : List.of(),
                 ConsoleTerminalRegistry.list(), mTmux, monitor, getTaskId(), mTermuxUid);

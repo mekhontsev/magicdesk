@@ -88,7 +88,7 @@ public final class AppUpdatePowerTest {
     }
 
     @Test public void onlySuccessfulClaimAcknowledgesAndOnlyFromResumeWorker() throws Exception {
-        String restore = RuntimeSourceFixture.methods("AppUpdateResumeActivity", "restorePower")
+        String restore = RuntimeSourceFixture.methods("AppUpdateResume", "restorePower")
                 .replace("android.content.Context", "Object").replace("android.os.SystemClock", "Clock");
         RuntimeSourceFixture.verify(BUNDLE
                 + RuntimeSourceFixture.nestedClass("AppUpdatePowerState", "AppUpdatePowerState") + restore + """
@@ -163,7 +163,7 @@ public final class AppUpdatePowerTest {
         String power = RuntimeSourceFixture.methods("ShellAppUpdateService", "acquirePowerBridge");
         assertFalse(power.contains("ACQUIRE_CAUSES_WAKEUP"));
         assertTrue(power.contains("mPowerBridge.acquire(duration)"));
-        String restore = RuntimeSourceFixture.methods("AppUpdateResumeActivity", "restorePower");
+        String restore = RuntimeSourceFixture.methods("AppUpdateResume", "restorePower");
         assertTrue(restore.contains("restored.isDone()"));
         RuntimeSourceFixture.assertOrder(restore, "restoreUpdatePower(power)", "restored.complete(true)");
         assertFalse(restore.contains("SharedPreferences"));

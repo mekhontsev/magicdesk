@@ -2229,10 +2229,6 @@ public abstract class DesktopShellActivity extends BackActionActivity
         launchShortcut(app, shortcut, DesktopLaunchMode.AUTO, completion);
     }
 
-    boolean launchEntry(DesktopLaunchRequest request, DesktopActivityLaunchResult.Completion completion) {
-        return mLaunchCoordinator.launch(request, completion);
-    }
-
     boolean launchDesktopShortcut(
             final DesktopApplicationShortcut shortcut) {
         return mLaunchCoordinator.launchShortcut(shortcut);
@@ -2499,6 +2495,10 @@ public abstract class DesktopShellActivity extends BackActionActivity
     @Override
     public void showSessionStatus(final String message) {
         setStatus(message);
+    }
+
+    @Override public void resetSessionStatus() {
+        setStatus(R.string.control_status_ready);
     }
 
     @Override

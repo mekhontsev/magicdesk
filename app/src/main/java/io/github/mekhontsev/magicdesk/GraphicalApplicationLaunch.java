@@ -29,17 +29,10 @@ final class GraphicalApplicationLaunch {
             // A hosted task on a private display belongs to its frame. Placing
             // that Android task on the output would detach it from its owner.
             var frame = BuiltInWindowRegistry.composedFrame(taskId);
-            if (frame != null || host.context() instanceof ComposedDesktopActivity) {
-                host.onMain(() -> {
-                    try {
-                        if (frame == null || frame.workspace().host != host.context() || host.isUnavailable())
-                            throw new IllegalStateException("Application window belongs to a different desktop");
-                        var owner = frame.workspace();
-                        owner.present(owner.requireWindow(frame), request.presentation, null, done);
-                    } catch (RuntimeException error) {
-                        done.onComplete(DesktopActivityLaunchResult.failed(error));
-                    }
-                });
+            if (frame != null) {
+                if (frame.workspace().host != host.context() || host.isUnavailable())
+                    done.onComplete(DesktopActivityLaunchResult.failed("Application window belongs to a different desktop"));
+                else frame.present(destination, uniqueId, request.presentation, done);
                 return true;
             }
             TaskCommandQueue.execute(() -> {

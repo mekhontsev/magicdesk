@@ -177,22 +177,14 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
             result.put("powerRestore", installed && mPower.requested() ? "pending" : "not_requested");
             writeResult(result);
             if (installed) {
-                // An explicit installer entry creates the new app process even when firmware
-                // rejects background service autolaunch. The Activity has no displayed window.
-                var resume = new Bundle();
                 if (mPower.requested()) {
                     synchronized (mLock) {
                         mResumeDeadline = SystemClock.uptimeMillis() + AppUpdatePowerState.RESUME_TIMEOUT_MS;
                     }
-                    resume.putBinder("worker", this);
-                    resume.putString("updateId", mUpdateId);
                 }
                 boolean restartRequested = false;
                 try {
-                    FrameworkUserApi.startShellActivity(new Intent().setClassName(BuildConfig.APPLICATION_ID,
-                        AppUpdateResumeActivity.class.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-                            .putExtra("updateResume", resume), mUserId);
+                    restartAutomation();
                     restartRequested = true;
                     Log.i(TAG, "installed session=" + mSessionId + "; automation start requested");
                 } catch (Exception error) {
@@ -230,6 +222,33 @@ public final class ShellAppUpdateService extends IAppUpdateWorker.Stub {
             }
             System.exit(0);
         }
+    }
+
+    private void restartAutomation() {
+        var resume = new Bundle();
+        resume.putInt("sessionId", mSessionId);
+        resume.putString("updateId", mUpdateId);
+        if (mPower.requested()) {
+            resume.putBinder("worker", this);
+        }
+        // A foreground panel needs Activity launch authority. A headless restart
+        // must not depend on a hidden task ever becoming the top Activity.
+        if (!mPower.blackScreen()) {
+            try {
+                var accepted = FrameworkPrivilegedProcessApi.callProvider(mUserId,
+                        ShellServiceProvider.AUTHORITY, "resumeUpdate", null, resume);
+                if (accepted != null && accepted.getBoolean("accepted")) {
+                    Log.i(TAG, "New process accepted installer handoff session=" + mSessionId);
+                    return;
+                }
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                Log.w(TAG, "Headless update handoff unavailable", error);
+            }
+        }
+        FrameworkUserApi.startShellActivity(new Intent().setClassName(BuildConfig.APPLICATION_ID,
+                AppUpdateResumeActivity.class.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+                .putExtra("updateResume", resume), mUserId);
     }
 
     private void writeResult(JSONObject result) throws Exception {

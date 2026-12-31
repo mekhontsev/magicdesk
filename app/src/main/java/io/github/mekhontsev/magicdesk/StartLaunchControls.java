@@ -14,7 +14,7 @@ final class StartLaunchControls {
         menu.add(R.string.action_open_fullscreen, () -> launch.accept(target,
                 menu.options.apply(DesktopLaunchPresentation.forMode(DesktopLaunchMode.FULLSCREEN))));
         menu.add(R.string.action_open_floating,
-                Mode.WINDOWED.available(DesktopRuntimeBridge.hasWorkspace(target.displayId())),
+                Mode.WINDOWED.available(DesktopEngine.has(target.displayId())),
                 () -> launch.accept(new StartDisplaySelector.Target(target.displayId(), target.uniqueId(), "auto"),
                         menu.options.apply(DesktopLaunchPresentation.forMode(DesktopLaunchMode.WINDOWED))));
     }
@@ -64,7 +64,7 @@ final class StartLaunchControls {
         mode.setOnClickListener(v -> {
             if (mMenu != null) { mMenu.dismiss(); }
             mMenu = new PopupMenu(activity, mode);
-            final boolean desktop = DesktopRuntimeBridge.hasWorkspace(mDisplay.target().displayId());
+            final boolean desktop = DesktopEngine.has(mDisplay.target().displayId());
             for (final Mode candidate : Mode.values()) {
                 mMenu.getMenu().add(candidate.label).setCheckable(true).setChecked(mMode == candidate)
                         .setEnabled(candidate.available(desktop)).setOnMenuItemClickListener(item -> {
@@ -86,14 +86,14 @@ final class StartLaunchControls {
 
     LinearLayout view() { return mView; }
     void refresh() {
-        if (!mMode.available(DesktopRuntimeBridge.hasWorkspace(mDisplay.target().displayId()))) {
+        if (!mMode.available(DesktopEngine.has(mDisplay.target().displayId()))) {
             mMode = Mode.DEFAULT;
             mModeButton.setText(mMode.label);
         }
     }
     RecentLaunchScope recentScope() {
         // A disappearing workspace must not make a read-only history query fail.
-        return RecentLaunchScope.of(DesktopRuntimeBridge.resolveToolTarget(mMode == Mode.INDEPENDENT ? "display" : "auto",
+        return RecentLaunchScope.of(DesktopEngine.resolveToolTarget(mMode == Mode.INDEPENDENT ? "display" : "auto",
                 mDisplay.target().displayId()));
     }
     StartDisplaySelector.Target target() {

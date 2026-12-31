@@ -27,9 +27,65 @@ final class ComposedWorkspace implements AutoCloseable {
     private final WindowLayer layer;
     ShellAppearance.Shape shape;
     record Frame(ComposedWorkspace workspace, TaskRepository.TaskEntry task, Rect content, int sourceId,
-            DesktopWindowAction arrangement) { }
+            DesktopWindowAction arrangement, RelativeWindowBounds normal) {
+        ToolLaunchTarget target() {
+            return DesktopEngine.resolveToolTarget("desktop", task.displayId);
+        }
+
+        boolean belongsTo(ToolLaunchTarget target, String uniqueId) {
+            return target.desktop && target.displayId == task.displayId
+                    && (uniqueId == null || uniqueId.equals(workspace.output.uniqueId));
+        }
+
+        boolean matches(TaskRepository.TaskEntry requested) {
+            return task.taskId == requested.taskId && task.userId == requested.userId
+                    && task.packageName.equals(requested.packageName)
+                    && (requested.displayId == task.displayId || requested.displayId == sourceId);
+        }
+
+        void present(ToolLaunchTarget target, String uniqueId, DesktopLaunchPresentation presentation,
+                DesktopActivityLaunchResult.Completion done) {
+            workspace.host.runOnUiThread(() -> {
+                final ComposedWindow window;
+                try {
+                    if (!belongsTo(target, uniqueId))
+                        throw new IllegalStateException("Window belongs to a different desktop");
+                    window = workspace.requireWindow(this);
+                } catch (RuntimeException error) {
+                    done.onComplete(DesktopActivityLaunchResult.failed(error));
+                    return;
+                }
+                workspace.present(window, presentation, null, done);
+            });
+        }
+
+        ToolApplications.WindowPlacement placement() {
+            var mode = task.isFreeform() ? DesktopLaunchMode.WINDOWED : DesktopLaunchMode.FULLSCREEN;
+            return new ToolApplications.WindowPlacement(target(), workspace.output.uniqueId,
+                    new DesktopLaunchPresentation(mode, task.isFreeform() ? normal : null,
+                            DesktopTaskInstancePolicy.CREATE_NEW, -1));
+        }
+    }
     private volatile List<Frame> frames = List.of();
     List<Frame> frames() { return frames; }
+
+    // Both Task Manager and automation see a frame once, at its logical output.
+    static java.util.Map<Integer, Frame> frameIndex() {
+        var frames = new java.util.LinkedHashMap<Integer, Frame>();
+        for (var workspace : BuiltInWindowRegistry.composedWorkspaces())
+            for (var frame : workspace.frames()) frames.put(frame.task().taskId, frame);
+        return frames;
+    }
+
+    static TaskRepository.Snapshot project(TaskRepository.Snapshot raw,
+            java.util.Map<Integer, Frame> frames) {
+        if (raw == null || !raw.available || frames.isEmpty()) return raw;
+        var tasks = new ArrayList<TaskRepository.TaskEntry>();
+        for (var frame : frames.values()) tasks.add(frame.task());
+        for (var task : raw.tasks) if (!frames.containsKey(task.taskId)) tasks.add(task);
+        return new TaskRepository.Snapshot(tasks, raw.phoneTasks, true, "");
+    }
+
     private final List<ComposedWindow> stack = new ArrayList<>();
     private final KeyboardShortcutStateMachine shortcuts = new KeyboardShortcutStateMachine();
     private ComposedWindow active;
@@ -304,7 +360,8 @@ final class ComposedWorkspace implements AutoCloseable {
             if (window.task < 0) continue;
             var task = window.entry();
             tasks.add(task);
-            next.add(new Frame(this, task, window.clientBounds(task.bounds), window.projection.sourceId(), window.arrangement()));
+            next.add(new Frame(this, task, window.clientBounds(task.bounds), window.projection.sourceId(),
+                    window.arrangement(), window.normalBounds()));
         }
         frames = List.copyOf(next);
         host.presentWindows(new TaskRepository.Snapshot(tasks, true, ""));

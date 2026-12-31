@@ -147,7 +147,7 @@ public final class ControlActivity extends Activity
             try {
                 final DeviceSetupManager.Audit audit = DeviceSetupManager.audit(getApplicationContext());
                 if (!audit.canEnterMagicDesk()) {
-                    runOnUiThread(this::openDeviceSetupAfterFailedAudit);
+                    runOnUiThread(this::offerDesktopOptionsAfterFailedAudit);
                     return;
                 }
                 runOnUiThread(() -> {
@@ -166,20 +166,22 @@ public final class ControlActivity extends Activity
                                 ? error.getClass().getSimpleName()
                                 : error.getMessage(),
                         error);
-                runOnUiThread(this::openDeviceSetupAfterFailedAudit);
+                runOnUiThread(this::offerDesktopOptionsAfterFailedAudit);
             }
         }, "MagicDeskStartupAudit").start();
     }
 
-    private void openDeviceSetupAfterFailedAudit() {
+    private void offerDesktopOptionsAfterFailedAudit() {
         if (isActivityUnavailable()) {
             return;
         }
         mStartupAuditRunning = false;
         mStartupRequest = null;
-        final Intent setupIntent = DeviceSetupActivity.createLaunchIntent(this);
-        mSessionProfile.writeToIntent(setupIntent);
-        startActivity(setupIntent);
+        showDesktopOptions(() -> {
+            final Intent setupIntent = DeviceSetupActivity.createLaunchIntent(this);
+            mSessionProfile.writeToIntent(setupIntent);
+            startActivity(setupIntent);
+        });
     }
 
     private void continueStartup() {
@@ -221,9 +223,6 @@ public final class ControlActivity extends Activity
         mSessionController = new MagicDeskSessionController(this);
         mWirelessConnectionUiAvailable =
                 mProjection.hasWirelessConnectionUi(this);
-        mStatus = getString(DesktopRuntimeBridge.hasWorkspaces()
-                ? R.string.control_status_desktop_active
-                : R.string.control_status_ready);
         var panel = mPanel.createView();
         setContentView(panel);
         mBlackScreen = new BlackScreenMode(getWindow(), panel);
@@ -245,9 +244,7 @@ public final class ControlActivity extends Activity
         // Returning from a cancelled picker already leaves the panel visible.
         mReturnToPanelAfterWirelessConnection = false;
         MagicDeskRuntime.refreshNotification();
-        mStatus = getString(DesktopRuntimeBridge.hasWorkspaces()
-                ? R.string.control_status_desktop_active
-                : R.string.control_status_ready);
+        mStatus = null;
         if (mPanel != null) {
             refreshCatalog();
         }
@@ -420,7 +417,7 @@ public final class ControlActivity extends Activity
     private void desktopLaunched(Throwable error) {
         if (isActivityUnavailable()) return;
         mDisplayOperation = false;
-        if (error != null) mStatus = ShellAccess.usefulMessage(error);
+        mStatus = error == null ? null : ShellAccess.usefulMessage(error);
         refreshCatalog();
         refresh();
     }
@@ -635,9 +632,7 @@ public final class ControlActivity extends Activity
                     if (isActivityUnavailable()) {
                         return;
                     }
-                    mStatus = getString(!success ? R.string.status_phone_screen_failed
-                            : DesktopRuntimeBridge.hasWorkspaces() ? R.string.control_status_desktop_active
-                            : R.string.control_status_ready);
+                    mStatus = success ? null : getString(R.string.status_phone_screen_failed);
                     if (!success) {
                         CompatibilityDiagnostics.record(
                                 "PHONE-SCREEN-001",
@@ -721,7 +716,7 @@ public final class ControlActivity extends Activity
 
     private void selectInput(final int displayId) {
         MagicDeskRuntime.selectInputDisplay(displayId, result -> runOnUiThread(() -> {
-            mStatus = result.success ? "" : result.message;
+            mStatus = result.success ? null : result.message;
             refresh();
             if (!result.success) showInputPreparation(displayId, result.message);
         }));
@@ -740,6 +735,11 @@ public final class ControlActivity extends Activity
     @Override
     public void showSessionStatus(final String message) {
         mStatus = message;
+        refresh();
+    }
+
+    @Override public void resetSessionStatus() {
+        mStatus = null;
         refresh();
     }
 
@@ -767,8 +767,13 @@ public final class ControlActivity extends Activity
 
     @Override
     public void showDesktopInfo() {
-        IntegrationStatusDialogs.showDesktop(this,
-                !mDisplayOperation && !mSessionController.isOperationInProgress(), this::showAccessInfo);
+        showDesktopOptions(() -> startActivity(DeviceSetupActivity.createManualIntent(this)));
+    }
+
+    private void showDesktopOptions(Runnable setup) {
+        DesktopEngineDialog.show(this,
+                !mDisplayOperation && !mStartupAuditRunning && !mSessionController.isOperationInProgress(),
+                this::showAccessInfo, setup, this::refresh);
     }
 
     private void requestAccess() {
@@ -794,6 +799,13 @@ public final class ControlActivity extends Activity
         refresh();
     }
 
+    private String panelStatus() {
+        if (RuntimeLimits.restartRequired(this)) return getString(R.string.access_restart_required);
+        if (PhoneDisplayGuard.isScreenOff()) return getString(R.string.status_phone_screen_off);
+        if (mStatus != null) return mStatus;
+        return getString(DesktopEngine.hasAny() ? R.string.control_status_desktop_active : R.string.control_status_ready);
+    }
+
     private void refresh() {
         if (mPanel == null || isActivityUnavailable()) {
             return;
@@ -807,8 +819,7 @@ public final class ControlActivity extends Activity
                 shell.isReady(),
                 mProjection.supportsOutputConfiguration(),
                 mWirelessConnectionUiAvailable,
-                RuntimeLimits.restartRequired(this) ? getString(R.string.access_restart_required)
-                        : PhoneDisplayGuard.isScreenOff() ? getString(R.string.status_phone_screen_off) : mStatus,
+                panelStatus(),
                 shell.accessLabel(), termux, RuntimeCapabilities.current(shell, termux)));
     }
 

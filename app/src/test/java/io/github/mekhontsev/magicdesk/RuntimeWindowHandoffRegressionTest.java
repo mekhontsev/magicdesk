@@ -22,7 +22,7 @@ public final class RuntimeWindowHandoffRegressionTest {
         verifyLaunch(launchFixture() + """
                 public static void verify() {
                     Activity activity=new Activity();
-                    launch(activity,new Intent(),new AppLaunchTarget(), error -> {
+                    launch(activity,new Intent(),new AppLaunchTarget(), DesktopRuntimeBridge.resolveToolTarget("auto", Display.id), null, error -> {
                         check(error==null, "successful acknowledgement failed"); callbacks++;
                     });
                     activity.drainUi();
@@ -47,7 +47,7 @@ public final class RuntimeWindowHandoffRegressionTest {
                 public static void verify() {
                     Activity activity=new Activity();
                     List<Throwable> errors=new ArrayList<>();
-                    launch(activity,new Intent(),new AppLaunchTarget(), errors::add);
+                    launch(activity,new Intent(),new AppLaunchTarget(), DesktopRuntimeBridge.resolveToolTarget("auto", Display.id), null, errors::add);
                     DesktopRuntimeBridge.ready.complete(new DesktopActivityLaunchResult(false,"focus rejected"));
                     activity.drainUi();
                     check(errors.size()==1 && errors.get(0) instanceof IOException,
@@ -67,7 +67,7 @@ public final class RuntimeWindowHandoffRegressionTest {
                     Display.id=0;
                     Activity activity=new Activity();
                     Intent intent=new Intent();
-                    launch(activity,intent,new AppLaunchTarget(), error -> {
+                    launch(activity,intent,new AppLaunchTarget(), DesktopRuntimeBridge.resolveToolTarget("auto", Display.id), null, error -> {
                         check(error==null, "shell-unavailable fallback failed"); callbacks++;
                     });
                     activity.drainUi();
@@ -77,7 +77,7 @@ public final class RuntimeWindowHandoffRegressionTest {
                     check(DesktopRuntimeBridge.calls==0 && ShellAccess.calls==0, "ordinary launch used desktop/shell path");
                     ShellAccess.ready=true;
                     activity.startFailure=new IllegalStateException("activity rejected");
-                    launch(activity,new Intent(),new AppLaunchTarget(), error -> {
+                    launch(activity,new Intent(),new AppLaunchTarget(), DesktopRuntimeBridge.resolveToolTarget("auto", Display.id), null, error -> {
                         check(error==activity.startFailure, "fallback failure lost"); callbacks++;
                     });
                     activity.drainUi();
@@ -137,13 +137,13 @@ public final class RuntimeWindowHandoffRegressionTest {
                 public static void verify() {
                     Activity activity=new Activity();
                     DesktopRuntimeBridge.failure=new IllegalStateException("launch rejected");
-                    launch(activity,new Intent(),new AppLaunchTarget(), error -> {
+                    launch(activity,new Intent(),new AppLaunchTarget(), DesktopRuntimeBridge.resolveToolTarget("auto", Display.id), null, error -> {
                         check(error==DesktopRuntimeBridge.failure, "synchronous failure lost"); callbacks++;
                     });
                     activity.drainUi();
                     check(callbacks==1, "synchronous failure did not complete");
                     DesktopRuntimeBridge.failure=null;
-                    launch(activity,new Intent(),new AppLaunchTarget(), error -> callbacks++);
+                    launch(activity,new Intent(),new AppLaunchTarget(), DesktopRuntimeBridge.resolveToolTarget("auto", Display.id), null, error -> callbacks++);
                     activity.destroyed=true;
                     DesktopRuntimeBridge.ready.complete(new DesktopActivityLaunchResult(true,"ready"));
                     activity.drainUi();
@@ -300,6 +300,9 @@ public final class RuntimeWindowHandoffRegressionTest {
                 static class DesktopTaskController {
                     static List<TaskRepository.TaskEntry> selectVisibleFreeformTasks(Object snapshot) { return List.of(); }
                 }
+                static class DesktopEngine {
+                    static boolean hasAny() { return MagicDeskRuntime.active >= 0; }
+                }
                 static class DesktopRuntimeBridge {
                     static int calls;
                     static RuntimeException failure;
@@ -312,7 +315,6 @@ public final class RuntimeWindowHandoffRegressionTest {
                         ready.thenAccept(c::onComplete);
                     }
                     static ToolLaunchTarget resolveToolTarget(String mode, int id) { return ToolLaunchTarget.resolve(mode, id, DesktopRuntimeBridge::hasWorkspace, () -> { throw new AssertionError("global lookup for explicit display"); }); }
-                    static boolean hasWorkspaces() { return MagicDeskRuntime.active >= 0; }
                     static boolean hasWorkspace(int id) { return MagicDeskRuntime.active == id; }
                 }
                 """ + RuntimeSourceFixture.methods("BuiltInWindowLauncher", "launch", "complete");

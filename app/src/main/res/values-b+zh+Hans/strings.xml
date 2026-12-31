@@ -162,7 +162,7 @@
     <string name="display_switch_failed">无法切换显示器：%1$s</string>
     <string name="display_stop_showing">停止显示</string>
     <string name="display_show_another">显示其他显示器…</string>
-    <string name="display_start_portable">在此启动便携桌面</string>
+    <string name="display_start_portable">启动便携桌面</string>
     <string name="display_presented_on">位于 %1$s [%2$d]</string>
     <string name="shortcut_display">Ctrl + Alt + Tab</string>
     <string name="action_next">下一个</string>

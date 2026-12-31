@@ -17,7 +17,7 @@ final class InteractiveActivityLaunch {
     static boolean canLaunchLocally(Context context, int displayId) {
         return context instanceof Activity activity && !activity.isFinishing() && !activity.isDestroyed()
                 && displayId >= 0 && activity.getDisplay() != null
-                && !DesktopRuntimeBridge.hasWorkspaces()
+                && !DesktopEngine.hasAny()
                 && (!ShellAccess.isReady() || displayId == 0 && activity.getDisplay().getDisplayId() == 0);
     }
 

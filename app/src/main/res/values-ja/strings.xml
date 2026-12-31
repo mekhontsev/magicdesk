@@ -162,7 +162,7 @@
     <string name="display_switch_failed">画面を切り替えられませんでした：%1$s</string>
     <string name="display_stop_showing">表示を停止</string>
     <string name="display_show_another">別の画面を表示…</string>
-    <string name="display_start_portable">ここでポータブルデスクトップを開始</string>
+    <string name="display_start_portable">ポータブルデスクトップを開始</string>
     <string name="display_presented_on">%1$s [%2$d] 上</string>
     <string name="shortcut_display">Ctrl + Alt + Tab</string>
     <string name="action_next">次へ</string>

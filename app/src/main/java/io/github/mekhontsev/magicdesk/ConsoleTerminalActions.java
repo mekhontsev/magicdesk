@@ -169,9 +169,8 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
                     mActivity.runOnUiThread(() -> {
                         if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
                         try {
-                            ToolApplications.open(mActivity, FileManagerActivity.createSaveIntent(mActivity, content),
-                                    DesktopRuntimeBridge.resolveToolTarget("auto", display),
-                                    null, this::imageActionFinished);
+                            ToolApplications.openSibling(mActivity, FileManagerActivity.createSaveIntent(mActivity, content),
+                                    this::imageActionFinished);
                         } catch (RuntimeException error) { imageActionFinished(error); }
                     });
                 } else {
@@ -428,10 +427,9 @@ final class ConsoleTerminalActions implements ConsoleTerminalView.Actions, AutoC
     }
 
     private void openFilesAt(final ShellFileInfo file) {
-        BuiltInWindowLauncher.launch(
+        ToolApplications.openSibling(
                 mActivity,
                 FileManagerActivity.createRevealIntent(mActivity, file),
-                FileManagerActivity.launchTarget(mActivity),
                 error -> {
                     if (error != null) {
                         Toast.makeText(

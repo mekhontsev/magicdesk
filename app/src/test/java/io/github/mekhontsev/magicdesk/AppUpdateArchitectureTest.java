@@ -61,7 +61,8 @@ public final class AppUpdateArchitectureTest {
         assertTrue(worker.contains("FrameworkUserApi.startShellActivity("));
         assertFalse(worker.contains(".startActivity("));
         assertTrue(worker.contains("System.exit(0)"));
-        assertTrue(source("AppUpdateResumeActivity").contains("MagicDeskRuntime.startAutomation(this)"));
+        assertTrue(source("AppUpdateResumeActivity").contains("AppUpdateResume.start("));
+        assertTrue(source("AppUpdateResume").contains("MagicDeskRuntime.startAutomation(context)"));
     }
 
     @Test public void shellInstallerExplicitlyReplacesTheExistingPackage() throws Exception {
@@ -85,6 +86,11 @@ public final class AppUpdateArchitectureTest {
     }
 
     @Test public void installerRestartUsesShellIdentityAndTheRequestedProfile() throws Exception {
+        String restart = RuntimeSourceFixture.methods("ShellAppUpdateService", "restartAutomation");
+        RuntimeSourceFixture.assertOrder(restart, "!mPower.blackScreen()", "callProvider(mUserId,",
+                "accepted.getBoolean(\"accepted\")", "return;", "FrameworkUserApi.startShellActivity(");
+        assertTrue(restart.contains("resume.putInt(\"sessionId\", mSessionId)"));
+        assertTrue(restart.contains("resume.putString(\"updateId\", mUpdateId)"));
         final String framework = source("FrameworkUserApi");
         assertTrue(framework.contains("\"startActivityAsUser\""));
         assertTrue(framework.contains(".invoke(service, null, \"com.android.shell\""));
@@ -95,6 +101,10 @@ public final class AppUpdateArchitectureTest {
     }
 
     @Test public void runtimeEntryIsProtected() throws Exception {
+        RuntimeSourceFixture.assertOrder(source("ShellServiceProvider"), "ShellAccess.isSupportedServiceUid(",
+                "enforceCallingPermission(android.Manifest.permission.INSTALL_PACKAGES",
+                "Binder.clearCallingIdentity()", "MagicDeskAppUpdates.requireInstalled(", "AppUpdateResume.start(",
+                "Binder.restoreCallingIdentity(");
         var activity = TestManifest.component("activity", ".AppUpdateResumeActivity");
         TestManifest.assertAttribute(activity, "permission", "android.permission.INSTALL_PACKAGES");
         TestManifest.assertAttribute(activity, "theme", "@android:style/Theme.NoDisplay");

@@ -167,7 +167,7 @@
     <string name="display_switch_failed">Не удалось переключить экраны: %1$s</string>
     <string name="display_stop_showing">Прекратить показ</string>
     <string name="display_show_another">Показать другой экран…</string>
-    <string name="display_start_portable">Запустить переносной рабочий стол здесь</string>
+    <string name="display_start_portable">Переносной рабочий стол</string>
     <string name="display_presented_on">на %1$s [%2$d]</string>
     <string name="shortcut_display">Ctrl + Alt + Tab</string>
     <string name="action_next">Далее</string>
@@ -460,8 +460,8 @@
     <string name="action_phone_screen_on">Включить экран телефона</string>
     <string name="action_close_desktop">Закрыть рабочий стол</string>
     <string name="phone_recent_unavailable">Недавние приложения недоступны: %1$s</string>
-    <string name="action_connect_wireless_display">Беспроводной</string>
-    <string name="external_display_resolution">Разрешение и частота обновления</string>
+    <string name="action_connect_wireless_display">Беспроводной экран</string>
+    <string name="external_display_resolution">Разрешение и частота</string>
     <string name="external_display_system_native">Системный / исходный</string>
     <string name="external_display_current_mode">Текущий: %1$s</string>
     <string name="action_open_touchpad">Открыть тачпад</string>

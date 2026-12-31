@@ -29,7 +29,7 @@ final class TerminalSessions {
             return;
         }
         open(activity, CommandConsoleActivity.attachIntent(activity, session),
-                DesktopRuntimeBridge.resolveToolTarget("auto", android.view.Display.DEFAULT_DISPLAY), null,
+                DesktopEngine.resolveToolTarget("auto", android.view.Display.DEFAULT_DISPLAY), null,
                 error -> activity.runOnUiThread(() -> {
                     if (error == null || activity.isFinishing() || activity.isDestroyed()
                             || !activity.hasWindowFocus()) return;
@@ -102,12 +102,21 @@ final class TerminalSessions {
             DesktopLaunchPresentation presentation, BuiltInWindowLauncher.Callback callback) {
         TaskCommandQueue.execute(() -> {
             try {
-                target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
+                target.requireCurrent(DesktopEngine::has);
                 if (!target.desktop) OrdinaryActivityLaunch.requirePresentation(presentation);
                 InteractiveActivityLaunch.requireDestination(context, target.displayId, uniqueId);
                 final String id = CommandConsoleActivity.terminalId(intent);
                 final var session = id == null ? null : ConsoleTerminalRegistry.status(id);
                 if (session != null && session.taskId >= 0) {
+                    var frame = BuiltInWindowRegistry.composedFrame(session.taskId);
+                    if (frame != null) {
+                        if (!BuildConfig.APPLICATION_ID.equals(frame.task().packageName)
+                                || !AppProfile.current(context).owns(frame.task().userId))
+                            throw new IOException("Terminal window changed owner");
+                        frame.present(target, uniqueId, presentation,
+                                result -> callback.onComplete(result.succeeded() ? null : result.asException()));
+                        return;
+                    }
                     final var local = target.desktop ? InteractiveActivityLaunch.OwnTaskResult.NEEDS_PLACEMENT
                             : InteractiveActivityLaunch.showOwnTask(context, session.taskId, target.displayId, presentation);
                     if (local == InteractiveActivityLaunch.OwnTaskResult.SHOWN) {

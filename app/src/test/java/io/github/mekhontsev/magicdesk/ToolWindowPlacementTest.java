@@ -172,10 +172,23 @@ public final class ToolWindowPlacementTest {
                 }
             }
             static class ToolLaunchTarget { int displayId = 7; boolean desktop = true; }
-            record WindowPlacement(ToolLaunchTarget target, DesktopLaunchPresentation presentation) { }
+            record WindowPlacement(ToolLaunchTarget target, DesktopLaunchPresentation presentation) {
+                String uniqueId() { return "output"; }
+            }
+            static class BuiltInWindowRegistry {
+                static Frame frame;
+                static Frame composedFrame(int task) { check(task == 11, "wrong task"); return frame; }
+                record Frame(WindowPlacement placement) {
+                    int sourceId() { return 9; }
+                    boolean belongsTo(ToolLaunchTarget target, String id) {
+                        return target == placement.target() && id.equals(placement.uniqueId());
+                    }
+                }
+            }
             record Display(int id) { int getDisplayId() { return id; } }
             static class Activity {
                 Display display = new Display(7);
+                int getTaskId() { return 11; }
                 Integer bounds = 594;
                 int reads;
                 Display getDisplay() { return display; }
@@ -211,6 +224,14 @@ public final class ToolWindowPlacementTest {
                 activity.display = new Display(9);
                 try { replacementPresentation(activity, placement); throw new AssertionError("cross-display stale placement accepted"); }
                 catch (IllegalStateException expected) { }
+                placement.target.desktop = true;
+                var latest = new DesktopLaunchPresentation(DesktopLaunchMode.WINDOWED, new RelativeWindowBounds(601),
+                        DesktopTaskInstancePolicy.CREATE_NEW, -1);
+                BuiltInWindowRegistry.frame = new BuiltInWindowRegistry.Frame(new WindowPlacement(placement.target, latest));
+                check(replacementPresentation(activity, placement) == latest, "used client fullscreen bounds");
+                activity.display = new Display(10);
+                try { replacementPresentation(activity, placement); throw new AssertionError("stale client accepted"); }
+                catch (IllegalStateException expected) { }
             }
             """ + RuntimeSourceFixture.methods("ToolApplications", "replacementPresentation")
                     .replace("android.app.Activity", "Activity"));
@@ -233,6 +254,11 @@ public final class ToolWindowPlacementTest {
                 }
             }
             record WindowPlacement(ToolLaunchTarget target, String uniqueId, DesktopLaunchPresentation presentation) { }
+            static class BuiltInWindowRegistry {
+                record Frame(int sourceId, WindowPlacement placement) { }
+                static Frame frame;
+                static Frame composedFrame(int task) { return task == 11 ? frame : null; }
+            }
             static class DesktopRuntimeBridge {
                 static boolean active;
                 static boolean hasWorkspace(int id) { return active; }
@@ -259,6 +285,12 @@ public final class ToolWindowPlacementTest {
                 static Display require(int id, Object uniqueId) { return new Display(); }
             }
             public static void verify() throws Exception {
+                var output = new WindowPlacement(new ToolLaunchTarget("desktop",7), "output", null);
+                BuiltInWindowRegistry.frame = new BuiltInWindowRegistry.Frame(93, output);
+                check(windowPlacement(93, 11) == output && TaskRepository.reads == 0, "queried Android for a private client");
+                try { windowPlacement(94, 11); throw new AssertionError("accepted stale private display"); }
+                catch (java.io.IOException expected) { }
+                BuiltInWindowRegistry.frame = null;
                 var ordinary = windowPlacement(7, 11);
                 check(TaskRepository.reads == 0 && ordinary.target.placement.equals("display"), "independent tool queried Desktop");
                 check(ordinary.presentation.mode == DesktopLaunchMode.FULLSCREEN && ordinary.presentation.bounds == null,

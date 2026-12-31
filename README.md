@@ -84,8 +84,9 @@ redirect mouse or keyboard input.
 
 ### Windowed desktop
 
-Select a display in the control panel, choose **MagicDesk**, then press
-**Start desktop** or **Start portable desktop here**. On Android 11–14,
+In the control panel, tap **Desktop** and choose **MagicDesk**.
+Select a display and press
+**Start desktop** or **Start portable desktop**. On Android 11–14,
 MagicDesk is the only window manager, so there is no selector. MagicDesk
 draws its own window frames instead of using Android freeform. This opens one ordinary
 Activity, without replacing HOME or provisioning managed Desktop. It uses
@@ -574,10 +575,12 @@ Displays, viewers and Desktop sessions have independent lifetimes.
 ### Portable Workspaces And Parking
 
 Either **System** or **MagicDesk** can run directly on a display or on a
-retained virtual display shown through a fullscreen viewer. The control panel
-remembers the window manager per output. Close the desktop before changing it.
+retained virtual display shown through a fullscreen viewer. **Desktop** at the
+top of the control panel sets the default for new workspaces on all displays.
+Each display row shows the actual window manager of its active desktop.
+Changing the default leaves running and parked workspaces intact.
 
-Choose **Start portable desktop here** on the connected output. Disconnecting
+Choose **Start portable desktop** on the connected output. Disconnecting
 the monitor or choosing **Stop showing** parks that live workspace without
 moving or relaunching its applications. Reconnect and use **Show another
 display...**, or select **Resume parked workspace** in **Settings → Session →
@@ -655,8 +658,9 @@ See [contribution workflow](CONTRIBUTING.md#branches-and-releases).
 
 Install the APK, open Phone Control Panel and configure only the integrations
 you need. Use **Apps** or the terminal picker for independent tools. For managed
-Desktop, complete **Settings > Device setup**, then select the display, **System** and
-**Start desktop**. Reboot only if setup requests it, and restart Shizuku afterward.
+Desktop, complete **Settings > Device setup**, choose **Desktop → System**,
+select the display and press **Start desktop**. Reboot only if setup requests
+it, and restart Shizuku afterward.
 
 Follow [Getting started](docs/getting-started.md) for the complete sequence.
 On Android 11-14, use **Apps** for independent tools or

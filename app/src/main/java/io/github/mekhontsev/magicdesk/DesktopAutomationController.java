@@ -379,84 +379,52 @@ final class DesktopAutomationController {
     private DesktopAutomationResult startDesktop(JSONObject args)
             throws JSONException, IOException, InterruptedException {
         var name = optionalString(args, "engine", "");
-        var engine = name.isEmpty() ? null : DesktopEngine.parse(name);
-        if (engine == DesktopEngine.SYSTEM) RuntimeCapabilities.requireDesktop();
+        var requested = name.isEmpty() ? null : DesktopEngine.parse(name);
+        if (requested == DesktopEngine.SYSTEM) RuntimeCapabilities.requireDesktop();
         if (args.has("displayId")) {
             if (args.has("target")) throw new IllegalArgumentException("use displayId or target, not both");
-            return startDesktopOnDisplay(args, engine, requiredInt(args, "displayId"));
+            var display = DesktopDisplayCatalog.require(requiredInt(args, "displayId"), args.optString("uniqueId", null));
+            return startDesktopOnDisplay(args, requested, display);
         }
         String target = optionalString(args, "target", "auto").toLowerCase(Locale.ROOT);
-        if (engine == DesktopEngine.MAGICDESK || engine == null && !DesktopEngine.systemAvailable()) {
-            int id = switch (target) {
-                case "auto" -> Math.max(0, ExternalDisplayController.findExternalDisplayId());
-                case "phone" -> Display.DEFAULT_DISPLAY;
-                case "wired" -> ExternalDisplayController.findExternalDisplayId();
-                case "wireless" -> ExternalDisplayController.findWirelessDisplayId();
-                case "simulated" -> throw new IllegalArgumentException("Create a virtual display and use displayId");
-                default -> throw new IllegalArgumentException("Unknown display target");
-            };
-            if (id < 0 || id == 0 && ("wired".equals(target) || "wireless".equals(target)))
+        if (!ShellAccess.isReady()) return DesktopAutomationResult.failure("shell command service is unavailable");
+        var catalog = "simulated".equals(target) ? null : DesktopDisplayCatalog.read();
+        int id = switch (target) {
+            case "auto" -> {
+                int wired = ExternalDisplayController.findSource(catalog, "wired");
+                yield wired >= 0 ? wired : ExternalDisplayController.findSource(catalog, "wireless");
+            }
+            case "phone" -> Display.DEFAULT_DISPLAY;
+            case "wired", "wireless" -> ExternalDisplayController.findSource(catalog, target);
+            case "simulated" -> -1;
+            default -> throw new IllegalArgumentException("Unknown display target");
+        };
+        if (id < 0) {
+            if (!"auto".equals(target) && !"simulated".equals(target))
                 return DesktopAutomationResult.failure("No connected " + target + " display");
-            return startDesktopOnDisplay(args, engine, id);
+            var engine = requested != null ? requested : DesktopEngine.preferred(mContext);
+            if (engine == DesktopEngine.SYSTEM) {
+                RuntimeCapabilities.requireDesktop();
+                if (!DesktopOperations.showSimulatedDesktop())
+                    return DesktopAutomationResult.failure("another desktop transition is in progress");
+                return DesktopAutomationResult.success("desktop start accepted",
+                        new JSONObject().put("target", target).put("engine", engine.wireName()));
+            }
+            if ("simulated".equals(target)) throw new IllegalArgumentException("Create a virtual display and use displayId");
+            id = Display.DEFAULT_DISPLAY;
         }
-        return startSystemDesktop(target);
+        var result = startDesktopOnDisplay(args, requested, DesktopDisplayCatalog.require(catalog, id, null));
+        if (result.success) result.data.put("target", target);
+        return result;
     }
 
-    private DesktopAutomationResult startSystemDesktop(final String rawTarget)
-            throws JSONException, IOException {
-        RuntimeCapabilities.requireDesktop();
-        if (!ShellAccess.isReady()) {
-            return DesktopAutomationResult.failure(
-                    "shell command service is unavailable");
-        }
-        final String target = rawTarget.toLowerCase(Locale.ROOT);
-        final boolean accepted;
-        switch (target) {
-            case "auto":
-                accepted = DesktopOperations.showMagicDesk();
-                break;
-            case "phone":
-                accepted = DesktopOperations.showDesktop(DesktopDisplayTarget.phone());
-                break;
-            case "simulated":
-                accepted = DesktopOperations.showSimulatedDesktop();
-                break;
-            case "wired":
-                if (ExternalDisplayController.findExternalDisplayId()
-                                <= Display.DEFAULT_DISPLAY) {
-                    return DesktopAutomationResult.failure(
-                            "no connected wired display");
-                }
-                accepted = DesktopOperations.showWiredDesktop();
-                break;
-            case "wireless":
-                final int wirelessDisplayId =
-                        ExternalDisplayController.findWirelessDisplayId();
-                if (wirelessDisplayId <= Display.DEFAULT_DISPLAY) {
-                    return DesktopAutomationResult.failure(
-                            "no connected wireless display");
-                }
-                accepted = DesktopOperations.showDesktop(
-                        DesktopDisplayCatalog.require(wirelessDisplayId, null));
-                break;
-            default:
-                throw new IllegalArgumentException(
-                        "target must be auto, phone, simulated, wired, or wireless");
-        }
-        if (!accepted) return DesktopAutomationResult.failure("another desktop transition is in progress");
-        return DesktopAutomationResult.success(
-                "desktop start accepted",
-                new JSONObject().put("target", target).put("engine", "system"));
-    }
-
-    private DesktopAutomationResult startDesktopOnDisplay(JSONObject args, DesktopEngine requested, int id)
-            throws IOException, JSONException, InterruptedException {
-        var display = DesktopDisplayCatalog.require(id, args.optString("uniqueId", null));
-        var active = DesktopEngine.on(display, DesktopRuntimeBridge.workspaceDisplayIds());
-        var engine = requested != null ? requested : active != null ? active.engine() : DesktopEngine.preferred(mContext, display);
-        String name = engine.name().toLowerCase(Locale.ROOT);
+    private DesktopAutomationResult startDesktopOnDisplay(JSONObject args, DesktopEngine requested, DesktopDisplayInfo display)
+            throws JSONException, InterruptedException {
+        var launch = DesktopEngine.resolveLaunch(mContext, display, requested, args.optBoolean("portable", false));
+        var engine = launch.engine();
+        String name = engine.wireName();
         if (engine == DesktopEngine.SYSTEM) RuntimeCapabilities.requireDesktop();
-        if (engine.requiresPortable(display, args.optBoolean("portable", false))) {
+        if (launch.portable()) {
             final CountDownLatch completed = new CountDownLatch(1);
             final DesktopDisplayInfo[] source = new DesktopDisplayInfo[1];
             final String[] failure = new String[1];
@@ -488,7 +456,7 @@ final class DesktopAutomationController {
             return failure[0] == null ? DesktopAutomationResult.success("desktop started", data)
                     : DesktopAutomationResult.failure(ShellAccess.usefulMessage(failure[0]), data);
         }
-        DesktopEngine.requireSystemDestination(id);
+        DesktopEngine.requireSystemDestination(display.id);
         if (!display.canHostDesktop) {
             throw new IllegalArgumentException("display cannot host a desktop");
         }
@@ -1336,7 +1304,7 @@ final class DesktopAutomationController {
             case "desktop_inactive": {
                 final boolean present = args.has("displayId")
                         ? DesktopEngine.has(requiredInt(args, "displayId"))
-                        : !DesktopEngine.workspaceIds().isEmpty();
+                        : DesktopEngine.hasAny();
                 final boolean transitioning = DesktopOperations.isSessionTransitionInProgress();
                 return observation.put("transitioning", transitioning)
                         .put("matched", !present && !transitioning);

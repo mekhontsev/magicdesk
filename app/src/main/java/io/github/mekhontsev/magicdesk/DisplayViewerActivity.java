@@ -81,7 +81,7 @@ public final class DisplayViewerActivity extends BackActionActivity implements D
         mSourceButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mSourceButton.setOnClickListener(v -> chooseSource());
         mToolbar.addView(mSourceButton, new LinearLayout.LayoutParams(0, mUi.dp(48), 1));
-        mInput = action(R.drawable.ic_keyboard, R.string.display_control, () -> {
+        mInput = action(R.drawable.ic_mouse_pointer, R.string.display_control, () -> {
             mInput.setEnabled(false);
             DisplayPresentations.controlInput(mSession, result -> runOnUiThread(() -> {
                 if (isDestroyed()) return;

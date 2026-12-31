@@ -382,6 +382,12 @@ final class DisplayPresentations {
         notify(session);
     }
 
+    static Session attachedTo(DesktopDisplayInfo output) {
+        if (output == null) return null;
+        var session = forOutput(output.id);
+        return session != null && output.uniqueId.equals(session.output.uniqueId) ? session : null;
+    }
+
     static Session forOutput(int outputId) {
         synchronized (SESSIONS) {
             for (Session session : SESSIONS.values()) {

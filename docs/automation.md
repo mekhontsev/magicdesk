@@ -171,9 +171,11 @@ not alter MCP grants or the tool catalog.
 
 For updates initiated through `app.update`, a short-lived privileged worker waits
 for Android's installation result independently of the old application process.
-It writes a bounded durable receipt, invokes the installer-only process entry
-after success, and exits. That entry is a `Theme.NoDisplay` Activity with no
-window or Recents entry; it starts enabled automation and immediately finishes.
+It writes a bounded durable receipt before asking the new process to restart
+enabled automation. Background recovery uses a privileged provider call,
+without switching away from the current app. Restoring the black panel or
+falling back when that call is unavailable uses an installer-only Activity
+with no window or Recents entry.
 If phone keep-awake or black-screen mode was active at handoff, the worker
 bridges replacement with a bounded wake lock. The new process retains the
 original phone lease ID and expiration, and restores black mode through Control
@@ -868,9 +870,15 @@ keyboard addressing. Commands neither acquire focus nor redirect keys.
   waits for window transitions.
   Then wait for `display_absent`; a removal request is not a display-loss event.
 - `start_desktop(displayId, engine="magicdesk")` opens Windowed desktop
-  directly or, with `portable=true`, in a Viewer. With an explicit display
-  and no engine, the live desktop wins, then the panel preference. Select
-  `system` explicitly when testing WMShell. Use `desktop_active` and
+  directly or, with `portable=true`, in a Viewer. With either `displayId` or
+  `target` and no engine, a live desktop on the destination wins, then the
+  panel's global preference for new desktops. With `portable=true`, the
+  destination is the source currently attached to the output, not a desktop
+  behind the Viewer. An explicit engine does not
+  write the preference. `target="auto"` looks for wired, then wireless output.
+  Without either, System uses a simulated display and MagicDesk uses the phone.
+  To run MagicDesk on a virtual display, create it first and pass its `displayId`.
+  Select `system` explicitly when testing WMShell. Use `desktop_active` and
   `desktop_inactive` for both. When a window is still open, closing a
   MagicDesk workspace requests confirmation. Inspect `confirmationRequired`.
   Close the windows first for unattended cleanup.
@@ -976,7 +984,7 @@ connection cannot invalidate a new one.
 
 The control panel's **Show another display...** selects a source for the chosen
 output; each source shows its name, ID and Desktop status. It and **Start portable
-desktop here** both request fullscreen output without Viewer controls, reusing
+desktop** both request fullscreen output without Viewer controls, reusing
 the output's existing Viewer when present. **Display Viewer** is
 an ordinary built-in application, opened through Start or
 `open_builtin(builtin="display_viewer")` with the standard placement options.
@@ -984,7 +992,7 @@ By default it starts with a source selector and mirrors, without taking over an
 output binding. Several windows may view the same source, subject to cycle and
 protection checks. Automation requests `viewer.mode="output"` to show a retained
 source like **Show another display...**. This does not reacquire released input.
-**Stop showing**, available among the selected output's direct actions, ends only that
+**Stop showing** replaces **Show another display...** on the output and ends only that
 presentation, not its source display or Desktop, and does not disconnect the
 output's HDMI/wireless transport. It is optional before unplugging or switching
 sources. MCP and the built-in CLI use the same launch, source-selection and
@@ -1797,7 +1805,8 @@ abort or finish for immediate cleanup. There is no periodic cleanup worker.
 Transfers currently address filesystem paths, not arbitrary content-provider URIs.
 
 `app.update(path, sha256, updateId)` replaces only MagicDesk with a same-signer
-APK of an equal or greater version code. Close Desktop, finish self-test cleanup
+APK of an equal or greater version code. Close all System and MagicDesk
+desktops, finish self-test cleanup
 and let any input switch complete first. If input targets a MagicDesk-owned
 display, release it with `control_display(displayId=-1)` before updating:
 replacement can destroy the viewport before its input associations are removed.
@@ -2263,7 +2272,7 @@ one run and does not change the user's preferred desktop.
   The run does not provision managed Desktop or acquire HOME.
 - `run_self_test(engine="system", target="simulated")` exercises Android
   freeform and managed Desktop (Android 15+). This is the default when
-  `engine` is omitted, irrespective of the selected display preference.
+  `engine` is omitted, irrespective of the preference for new desktops.
 
 Both use the same permission, display targets, execution modes, cancellation,
 and report lifecycle. Synthetic input does not qualify physical peripherals.

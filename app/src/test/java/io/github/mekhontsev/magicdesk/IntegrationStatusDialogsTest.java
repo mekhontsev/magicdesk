@@ -57,34 +57,47 @@ public class IntegrationStatusDialogsTest {
         assertEquals(R.string.control_desktop_setup, desktopStatus(DesktopSetupStatus.State.SETUP_REQUIRED));
         assertEquals(R.string.control_desktop_restart, desktopStatus(DesktopSetupStatus.State.RESTART_REQUIRED));
         assertEquals(R.string.control_desktop_unavailable, desktopStatus(DesktopSetupStatus.State.UNKNOWN));
-        assertEquals(R.string.control_desktop_unavailable, IntegrationStatusDialogs.desktopStatus(
+        assertEquals(R.string.control_desktop_unavailable, IntegrationStatusDialogs.desktopStatus(DesktopEngine.SYSTEM,
                 new RuntimeCapabilities(34, true, true, true, DesktopSetupStatus.State.READY, FrameworkDesktopShellApi.Mode.NATIVE, RuntimeLimits.DEFAULT)));
-        assertEquals(R.string.control_desktop_unavailable, IntegrationStatusDialogs.desktopStatus(
+        assertEquals(R.string.control_desktop_unavailable, IntegrationStatusDialogs.desktopStatus(DesktopEngine.SYSTEM,
                 new RuntimeCapabilities(35, false, true, true, DesktopSetupStatus.State.READY, FrameworkDesktopShellApi.Mode.NATIVE, RuntimeLimits.DEFAULT)));
     }
 
     private static int desktopStatus(DesktopSetupStatus.State state) {
-        return IntegrationStatusDialogs.desktopStatus(new RuntimeCapabilities(35, true, true, true, state, FrameworkDesktopShellApi.Mode.NATIVE, RuntimeLimits.DEFAULT));
+        return IntegrationStatusDialogs.desktopStatus(DesktopEngine.SYSTEM,
+                new RuntimeCapabilities(35, true, true, true, state, FrameworkDesktopShellApi.Mode.NATIVE, RuntimeLimits.DEFAULT));
     }
 
     @Test public void limitedAndUnknownShellDoNotMasqueradeAsReady() {
-        assertEquals(R.string.control_desktop_limited, IntegrationStatusDialogs.desktopStatus(
+        assertEquals(R.string.control_desktop_limited, IntegrationStatusDialogs.desktopStatus(DesktopEngine.SYSTEM,
                 new RuntimeCapabilities(35, true, true, true, DesktopSetupStatus.State.READY,
                         FrameworkDesktopShellApi.Mode.BASIC, RuntimeLimits.DEFAULT)));
-        assertEquals(R.string.control_desktop_unverified, IntegrationStatusDialogs.desktopStatus(
+        assertEquals(R.string.control_desktop_unverified, IntegrationStatusDialogs.desktopStatus(DesktopEngine.SYSTEM,
                 new RuntimeCapabilities(35, true, true, true, DesktopSetupStatus.State.READY,
                         FrameworkDesktopShellApi.Mode.UNKNOWN, RuntimeLimits.DEFAULT)));
-        assertEquals(R.string.control_desktop_restart, IntegrationStatusDialogs.desktopStatus(
+        assertEquals(R.string.control_desktop_restart, IntegrationStatusDialogs.desktopStatus(DesktopEngine.SYSTEM,
                 new RuntimeCapabilities(35, true, true, true, DesktopSetupStatus.State.RESTART_REQUIRED,
                         FrameworkDesktopShellApi.Mode.BASIC, RuntimeLimits.DEFAULT)));
+    }
+
+    @Test public void windowedOnlyNeedsShellEvenWhenSystemSetupIsUnavailable() {
+        for (int sdk : new int[]{30, 34, 35, 36}) {
+            for (boolean shell : new boolean[]{true, false}) {
+                var capabilities = new RuntimeCapabilities(sdk, shell, true, true, DesktopSetupStatus.State.RESTART_REQUIRED,
+                        FrameworkDesktopShellApi.Mode.BASIC, RuntimeLimits.DEFAULT);
+                assertEquals(shell ? R.string.control_status_ready : R.string.control_desktop_unavailable,
+                        IntegrationStatusDialogs.desktopStatus(DesktopEngine.MAGICDESK, capabilities));
+                assertEquals(UiColor.ACCENT, IntegrationStatusDialogs.desktopColor(DesktopEngine.MAGICDESK, capabilities));
+            }
+        }
     }
 
     @Test public void onlyActualLimitedStatusUsesTheWarningColor() {
         for (final var mode : FrameworkDesktopShellApi.Mode.values()) {
             assertEquals(mode == FrameworkDesktopShellApi.Mode.BASIC ? UiColor.ATTENTION : UiColor.ACCENT,
-                    IntegrationStatusDialogs.desktopColor(new RuntimeCapabilities(35, true, true, true,
+                    IntegrationStatusDialogs.desktopColor(DesktopEngine.SYSTEM, new RuntimeCapabilities(35, true, true, true,
                             DesktopSetupStatus.State.READY, mode, RuntimeLimits.DEFAULT)));
-            assertEquals(UiColor.ACCENT, IntegrationStatusDialogs.desktopColor(
+            assertEquals(UiColor.ACCENT, IntegrationStatusDialogs.desktopColor(DesktopEngine.SYSTEM,
                     new RuntimeCapabilities(34, true, true, true, DesktopSetupStatus.State.READY,
                             mode, RuntimeLimits.DEFAULT)));
         }

@@ -7,6 +7,8 @@ interface MagicDeskSessionHost {
 
     void showSessionStatus(String message);
 
+    void resetSessionStatus();
+
     void showSessionError(String code, String message, Throwable error);
 
 }

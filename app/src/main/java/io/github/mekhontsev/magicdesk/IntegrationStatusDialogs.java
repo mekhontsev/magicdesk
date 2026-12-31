@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
@@ -54,9 +53,9 @@ final class IntegrationStatusDialogs {
         };
     }
 
-    static int desktopStatus(RuntimeCapabilities capabilities) {
-        return switch (capabilities.missing(RuntimeCapabilities.Service.DESKTOP)) {
-            case "" -> switch (capabilities.desktopShellMode()) {
+    static int desktopStatus(DesktopEngine engine, RuntimeCapabilities capabilities) {
+        return switch (capabilities.missing(engine.service())) {
+            case "" -> engine == DesktopEngine.MAGICDESK ? R.string.control_status_ready : switch (capabilities.desktopShellMode()) {
                 case NATIVE -> R.string.control_status_ready;
                 case BASIC -> R.string.control_desktop_limited;
                 case UNKNOWN -> R.string.control_desktop_unverified;
@@ -69,58 +68,9 @@ final class IntegrationStatusDialogs {
         };
     }
 
-    static UiColor desktopColor(RuntimeCapabilities capabilities) {
-        return desktopStatus(capabilities) == R.string.control_desktop_limited
+    static UiColor desktopColor(DesktopEngine engine, RuntimeCapabilities capabilities) {
+        return desktopStatus(engine, capabilities) == R.string.control_desktop_limited
                 ? UiColor.ATTENTION : UiColor.ACCENT;
-    }
-
-    static void showDesktop(Activity activity, boolean canConfigure, Runnable access) {
-        final var dialog = UiDialogs.builder(activity).setTitle(R.string.control_desktop_title)
-                .setMessage("").setNegativeButton(R.string.action_close, null)
-                .setNeutralButton(R.string.action_refresh, null)
-                .setPositiveButton(R.string.control_desktop_setup, null).create();
-        final Runnable render = () -> activity.runOnUiThread(() -> {
-            if (activity.isFinishing() || activity.isDestroyed() || !dialog.isShowing()) return;
-            final var capabilities = RuntimeCapabilities.current(activity);
-            final var snapshot = DesktopSetupStatus.current();
-            final String missing = capabilities.missing(RuntimeCapabilities.Service.DESKTOP);
-            final StringBuilder message = new StringBuilder(activity.getString(desktopStatus(capabilities)));
-            message.append("\n\n").append(activity.getString(R.string.control_desktop_android,
-                    android.os.Build.VERSION.RELEASE, android.os.Build.VERSION.SDK_INT));
-            message.append('\n').append(activity.getString(R.string.control_runtime_status,
-                    ShellAccess.currentSnapshot().accessLabel()));
-            if (snapshot.audit() != null && ShellAccess.isReady()) {
-                message.append('\n').append(activity.getString(R.string.control_desktop_freeform,
-                        activity.getString(snapshot.audit().freeformEnabled ? R.string.state_on : R.string.state_off)));
-                message.append('\n').append(activity.getString(R.string.control_desktop_resizable,
-                        activity.getString(snapshot.audit().resizableEnabled ? R.string.state_on : R.string.state_off)));
-                message.append('\n').append(activity.getString(snapshot.audit().rebootRequired
-                        ? R.string.setup_status_reboot_required : R.string.control_desktop_no_restart));
-            }
-            final int requirement = capabilities.unavailableMessage(RuntimeCapabilities.Service.DESKTOP);
-            if (requirement != 0) message.append("\n\n").append(activity.getString(requirement));
-            else message.append("\n\n").append(activity.getString(switch (capabilities.desktopShellMode()) {
-                case NATIVE -> R.string.control_desktop_ready_details;
-                case BASIC -> R.string.control_desktop_limited_details;
-                case UNKNOWN -> R.string.control_desktop_unverified_details;
-            }));
-            if (ShellAccess.isReady() && !snapshot.error().isEmpty()) message.append("\n\n").append(snapshot.error());
-            dialog.setMessage(message);
-            final var setup = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            final boolean needsAccess = "privileged_service".equals(missing);
-            setup.setText(needsAccess ? R.string.control_access_title : R.string.control_desktop_setup);
-            setup.setEnabled(canConfigure && RuntimeCapabilities.allowsDesktop(android.os.Build.VERSION.SDK_INT));
-            setup.setOnClickListener(view -> {
-                dialog.dismiss();
-                if (needsAccess) access.run();
-                else activity.startActivity(DeviceSetupActivity.createManualIntent(activity));
-            });
-        });
-        dialog.setOnDismissListener(ignored -> DesktopSetupStatus.removeListener(render));
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> DesktopSetupStatus.refresh(activity));
-        DesktopSetupStatus.addListener(render);
-        DesktopSetupStatus.refresh(activity);
     }
 
     static void showAccess(Activity activity, boolean canRequest, Runnable request, Runnable settings) {

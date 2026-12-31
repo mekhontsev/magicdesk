@@ -463,8 +463,9 @@ Privileged actions retain their slots and are disabled until access is ready.
 **Process limit** appears beside the current status, or below it when space
 is tight. Tap it to inspect Android's child-process restrictions. **Access**,
 **Termux** and **Desktop** have a separate row of setup/status controls.
-Desktop checks API level, access,
-device setup and pending reboot without starting a session. **Limited** identifies
+Desktop shows the default for new workspaces. Tap it to choose the window
+manager and check readiness. MagicDesk needs Shell access; System also checks
+Android version, device setup and pending reboot. **Limited** identifies
 configured windowing without an advertised framework Desktop provider; it is
 separate from missing setup. Access reports
 the connected service identity; Termux distinguishes missing prerequisites from

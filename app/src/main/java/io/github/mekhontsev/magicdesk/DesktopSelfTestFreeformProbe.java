@@ -21,7 +21,7 @@ final class DesktopSelfTestFreeformProbe {
                 "Freeform without Desktop or HOME", () -> {
             final DesktopDisplayInfo display = require(result, "FREEFORM-INDEPENDENT-001",
                     "Prepare independent freeform probe", () -> {
-                if (DesktopHomeRoleLease.snapshot() != null || DesktopRuntimeBridge.hasWorkspaces()) {
+                if (DesktopHomeRoleLease.snapshot() != null || DesktopEngine.hasAny()) {
                     throw new IOException("independent probe requires no Desktop or HOME lease");
                 }
                 DesktopSelfTestCleanup.removeFixtureTasks();

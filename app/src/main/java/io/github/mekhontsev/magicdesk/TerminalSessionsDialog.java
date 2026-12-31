@@ -66,17 +66,12 @@ final class TerminalSessionsDialog {
     }
 
     static void show(Activity activity) {
-        show(activity, currentTarget(activity), null);
+        show(activity, ToolApplications.targetFor(activity), null);
     }
 
     static void create(Activity activity) {
-        new TerminalSessionsDialog(activity, currentTarget(activity), null,
+        new TerminalSessionsDialog(activity, ToolApplications.targetFor(activity), null,
                 DesktopLaunchPresentation.automatic(), null, null).create();
-    }
-
-    private static ToolLaunchTarget currentTarget(Activity activity) {
-        return DesktopRuntimeBridge.resolveToolTarget("auto", activity.getDisplay() == null
-                ? 0 : activity.getDisplay().getDisplayId());
     }
 
     static void show(Activity activity, ToolLaunchTarget target, String uniqueId) {
@@ -89,7 +84,7 @@ final class TerminalSessionsDialog {
     }
 
     static void select(Activity activity, java.util.function.Consumer<Intent> selection) {
-        new TerminalSessionsDialog(activity, currentTarget(activity), null,
+        new TerminalSessionsDialog(activity, ToolApplications.targetFor(activity), null,
                 DesktopLaunchPresentation.automatic(), null, selection).showPicker();
     }
 
@@ -110,7 +105,7 @@ final class TerminalSessionsDialog {
     }
 
     static void showDropdown(Activity activity, View anchor, java.util.function.Consumer<Intent> selection) {
-        final var picker = new TerminalSessionsDialog(activity, currentTarget(activity), null,
+        final var picker = new TerminalSessionsDialog(activity, ToolApplications.targetFor(activity), null,
                 DesktopLaunchPresentation.automatic(), anchor, selection);
         picker.dropdown.show();
         picker.dropdown.getListView().setOnItemLongClickListener((parent, view, position, id) -> {

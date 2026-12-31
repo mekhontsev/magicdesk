@@ -235,17 +235,16 @@ Shared command, observation and diagnostic ownership. For the public tool contra
   only to one app-private result file; `AppUpdateReceipt` bounds and checksums
   that result so a partial write remains pending, not success. The worker
   waits on callback events with a deadline and exits after the operation.
-  On success it starts the installer-only `AppUpdateResumeActivity`, protected
-  by the signature-level `INSTALL_PACKAGES` permission. Its `Theme.NoDisplay`
-  entry creates no window, starts enabled automation and immediately finishes.
-  It is not `noHistory`: Android may otherwise remove a newly requested Activity
-  on visibility loss before its cold process has bound and called `onCreate`.
-  Explicit completion owns this entry's lifetime for both UID 0 and UID 2000.
-  `FrameworkUserApi` launches it with the real shell identity and the requesting
-  Android user, not the worker's synthetic application context.
-  This avoids depending on background-service autolaunch while leaving
-  `MagicDeskRuntimeService` unexported. Ordinary applications cannot invoke the
-  entry. Automation-disabled state is still honored; no HOME is acquired.
+  After success the worker uses the existing shell provider in the requesting
+  Android profile to reach the new process. The provider verifies the caller,
+  `INSTALL_PACKAGES`, the installed operation, installer session and pending
+  power handoff before accepting. A background restart does not depend on
+  Android resuming an invisible Activity. To restore the foreground black
+  panel, or when provider access is unavailable, the worker uses the protected
+  `AppUpdateResumeActivity` through `FrameworkUserApi`. This `Theme.NoDisplay`
+  entry finishes explicitly. Both paths use `AppUpdateResume`, which starts
+  enabled automation and claims any power state once from the worker.
+  `MagicDeskRuntimeService` remains unexported. No HOME is acquired.
   `MagicDeskUpdateReceiver` retains protected `MY_PACKAGE_REPLACED` for updates
   performed by other installers; those broadcasts can be blocked by firmware.
   Client reconnect logic is outside the Android process. Reconnect expiration

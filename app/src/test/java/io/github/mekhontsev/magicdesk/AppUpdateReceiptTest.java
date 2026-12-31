@@ -22,6 +22,21 @@ public final class AppUpdateReceiptTest {
         return out.toByteArray();
     }
 
+    @Test public void resumeNeedsTheInstalledSessionAndMatchingPowerClaim() throws Exception {
+        var receipt = result("submitted").put("powerRestore", "pending");
+        assertThrows(IllegalStateException.class, () -> AppUpdateReceipt.requireHandoff(receipt, 17, true));
+        receipt.put("state", "installed");
+        AppUpdateReceipt.requireHandoff(receipt, 17, true);
+        assertThrows(IllegalStateException.class, () -> AppUpdateReceipt.requireHandoff(receipt, 18, true));
+        assertThrows(IllegalStateException.class, () -> AppUpdateReceipt.requireHandoff(receipt, 17, false));
+        receipt.put("powerRestore", "restored");
+        assertThrows(IllegalStateException.class, () -> AppUpdateReceipt.requireHandoff(receipt, 17, true));
+        receipt.put("powerRestore", "not_requested");
+        AppUpdateReceipt.requireHandoff(receipt, 17, false);
+        receipt.put("receiptError", "bad frame");
+        assertThrows(IllegalStateException.class, () -> AppUpdateReceipt.requireHandoff(receipt, 17, false));
+    }
+
     @Test public void preservesResultAcrossProcessReplacement() throws Exception {
         final JSONObject completed = result("installed").put("installerStatus", 0);
         final JSONObject receipt = result("submitted").put("versionCode", 193).put("sha256", "expected")

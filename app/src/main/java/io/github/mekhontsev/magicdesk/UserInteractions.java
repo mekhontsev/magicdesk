@@ -72,7 +72,7 @@ final class UserInteractions implements AutoCloseable {
             }));
             try {
                 if (kind.equals("dialog")) {
-                    final ToolLaunchTarget target = DesktopRuntimeBridge.resolveToolTarget("auto", request.displayId());
+                    final ToolLaunchTarget target = DesktopEngine.resolveToolTarget("auto", request.displayId());
                     ToolApplications.open(context, new Intent(context, UserPromptActivity.class)
                                     .setData(Uri.parse("magicdesk-prompt:" + id)).putExtra(EXTRA_ID, id),
                             target, null, error -> { if (error != null) fail(id, error); });

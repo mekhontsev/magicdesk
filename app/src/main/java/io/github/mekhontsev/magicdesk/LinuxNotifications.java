@@ -269,6 +269,14 @@ final class LinuxNotifications {
         Activity host = presentation.requestHost();
         if (host == null) { done.run(); return; }
         int display = host.getDisplay().getDisplayId(), task = host.getTaskId();
+        var frame = BuiltInWindowRegistry.composedFrame(task);
+        if (frame != null && display == frame.sourceId()) {
+            frame.present(frame.target(), null, DesktopLaunchPresentation.automatic(), result -> {
+                if (!result.succeeded()) Log.w(TAG, "Cannot focus " + name + ": " + result.error);
+                done.run();
+            });
+            return;
+        }
         if (DesktopRuntimeBridge.hasWorkspace(display)) {
             MagicDeskRuntime.focusDesktopTask(display, task, result -> MAIN.post(() -> {
                 if (!result.success) Log.w(TAG, "Cannot focus " + name + ": " + result.message);

@@ -66,8 +66,8 @@ public final class OrdinaryActivityLaunchTest {
                     static int display;
                     static boolean isTaskOnDisplay(int task, int target) { return display == target; }
                 }
-                static class DesktopRuntimeBridge {
-                    static boolean active; static boolean hasWorkspaces() { return active; }
+                static class DesktopEngine {
+                    static boolean active; static boolean hasAny() { return active; }
                 }
                 static class DesktopDisplayCatalog {
                     static int queries;
@@ -145,7 +145,7 @@ public final class OrdinaryActivityLaunchTest {
                     check(privilegedLaunches == 0 && activity.starts == 3, "denied launch retried");
                     activity.denied = false; ShellAccess.ready = true;
                     check(!canLaunchLocally(activity, 3), "privileged external placement changed");
-                    activity.display.id = 0; DesktopRuntimeBridge.active = true;
+                    activity.display.id = 0; DesktopEngine.active = true;
                     check(!canLaunchLocally(activity, 0), "desktop topology bypass");
                     launch(activity, intent, AndroidLaunchSpec.Delivery.SHELL_INTENT, 0);
                     check(privilegedLaunches == 1, "desktop boundary bypass");
@@ -172,7 +172,7 @@ public final class OrdinaryActivityLaunchTest {
                     catch (IOException expected) { }
                     check(privilegedLaunches == 1, "late local failure escalated to shell");
                     activity.destroyed = false; intent.flags = 0; intent.component = null;
-                    DesktopRuntimeBridge.active = false;
+                    DesktopEngine.active = false;
                     for (var mode : new DesktopLaunchMode[] {DesktopLaunchMode.WINDOWED, DesktopLaunchMode.FULLSCREEN}) {
                         var explicit = new DesktopLaunchPresentation(); explicit.mode = mode;
                         check(!canLaunchLocally(activity, 0, explicit), "explicit mode lost in local launch");

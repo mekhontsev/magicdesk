@@ -65,6 +65,8 @@ final class ApplicationTaskPlacement {
         target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
         DesktopDisplayCatalog.require(target.displayId, uniqueId);
         final TaskRepository.TaskEntry task = requireLive(requested);
+        if (BuiltInWindowRegistry.composedFrame(task.taskId) != null)
+            throw new IOException("Cannot detach a window from its desktop");
         final boolean managed = isManaged(task);
         if (!target.desktop) {
             final Rect bounds = OrdinaryActivityLaunch.windowBounds(target.displayId, presentation);
@@ -101,6 +103,17 @@ final class ApplicationTaskPlacement {
     static void place(final TaskRepository.TaskEntry task, final ToolLaunchTarget target,
             final String uniqueId, final DesktopLaunchPresentation presentation,
             final TaskRepository.ActionCallback callback) {
+        var frame = BuiltInWindowRegistry.composedFrame(task.taskId);
+        if (frame != null) {
+            if (!frame.matches(task)) {
+                if (callback != null) callback.onComplete(new TaskRepository.ActionResult(false, "Window has moved"));
+                return;
+            }
+            frame.present(target, uniqueId, presentation, result -> {
+                if (callback != null) callback.onComplete(new TaskRepository.ActionResult(result.succeeded(), result.error));
+            });
+            return;
+        }
         TaskCommandQueue.execute(() -> {
             try {
                 prepare(task, target, uniqueId, presentation);

@@ -113,7 +113,7 @@ public final class ConsoleContentReceiverActivity extends Activity {
 
     private void open(Intent intent, BuiltInWindowLauncher.Callback callback) {
         int display = getDisplay() == null ? 0 : getDisplay().getDisplayId();
-        TerminalSessions.open(this, intent, DesktopRuntimeBridge.resolveToolTarget("auto", display), null, callback);
+        TerminalSessions.open(this, intent, DesktopEngine.resolveToolTarget("auto", display), null, callback);
     }
 
     @Override protected void onDestroy() {

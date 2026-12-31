@@ -163,7 +163,7 @@
     <string name="display_switch_failed">Bildschirmwechsel fehlgeschlagen: %1$s</string>
     <string name="display_stop_showing">Anzeige beenden</string>
     <string name="display_show_another">Anderen Bildschirm anzeigen…</string>
-    <string name="display_start_portable">Portablen Desktop hier starten</string>
+    <string name="display_start_portable">Portablen Desktop starten</string>
     <string name="display_presented_on">auf %1$s [%2$d]</string>
     <string name="shortcut_display">Ctrl + Alt + Tab</string>
     <string name="action_next">Weiter</string>
@@ -445,7 +445,7 @@
     <string name="action_close_desktop">Desktop schließen</string>
     <string name="phone_recent_unavailable">Zuletzt verwendete Apps nicht verfügbar: %1$s</string>
     <string name="action_connect_wireless_display">Drahtlos</string>
-    <string name="external_display_resolution">Auflösung und Bildwiederholrate</string>
+    <string name="external_display_resolution">Auflösung und Frequenz</string>
     <string name="external_display_system_native">System / nativ</string>
     <string name="external_display_current_mode">Aktuell: %1$s</string>
     <string name="action_open_touchpad">Touchpad öffnen</string>

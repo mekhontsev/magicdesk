@@ -1,7 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.ArrayList;
-
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -26,22 +24,6 @@ final class AutomationWorkspaces {
 
     static ComposedWorkspace.Frame frame(int id) {
         return BuiltInWindowRegistry.composedFrame(id);
-    }
-
-    static java.util.Map<Integer, ComposedWorkspace.Frame> frames() {
-        var frames = new java.util.LinkedHashMap<Integer, ComposedWorkspace.Frame>();
-        for (var workspace : BuiltInWindowRegistry.composedWorkspaces())
-            for (var frame : workspace.frames()) frames.put(frame.task().taskId, frame);
-        return frames;
-    }
-
-    static TaskRepository.Snapshot project(TaskRepository.Snapshot raw,
-            java.util.Map<Integer, ComposedWorkspace.Frame> frames) {
-        if (raw == null || !raw.available || frames.isEmpty()) return raw;
-        var tasks = new ArrayList<TaskRepository.TaskEntry>();
-        for (var frame : frames.values()) tasks.add(frame.task());
-        for (var task : raw.tasks) if (!frames.containsKey(task.taskId)) tasks.add(task);
-        return new TaskRepository.Snapshot(tasks, raw.phoneTasks, true, "");
     }
 
     // Focus and geometry describe the frame. Android input windows and app

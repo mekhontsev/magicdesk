@@ -8,12 +8,16 @@ public final class TerminalSessionsDialogTest {
     @Test public void dropdownUsesTheHostDisplayAndAutomaticPlacement() throws Exception {
         final String dropdown = RuntimeSourceFixture.methods("TerminalSessionsDialog", "showDropdown");
         assertTrue(dropdown.contains("showDropdown(activity, anchor, null)"));
-        assertTrue(dropdown.contains("currentTarget(activity), null,"));
+        assertTrue(dropdown.contains("ToolApplications.targetFor(activity), null,"));
         assertTrue(dropdown.contains("DesktopLaunchPresentation.automatic(), anchor, selection"));
         RuntimeSourceFixture.verify("""
                 static class Display { int id; int getDisplayId(){return id;} }
-                static class Activity { Display display; Display getDisplay(){return display;} }
-                static class DesktopRuntimeBridge {
+                static class Activity { Display display; Display getDisplay(){return display;} int getTaskId(){return 12;} }
+                static class BuiltInWindowRegistry {
+                    static Frame composedFrame(int task) { return task == 12 ? new Frame(90) : null; }
+                    record Frame(int sourceId) { ToolLaunchTarget target() { return new ToolLaunchTarget(7,true); } }
+                }
+                static class DesktopEngine {
                     static Set<Integer> workspaces=Set.of();
                     static ToolLaunchTarget resolveToolTarget(String placement, int display) {
                         check(placement.equals("auto"),"forced Desktop placement");
@@ -23,16 +27,18 @@ public final class TerminalSessionsDialogTest {
                 record ToolLaunchTarget(int displayId, boolean desktop) { }
                 public static void verify() {
                     var activity=new Activity();
-                    check(currentTarget(activity).displayId()==0,"missing display did not fall back to phone");
-                    check(!currentTarget(activity).desktop(),"started Desktop");
+                    check(targetFor(activity).displayId()==0,"missing display did not fall back to phone");
+                    check(!targetFor(activity).desktop(),"started Desktop");
                     activity.display=new Display();activity.display.id=8;
-                    DesktopRuntimeBridge.workspaces=Set.of(9);
-                    check(currentTarget(activity).displayId()==8,"used another display");
-                    check(!currentTarget(activity).desktop(),"borrowed another workspace");
-                    DesktopRuntimeBridge.workspaces=Set.of(8);
-                    check(currentTarget(activity).desktop(),"ignored existing host workspace");
+                    DesktopEngine.workspaces=Set.of(9);
+                    check(targetFor(activity).displayId()==8,"used another display");
+                    check(!targetFor(activity).desktop(),"borrowed another workspace");
+                    DesktopEngine.workspaces=Set.of(8);
+                    check(targetFor(activity).desktop(),"ignored existing host workspace");
+                    activity.display.id=90;
+                    check(targetFor(activity).displayId()==7 && targetFor(activity).desktop(), "used private display");
                 }
-                """ + RuntimeSourceFixture.methods("TerminalSessionsDialog", "currentTarget"));
+                """ + RuntimeSourceFixture.methods("ToolApplications", "targetFor").replace("android.app.Activity", "Activity"));
     }
 
     @Test public void selectionEitherSwitchesTheHostOrOpensThroughTheSharedLauncher() throws Exception {

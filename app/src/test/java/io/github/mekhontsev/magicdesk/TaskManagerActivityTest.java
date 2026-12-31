@@ -154,6 +154,12 @@ public final class TaskManagerActivityTest {
                     static void load(int display,java.util.function.Consumer<Snapshot> c){loads++;callback=c;}
                     static void complete(){callback.accept(new Snapshot(List.of(new TaskEntry(1)),true,""));}
                 }
+                static class ComposedWorkspace {
+                    static Map<Integer,Object> frameIndex() { return Map.of(); }
+                    static TaskRepository.Snapshot project(TaskRepository.Snapshot raw, Map<Integer,Object> frames) {
+                        return raw;
+                    }
+                }
                 static class DesktopRuntimeBridge {
                     static Set<Integer> displays=Set.of();
                     static boolean hasWorkspaces(){return !displays.isEmpty();}

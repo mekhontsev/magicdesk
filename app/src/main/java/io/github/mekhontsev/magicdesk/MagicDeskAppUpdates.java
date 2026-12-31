@@ -30,7 +30,7 @@ final class MagicDeskAppUpdates {
             if (!sha.equals(previous.optString("sha256"))) throw new IllegalArgumentException("updateId belongs to another APK");
             return previous;
         }
-        if (DesktopRuntimeBridge.hasWorkspaces() || DesktopSelfTestRunState.isActive()) {
+        if (DesktopEngine.hasAny() || DesktopSelfTestRunState.isActive()) {
             throw new IllegalArgumentException("close desktop and finish self-test cleanup before updating MagicDesk");
         }
         requireStableInput();
@@ -124,6 +124,14 @@ final class MagicDeskAppUpdates {
             }
         }
         return receipt;
+    }
+
+    static void requireInstalled(Context context, String id, int session, boolean restorePower) {
+        try {
+            AppUpdateReceipt.requireHandoff(status(context, id), session, restorePower);
+        } catch (JSONException error) {
+            throw new IllegalStateException("invalid update receipt", error);
+        }
     }
 
     private static File resultFile(Context context, String id) {

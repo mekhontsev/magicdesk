@@ -85,7 +85,8 @@ public final class ExternalDisplayActionsTest {
             static class BuiltInWindowRegistry { static Object composed(int id,String key){return local?key:null;} }
             enum DesktopEngine {
                 SYSTEM,MAGICDESK;
-                static DesktopEngine preferred(Context c,DesktopDisplayInfo d){return composed?MAGICDESK:SYSTEM;}
+                static DesktopEngine preferred(Context c){return composed?MAGICDESK:SYSTEM;}
+                RuntimeCapabilities.Service service(){return this==SYSTEM?RuntimeCapabilities.Service.DESKTOP:RuntimeCapabilities.Service.SHELL;}
                 void launch(Context c,DesktopDisplayInfo d,boolean portable,java.util.function.Consumer<Throwable> cb){
                     launches.add((this==MAGICDESK?"windowed-":"")+(portable?"portable":"desktop"));
                 }

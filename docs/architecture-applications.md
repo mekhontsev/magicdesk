@@ -28,8 +28,11 @@ navigation remains an escape, not an application-enforced lock.
 The control panel uses `DisplayTableView`: one row per Android display with its
 identity, Desktop status, independent applications and Viewer links. The display list
 follows the status and child-process limit indicator (stacked on narrow screens),
-then a row of clickable Access, Termux and Desktop summaries. `IntegrationStatusDialogs` separates
-read-only prerequisite summaries from explicit authorization/setup actions.
+then a row of clickable Access, Termux and Desktop summaries. `DesktopEngineDialog`
+selects the window manager for new desktops. The panel derives its idle status
+from live workspaces on each refresh, not from the last launch or close.
+`IntegrationStatusDialogs` reports prerequisites separately from explicit
+authorization/setup actions.
 Termux's `Available` summary describes the installed service and Android permission,
 not verified command execution. `TermuxConnectionStatus` starts one asynchronous,
 bounded command/result check after the first resumed UI, once prerequisites are
@@ -53,8 +56,10 @@ connected or created displays are selected when they appear in the catalog;
 status or resolution changes preserve manual selection. Initial selection prefers
 a non-built-in display in list order, otherwise the panel's host display. The
 first catalog is a baseline, not an arrival event. A shared two-column
-action grid addresses the selected display: Start/Show, Close, Apps, independent
-applications, input control, output settings, removal and presentation actions.
+action grid addresses the selected display. Its first row changes from Start and
+Start portable to Show and Close. The Viewer button changes from Show another
+display to Stop showing independently of the desktop. Install Linux follows
+the display and input controls.
 Its labeled icon buttons use the same `DesktopUiFactory.controlAction` styling
 as the session controls below, with equal-width columns and stable action slots.
 Rows retain their View identity for each live display ID/unique-ID pair, and the
@@ -65,7 +70,8 @@ selected display while Desktop, system input, Viewer, resource creation and
 global task controls retain their own privilege requirements. A single local Apps
 action remains available if inventory is unavailable. Fullscreen Start starts only the tools
 runtime, never Desktop; without shell it offers saved Recent entries instead of
-querying Android's task catalog. Desktop readiness combines API 35+, privileged
+querying Android's task catalog. Windowed desktop requires the privileged service
+but no System setup. Managed Desktop readiness combines API 35+, privileged
 access and the read-only `DesktopSetupStatus` observation of device setup and
 pending reboot. It does not use process-local runtime authorization. Checks run
 on access events, panel resume and explicit refresh/setup actions, not periodically;

@@ -163,8 +163,10 @@ public final class ComposedDesktopActivity extends DesktopShellActivity implemen
     @Override void launchDefault(AppItem app) {
         launchForPresentation(app, DesktopLaunchPresentation.automatic(), null, null);
     }
-    @Override void launchWindowed(AppItem app) { launchDefault(app); }
-    @Override void launchFloating(AppItem app) { launchDefault(app); }
+    @Override void launchWindowed(AppItem app) {
+        launchForPresentation(app, DesktopLaunchPresentation.forMode(DesktopLaunchMode.WINDOWED), null, null);
+    }
+    @Override void launchFloating(AppItem app) { launchWindowed(app); }
     @Override void launchNewWindow(AppItem app) {
         launchForPresentation(app, DesktopLaunchPresentation.automatic()
                 .withInstancePolicy(DesktopTaskInstancePolicy.CREATE_NEW), null, null);

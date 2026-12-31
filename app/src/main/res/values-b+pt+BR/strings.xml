@@ -164,7 +164,7 @@
     <string name="display_switch_failed">Não foi possível alternar as telas: %1$s</string>
     <string name="display_stop_showing">Parar de exibir</string>
     <string name="display_show_another">Mostrar outra tela…</string>
-    <string name="display_start_portable">Iniciar área de trabalho portátil aqui</string>
+    <string name="display_start_portable">Área de trabalho portátil</string>
     <string name="display_presented_on">em %1$s [%2$d]</string>
     <string name="shortcut_display">Ctrl + Alt + Tab</string>
     <string name="action_next">Próximo</string>
@@ -450,7 +450,7 @@
     <string name="action_close_desktop">Fechar área de trabalho</string>
     <string name="phone_recent_unavailable">Apps recentes indisponíveis: %1$s</string>
     <string name="action_connect_wireless_display">Sem fio</string>
-    <string name="external_display_resolution">Resolução e taxa de atualização</string>
+    <string name="external_display_resolution">Resolução e frequência</string>
     <string name="external_display_system_native">Sistema / nativo</string>
     <string name="external_display_current_mode">Atual: %1$s</string>
     <string name="action_open_touchpad">Abrir touchpad</string>

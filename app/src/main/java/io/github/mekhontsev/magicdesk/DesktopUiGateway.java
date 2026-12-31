@@ -306,7 +306,7 @@ final class DesktopUiGateway {
             final DesktopLaunchArguments arguments,
             final String desktopFilePath,
             final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        final DesktopShellActivity activity = windowHost(displayId, false);
         return activity != null
                 && activity.getCurrentDisplayId() == displayId
                 && activity.launchDesktopShortcut(
@@ -316,7 +316,7 @@ final class DesktopUiGateway {
     boolean launchDesktopWebShortcut(
             final DesktopWebShortcut shortcut,
             final int displayId) {
-        final DesktopShellActivity activity = usableDesktop(displayId, false);
+        final DesktopShellActivity activity = windowHost(displayId, false);
         return activity != null
                 && activity.getCurrentDisplayId() == displayId
                 && activity.launchDesktopWebShortcut(shortcut);

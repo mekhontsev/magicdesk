@@ -72,7 +72,7 @@ public final class TerminalSessionsTest {
                     static int choices;
                     static void create(Activity activity){choices++;}
                 }
-                static class DesktopRuntimeBridge {
+                static class DesktopEngine {
                     static Object resolveToolTarget(String placement,int display){
                         check(placement.equals("auto") && display==0,"resume not placed on phone");return new Object();
                     }

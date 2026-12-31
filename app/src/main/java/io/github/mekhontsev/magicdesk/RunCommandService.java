@@ -109,7 +109,7 @@ public final class RunCommandService extends Service {
                     synchronized (this) { if (!done) { execution = handle; return; } }
                     handle.close();
                 } else {
-                    var target = DesktopRuntimeBridge.resolveToolTarget("auto", request.displayId());
+                    var target = DesktopEngine.resolveToolTarget("auto", request.displayId());
                     var display = DesktopDisplayCatalog.require(target.displayId, null);
                     main.post(() -> {
                         if (!active()) return;

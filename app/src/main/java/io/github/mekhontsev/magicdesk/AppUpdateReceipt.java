@@ -40,6 +40,13 @@ final class AppUpdateReceipt {
         return receipt;
     }
 
+    static void requireHandoff(JSONObject receipt, int session, boolean restorePower) {
+        if (session < 0 || receipt.optInt("sessionId", -1) != session || receipt.has("receiptError")
+                || !"installed".equals(receipt.optString("state"))
+                || !(restorePower ? "pending" : "not_requested").equals(receipt.optString("powerRestore")))
+            throw new IllegalStateException("unconfirmed update handoff");
+    }
+
     static void merge(JSONObject receipt, JSONObject result) throws IOException, JSONException {
         if (!receipt.getString("updateId").equals(result.getString("updateId"))
                 || receipt.getInt("sessionId") != result.getInt("sessionId")) {

@@ -43,10 +43,16 @@ public final class DesktopAutomationWaitTest {
         var other = task(52, 4, false);
         var content = new Rect();
         content.top = 37;
-        var frame = new ComposedWorkspace.Frame(null, desktopTask, content, 90, DesktopWindowAction.SNAP_LEFT);
+        var frame = new ComposedWorkspace.Frame(null, desktopTask, content, 90, DesktopWindowAction.SNAP_LEFT, null);
+        assertTrue(frame.matches(nativeTask));
+        assertTrue(frame.matches(desktopTask));
+        assertFalse(frame.matches(task(41, 5, true)));
+        assertFalse(frame.matches(task(42, 7, true)));
+        assertFalse(frame.belongsTo(ToolLaunchTarget.display(7), null));
+        assertTrue(frame.belongsTo(ToolLaunchTarget.resolve("desktop", 7, java.util.Set.of(7)), null));
         var frames = java.util.Map.of(41, frame);
         var raw = new TaskRepository.Snapshot(List.of(nativeTask, other), true, "");
-        var snapshot = AutomationWorkspaces.project(raw, frames);
+        var snapshot = ComposedWorkspace.project(raw, frames);
         assertEquals(List.of(desktopTask, other), snapshot.tasks);
         assertEquals(List.of(nativeTask, other), raw.tasks);
         var client = AutomationWorkspaces.client(desktopTask, frame);
@@ -57,7 +63,7 @@ public final class DesktopAutomationWaitTest {
         assertEquals("left", description.getString("arrangement"));
         assertEquals(90, description.getInt("sourceDisplayId"));
         var offline = new TaskRepository.Snapshot(List.of(), false, "offline");
-        assertFalse(AutomationWorkspaces.project(offline, frames).available);
+        assertFalse(ComposedWorkspace.project(offline, frames).available);
     }
 
     @Test public void visibilityRequiresAnObservationForEitherExpectation() throws Exception {

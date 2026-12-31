@@ -33,16 +33,15 @@ final class DisplayTableView {
     private final DesktopUiFactory mUi;
     private final Actions mActions;
     private final LinearLayout mRoot;
-    private final RadioGroup mRows, mEngines;
+    private final RadioGroup mRows;
     private final LinearLayout mCommands;
     private final DisplayCreationDialog mCreationDialog;
-    private final Button mStart, mClose, mApps, mIndependent, mInput, mOutput, mRemove;
-    private final Button mShowDisplay, mStopShowing, mPortable;
+    private final Button mStart, mPortableOrClose, mApps, mIndependent, mPresentation, mInput, mOutput, mRemove;
     private DesktopDisplayInfo[] mDisplays = new DesktopDisplayInfo[0];
     private DesktopDisplayInfo mSelectedDisplay;
     private Set<Integer> mDesktops = Set.of();
     private boolean mShellReady, mBusy, mOutputAvailable, mRendering;
-    private boolean mStartShowsDesktop, mInputActive;
+    private boolean mStartShowsDesktop, mInputActive, mShowing;
 
     DisplayTableView(Activity activity, DesktopUiFactory ui, Actions actions, LinearLayout parent) {
         mActivity = activity;
@@ -65,38 +64,15 @@ final class DisplayTableView {
         mCommands.setOrientation(LinearLayout.VERTICAL);
         mRoot.addView(mCommands, new LinearLayout.LayoutParams(-1, -2));
         separator(mCommands);
-        mEngines = new RadioGroup(activity);
-        mEngines.setOrientation(LinearLayout.HORIZONTAL);
-        mEngines.setBackground(mUi.rounded(UiColor.SURFACE_LOW, 8, UiColor.TRANSPARENT));
-        for (var engine : DesktopEngine.values()) {
-            var choice = new RadioButton(activity);
-            choice.setId(View.generateViewId());
-            choice.setTag(engine);
-            choice.setBackground(null);
-            choice.setText(engine.label);
-            choice.setTextSize(14);
-            choice.setButtonDrawable((android.graphics.drawable.Drawable) null);
-            choice.setGravity(android.view.Gravity.CENTER);
-            choice.setOnClickListener(v -> {
-                engine.remember(activity, mSelectedDisplay);
-                renderCommands(mSelectedDisplay, mDesktops, mShellReady, mBusy, mOutputAvailable);
-            });
-            var params = new RadioGroup.LayoutParams(0, dp(44), 1);
-            params.setMargins(dp(3), dp(3), dp(3), dp(3));
-            mEngines.addView(choice, params);
-        }
-        mCommands.addView(mEngines, new LinearLayout.LayoutParams(-1, -2));
         final GridLayout commands = new GridLayout(mActivity);
         commands.setColumnCount(2);
         mStart = button(commands, R.drawable.ic_play, R.string.display_start);
-        mPortable = button(commands, R.drawable.ic_file_new_window, R.string.display_start_portable);
+        mPortableOrClose = button(commands, R.drawable.ic_file_new_window, R.string.display_start_portable);
         mApps = button(commands, R.drawable.ic_sections, R.string.section_apps);
         mIndependent = button(commands, R.drawable.ic_history, R.string.display_independent_apps);
-        mShowDisplay = button(commands, R.drawable.ic_eye, R.string.display_show_another);
-        mStopShowing = button(commands, R.drawable.ic_close, R.string.display_stop_showing);
-        mInput = button(commands, R.drawable.ic_touchpad, R.string.display_control);
-        mOutput = button(commands, R.drawable.ic_show_desktop, R.string.external_display_resolution);
-        mClose = button(commands, R.drawable.ic_close, R.string.action_close_desktop);
+        mPresentation = button(commands, R.drawable.ic_eye, R.string.display_show_another);
+        mInput = button(commands, R.drawable.ic_mouse_pointer, R.string.display_control);
+        mOutput = button(commands, R.drawable.ic_quick_controls, R.string.external_display_resolution);
         mRemove = button(commands, R.drawable.ic_file_delete, R.string.display_remove);
         mCommands.addView(commands, new LinearLayout.LayoutParams(-1, -2));
         separator(mCommands);
@@ -180,12 +156,12 @@ final class DisplayTableView {
     }
 
     private CharSequence rowLabel(DesktopDisplayInfo display, Set<Integer> desktops, TaskRepository.Snapshot tasks) {
-        final var desktop = DesktopEngine.visible(display, desktops);
+        final var output = DisplayPresentations.attachedTo(display);
+        final var desktop = DesktopEngine.visible(display, desktops, output);
         final SpannableStringBuilder label = new SpannableStringBuilder(display.name + " [" + display.id + "]");
         final int titleEnd = label.length();
         label.append('\n').append(DesktopEngine.status(mActivity, desktop));
         label.append("  |  ").append(display.width + " x " + display.height);
-        final var output = DisplayPresentations.forOutput(display.id);
         if (output != null) {
             label.append('\n').append(mActivity.getString(R.string.display_viewing,
                     output.source.name, output.source.id));
@@ -212,34 +188,16 @@ final class DisplayTableView {
 
     private void renderCommands(DesktopDisplayInfo display, Set<Integer> desktops,
             boolean shellReady, boolean busy, boolean outputAvailable) {
-        final var desktop = DesktopEngine.visible(display, desktops);
-        final boolean active = desktop != null;
-        final var engine = active ? desktop.engine() : DesktopEngine.preferred(mActivity, display);
-        final var source = active ? desktop.source() : display;
+        final var viewer = DisplayPresentations.attachedTo(display);
+        final var desktop = DesktopEngine.visible(display, desktops, viewer);
+        final var engine = DesktopEngine.forLaunch(mActivity, desktop);
+        final var source = desktop != null ? desktop.source() : display;
         final boolean enabled = display != null && shellReady && !busy;
         final boolean input = display != null && MagicDeskRuntime.readyInputDisplayId() == display.id;
-        updateActionLabels(active, input);
-        mEngines.setVisibility(DesktopEngine.systemAvailable() ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < mEngines.getChildCount(); ++i) {
-            RadioButton choice = (RadioButton) mEngines.getChildAt(i);
-            boolean selected = choice.getTag() == engine;
-            boolean editable = display != null && !active && !busy;
-            choice.setEnabled(editable || selected);
-            choice.setClickable(editable);
-            choice.setFocusable(editable);
-            if (choice.getBackground() == null || choice.isSelected() != selected) {
-                choice.setSelected(selected);
-                choice.setBackground(mUi.rounded(selected ? UiColor.ACCENT_CONTAINER : UiColor.TRANSPARENT,
-                        6, UiColor.TRANSPARENT));
-                UiAppearance.text(choice, selected ? UiColor.ON_ACCENT_CONTAINER : UiColor.TEXT);
-            }
-            if (selected) mEngines.check(choice.getId());
-        }
+        updateActionLabels(desktop != null, input, viewer != null);
         updateButton(mStart, canStart(source, shellReady, busy,
                         engine == DesktopEngine.MAGICDESK || DesktopEngine.systemAvailable()),
                 () -> mActions.startDesktop(source, engine, false));
-        updateButton(mClose,
-                canClose(active, shellReady, busy), () -> mActions.closeDesktop(desktop));
         updateButton(mApps, display != null && !busy,
                 () -> mActions.openApplications(display));
         updateButton(mIndependent, enabled,
@@ -255,20 +213,24 @@ final class DisplayTableView {
                         .setTitle(R.string.display_remove).setMessage(display.name + " [" + display.id + "]")
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.action_delete, (dialog, which) -> mActions.removeDisplay(display)).show());
-        renderPresentationActions(display, enabled, active, engine);
+        renderPresentationActions(display, enabled, desktop, engine, viewer);
     }
 
-    private void renderPresentationActions(DesktopDisplayInfo display, boolean enabled, boolean active, DesktopEngine engine) {
-        final DisplayPresentations.Session session = display == null ? null : DisplayPresentations.forOutput(display.id);
-        updateButton(mShowDisplay,
-                enabled && Arrays.stream(mDisplays).anyMatch(d -> d.id != display.id),
-                () -> DisplaySourceDialog.show(mActivity, display, mDisplays));
-        updateButton(mStopShowing,
-                enabled && session != null, () -> DisplayPresentations.detach(session));
-        updateButton(mPortable,
-                enabled && !active
-                        && DisplayPresentationMode.forSource(display) != DisplayPresentationMode.DIRECT,
-                () -> mActions.startDesktop(display, engine, true));
+    private void renderPresentationActions(DesktopDisplayInfo display, boolean enabled,
+            DesktopEngine.Live desktop, DesktopEngine engine, DisplayPresentations.Session viewer) {
+        if (desktop != null) {
+            updateButton(mPortableOrClose, enabled, () -> mActions.closeDesktop(desktop));
+        } else {
+            updateButton(mPortableOrClose,
+                    enabled && DisplayPresentationMode.forSource(display) != DisplayPresentationMode.DIRECT,
+                    () -> mActions.startDesktop(display, engine, true));
+        }
+        if (viewer != null) {
+            updateButton(mPresentation, enabled, () -> DisplayPresentations.detach(viewer));
+        } else {
+            updateButton(mPresentation, enabled && Arrays.stream(mDisplays).anyMatch(d -> d.id != display.id),
+                    () -> DisplaySourceDialog.show(mActivity, display, mDisplays));
+        }
     }
 
     private void separator(LinearLayout parent) {
@@ -292,15 +254,25 @@ final class DisplayTableView {
     }
 
     private static void updateLabel(Button button, int label) {
+        // A press on "Start portable" must not finish as "Close" after a catalog update.
+        button.cancelPendingInputEvents();
+        button.setPressed(false);
         button.setText(label);
         describeButton(button);
     }
 
-    private void updateActionLabels(boolean active, boolean input) {
+    private void updateActionLabels(boolean active, boolean input, boolean showing) {
         if (mStartShowsDesktop != active) {
             mStartShowsDesktop = active;
-            mUi.setControlIcon(mStart, active ? R.drawable.ic_eye : R.drawable.ic_play);
+            mUi.setControlIcon(mStart, active ? R.drawable.ic_show_desktop : R.drawable.ic_play);
             updateLabel(mStart, active ? R.string.display_show : R.string.display_start);
+            mUi.setControlIcon(mPortableOrClose, active ? R.drawable.ic_close : R.drawable.ic_file_new_window);
+            updateLabel(mPortableOrClose, active ? R.string.action_close_desktop : R.string.display_start_portable);
+        }
+        if (mShowing != showing) {
+            mShowing = showing;
+            mUi.setControlIcon(mPresentation, showing ? R.drawable.ic_eye_off : R.drawable.ic_eye);
+            updateLabel(mPresentation, showing ? R.string.display_stop_showing : R.string.display_show_another);
         }
         if (mInputActive != input) {
             mInputActive = input;
@@ -364,10 +336,6 @@ final class DisplayTableView {
     static boolean canStart(DesktopDisplayInfo display, boolean shellReady, boolean busy, boolean desktopAllowed) {
         return desktopAllowed && shellReady && !busy
                 && display != null && (display.canHostDesktop || display.requiresPortableDesktop);
-    }
-
-    static boolean canClose(boolean selectedDesktopActive, boolean shellReady, boolean busy) {
-        return selectedDesktopActive && shellReady && !busy;
     }
 
     private int dp(int value) { return mUi.dp(value); }

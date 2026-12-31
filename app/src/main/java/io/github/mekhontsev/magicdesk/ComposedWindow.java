@@ -179,6 +179,8 @@ final class ComposedWindow extends FrameLayout {
         workspace.publish();
     }
 
+    RelativeWindowBounds normalBounds() { return normal; }
+
     void windowed(RelativeWindowBounds placement) {
         if (placement != null) normal = placement;
         apply(DesktopWindowAction.UNMAXIMIZE);

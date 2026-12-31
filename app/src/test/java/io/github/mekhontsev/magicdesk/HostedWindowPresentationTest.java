@@ -18,6 +18,9 @@ public final class HostedWindowPresentationTest {
                 void addOnAttachStateChangeListener(OnAttachStateChangeListener listener) { listeners++; }
                 void removeOnAttachStateChangeListener(OnAttachStateChangeListener listener) { listeners--; }
             }
+            static class BuiltInWindowRegistry {
+                static int outputFor(int display, int task) { return task == 12 && display == 90 ? 7 : display; }
+            }
             static class HostedKeyboardShortcuts {
                 interface Target {}
                 interface Host { boolean acceptsHostedShortcuts(); Target keyboardShortcuts(); }
@@ -161,6 +164,9 @@ public final class HostedWindowPresentationTest {
                 owner.host(first); owner.host(second); owner.host(moved);
                 check(owner.viewerTask(5,0)==12 && owner.viewerTask(0,0)<0,"mixed viewers from different displays");
                 check(owner.viewerTask(5,2)<0,"offered the X11 desktop for an individual window");
+                moved.display=90; owner.refreshHost(moved);
+                check(owner.viewerTask(7,0)==12 && owner.viewerTask(90,0)<0,"viewer was keyed by the private display");
+                moved.display=5; owner.refreshHost(moved);
                 moved.toplevel=19;
                 check(owner.viewerTask(5,19)==12 && owner.viewerTask(5,0)==12 && owner.viewerTask(5,20)<0,
                         "nested desktop must match its own toplevel and the desktop selector");

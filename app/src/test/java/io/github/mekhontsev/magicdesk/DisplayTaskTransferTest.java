@@ -107,6 +107,10 @@ public final class DisplayTaskTransferTest {
                     }
                     static boolean isTransferable(TaskEntry t) { return profile && t.userId == 0; }
                 }
+                static class BuiltInWindowRegistry {
+                    static Object frame;
+                    static Object composedFrame(int id) { return frame; }
+                }
                 static class DesktopRuntimeBridge {
                     static boolean hasWorkspace(int d) { return desktops.contains(d); }
                 }
@@ -232,6 +236,10 @@ public final class DisplayTaskTransferTest {
                     catch (IOException expected) { check("framework unavailable".equals(expected.getMessage())
                             && events.isEmpty(), "read error became an absent task or caused mutation"); }
                     TaskRepository.readFails = false;
+                    BuiltInWindowRegistry.frame = new Object();
+                    try { place(7, "display", DesktopLaunchMode.AUTO); throw new AssertionError("detached a private window"); }
+                    catch (IOException expected) { check(events.isEmpty(), "moved a private task"); }
+                    BuiltInWindowRegistry.frame = null;
                     try { prepare(live, ToolLaunchTarget.resolve("display", 7, desktops), "stale",
                             new DesktopLaunchPresentation()); throw new AssertionError("stale display"); }
                     catch (IOException expected) { check(events.isEmpty(), "stale display mutated"); }

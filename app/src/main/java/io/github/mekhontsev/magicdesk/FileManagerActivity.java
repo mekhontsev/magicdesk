@@ -518,14 +518,13 @@ public final class FileManagerActivity extends BackActionActivity
             final DesktopApplicationShortcut shortcut,
             final String desktopFilePath,
             final DesktopLaunchArguments arguments) {
-        final int displayId = getDisplay() == null
-                ? 0 : getDisplay().getDisplayId();
-        if (DesktopRuntimeBridge.hasWorkspace(displayId)) {
+        final var target = ToolApplications.targetFor(this);
+        if (target.desktop) {
             if (!DesktopRuntimeBridge.launchDesktopShortcut(
                     shortcut,
                     arguments,
                     desktopFilePath,
-                    displayId)) {
+                    target.displayId)) {
                 mView.setStatus(getString(
                         R.string.desktop_shortcut_unavailable));
             }
@@ -534,7 +533,7 @@ public final class FileManagerActivity extends BackActionActivity
         // Files can itself move between displays. Capture the destination when
         // opening the entry, not when the Files Activity was constructed.
         final DesktopLaunchCoordinator launcher = new DesktopLaunchCoordinator(
-                new StandaloneDesktopLaunchContext(this, displayId, null));
+                new StandaloneDesktopLaunchContext(this, target.displayId, null));
         if (!launcher.launchShortcut(
                 shortcut, arguments, desktopFilePath)) {
             mView.setStatus(getString(R.string.desktop_shortcut_unavailable));
@@ -556,11 +555,10 @@ public final class FileManagerActivity extends BackActionActivity
     }
 
     private void openWebShortcut(final DesktopWebShortcut shortcut) {
-        final int displayId = getDisplay() == null
-                ? 0 : getDisplay().getDisplayId();
-        if (DesktopRuntimeBridge.hasWorkspace(displayId)) {
+        final var target = ToolApplications.targetFor(this);
+        if (target.desktop) {
             if (!DesktopRuntimeBridge.launchDesktopWebShortcut(
-                    shortcut, displayId)) {
+                    shortcut, target.displayId)) {
                 mView.setStatus(getString(
                         R.string.desktop_shortcut_unavailable));
             }
@@ -568,7 +566,7 @@ public final class FileManagerActivity extends BackActionActivity
         }
         try {
             final ActivityOptions options = ActivityOptions.makeBasic();
-            options.setLaunchDisplayId(displayId);
+            options.setLaunchDisplayId(target.displayId);
             startActivity(shortcut.createViewIntent(), options.toBundle());
         } catch (RuntimeException error) {
             mView.setStatus(getString(
@@ -836,7 +834,7 @@ public final class FileManagerActivity extends BackActionActivity
     public void onNewWindow() {
         final String path = mCurrentPath;
         mView.setStatus(getString(R.string.file_manager_opening_new_window));
-        BuiltInWindowLauncher.launch(this, createNewWindowIntent(this, path), launchTarget(this), error -> {
+        ToolApplications.openSibling(this, createNewWindowIntent(this, path), error -> {
             if (mDestroyed) { return; }
             if (error == null) { renderFiles(); }
             else { mView.setStatus(getString(R.string.file_manager_new_window_failed,
@@ -1955,10 +1953,9 @@ public final class FileManagerActivity extends BackActionActivity
         mView.setStatus(getString(
                 R.string.status_launching_window,
                 getString(R.string.console_title)));
-        BuiltInWindowLauncher.launch(
+        ToolApplications.openSibling(
                 this,
                 intent,
-                CommandConsoleActivity.launchTarget(),
                 error -> {
                     if (mDestroyed) {
                         return;

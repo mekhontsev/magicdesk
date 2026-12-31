@@ -331,13 +331,11 @@ recovery does not raise output windows, and a pending user return cannot activat
 a replacement workspace after Close.
 The display selector's **Show another display...** treats the selected row as
 the output. Its source chooser excludes that output and lists other displays
-with their name, ID and Desktop status. The existing attachment transaction opens
-a fullscreen Viewer without controls or changes the source in that output's
-existing Viewer; graph and protection checks stay with the presentation owner.
-**Show another display...**, **Stop showing** and **Start portable desktop here**
-are direct buttons in that same grid. **Stop showing** stays in place and is
-enabled only for an output with an active attachment, resolved through
-`DisplayPresentations.forOutput`. It closes
+with their name, ID and Desktop status. The attachment transaction opens a
+fullscreen Viewer without controls; graph and protection checks stay with
+the presentation owner. For an active output attachment,
+`DisplayPresentations.attachedTo` checks the display ID and unique ID. The
+same button becomes **Stop showing**. It closes
 that Viewer through the existing detach operation. It is not a source-display
 action or a prerequisite for unplugging or switching sources.
 **Display Viewer** is a normal built-in application
@@ -345,7 +343,7 @@ in Start, search and `open_builtin`; there is no duplicate display-menu launcher
 It chooses a live source by exact identity. Losing or detaching that source
 returns the window to selection; moving the window rebinds its mirror on the new
 output with cycle validation. Closing it releases only its own presentation.
-Both **Show another display...** and **Start portable desktop here** use the same
+Both **Show another display...** and **Start portable desktop** use the same
 attachment transaction with captured source/output identities, so detaching and
 choosing a reconnected output
 does not turn the portable Desktop into a windowed viewer. The choice belongs

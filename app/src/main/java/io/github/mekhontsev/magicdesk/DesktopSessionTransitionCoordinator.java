@@ -43,32 +43,6 @@ final class DesktopSessionTransitionCoordinator {
         return enqueueDesktopStart(this::showPreferredDesktopNow, null);
     }
 
-    boolean showWiredDesktop() {
-        return showWiredDesktop(DesktopSessionPolicy.USER);
-    }
-
-    boolean showWiredDesktop(final DesktopSessionPolicy policy) {
-        if (!mFeatures.supportsDisplay(
-                DesktopDisplayOutput.Kind.WIRED)) {
-            throw new IllegalStateException(
-                    "wired displays are unsupported by the current platform");
-        }
-        return enqueueDesktopStart(
-                () -> {
-                    try {
-                        final DesktopDisplayInfo[] displays = ShellAccess.listDesktopDisplays();
-                        final int displayId = ExternalDisplayController.findSource(displays, "wired");
-                        if (displayId <= Display.DEFAULT_DISPLAY) {
-                            return DesktopSessionController.ShowResult.failed("No connected wired display");
-                        }
-                        return startSelectedDisplayNow(displayId,
-                                DesktopDisplayCatalog.require(displays, displayId, null).uniqueId, true, policy);
-                    } catch (java.io.IOException error) {
-                        return failedDisplayStart(error);
-                    }
-                }, null);
-    }
-
     boolean showSimulatedDesktop() {
         return enqueueDesktopStart(SimulatedDesktopDisplayController::show, null);
     }
