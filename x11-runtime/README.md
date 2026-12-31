@@ -14,7 +14,7 @@ and URI grants. Neither Desktop nor HOME is a module prerequisite.
 
 The server runs under the selected Termux UID or MagicDesk's app UID; client
 commands can use a separate authorized executor. Rendering always uses the
-host app UID. The native [embedding contract](https://github.com/mekhontsev/magicdesk-x11/blob/757c6b3c02cb69756a9b4328350c0918687a204a/docs/embedding.md)
+host app UID. The native [embedding contract](https://github.com/mekhontsev/magicdesk-x11/blob/682ad0cb643d1494a34baa321a1a0e4eab2389e1/docs/embedding.md)
 is independent of Java classes and Android application policy.
 
 See [Embedded X11](../docs/x11.md) for lifecycle, startup protocol, host boundaries,
@@ -30,6 +30,12 @@ From the repository root:
 ./gradlew -p x11-runtime/example :app:assembleDebug :app:lintDebug
 sh scripts/verify-native.sh
 ```
+
+For an on-device check outside the APK, enable `LORIE_BUILD_SMOKE` in the
+module's native CMake build and build the `x11-surface-smoke` target. Run it
+with writable `TMPDIR` and `XKB_CONFIG_ROOT` pointing to an XKB data tree.
+Run again with the `software` argument. The fixture checks actual pixels on
+Android image-reader surfaces across output and connection replacement.
 
 Embedded X11 still needs device testing on Android 11-14.
 See the [verification procedure](../docs/x11.md#verification).

@@ -18,7 +18,7 @@ import io.github.mekhontsev.magicdesk.hosted.FramePresentation;
 import io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout;
 import io.github.mekhontsev.magicdesk.hosted.HostedWindowConstraints;
 
-/** One server connection and Present queue, independently retained from its output windows. */
+/** One server connection and renderer, independently retained from its output windows. */
 public final class X11Session implements AutoCloseable {
     static { System.loadLibrary("Xlorie"); }
 
@@ -544,7 +544,7 @@ public final class X11Session implements AutoCloseable {
         }
 
         public void key(int androidKeyCode, int scanCode, boolean down) {
-            if (androidKeyCode < 0 || scanCode < 0 || scanCode > 247)
+            if (androidKeyCode < 0 || scanCode < 0)
                 throw new IllegalArgumentException("Invalid keyboard event");
             if (released || closed) return;
             handler.post(() -> { if (acceptsInput()) nativeKey(nativeHandle, id, window, androidKeyCode, scanCode, down); });

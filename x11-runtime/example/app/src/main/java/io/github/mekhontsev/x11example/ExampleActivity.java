@@ -179,7 +179,7 @@ public final class ExampleActivity extends Activity {
                 if (key == KeyEvent.KEYCODE_BACK) return false;
                 if (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP) {
                     int scan = event.getScanCode();
-                    this.output.key(key, scan >= 0 && scan <= 247 ? scan : 0, event.getAction() == KeyEvent.ACTION_DOWN);
+                    this.output.key(key, Math.max(0, scan), event.getAction() == KeyEvent.ACTION_DOWN);
                     return true;
                 }
                 return false;

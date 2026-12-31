@@ -12,12 +12,12 @@ public final class X11InputEncodingTest {
         assertEquals(9, X11InputEncoding.button(HostedSurfaceOutput.Button.FORWARD));
     }
 
-    @Test public void evdevCodesOutsideEightBitX11RangeUseAndroidFallback() {
+    @Test public void extendedEvdevCodesReachTheXkbAdapter() {
         assertEquals(0, X11InputEncoding.scanCode(-1));
         assertEquals(0, X11InputEncoding.scanCode(0));
         assertEquals(30, X11InputEncoding.scanCode(30));
         assertEquals(247, X11InputEncoding.scanCode(247));
-        assertEquals(0, X11InputEncoding.scanCode(248));
-        assertEquals(0, X11InputEncoding.scanCode(700));
+        assertEquals(248, X11InputEncoding.scanCode(248));
+        assertEquals(700, X11InputEncoding.scanCode(700));
     }
 }

@@ -9,3 +9,11 @@ target_include_directories(Xlorie PRIVATE ../../../../hosted-runtime/src/main/cp
 target_link_libraries(Xlorie PRIVATE LorieNative magicdesk_graphics android log)
 target_compile_options(Xlorie PRIVATE -fno-exceptions -fno-rtti)
 target_link_options(Xlorie PRIVATE -nostdlib++ -Wl,--no-undefined)
+
+if(LORIE_BUILD_SMOKE)
+    add_executable(x11-surface-smoke ../../test/cpp/surface_smoke.cpp x11_graphics.cpp)
+    target_include_directories(x11-surface-smoke PRIVATE . ../../../../hosted-runtime/src/main/cpp)
+    target_link_libraries(x11-surface-smoke PRIVATE LorieNative magicdesk_graphics android mediandk log)
+    target_compile_options(x11-surface-smoke PRIVATE -fno-exceptions -fno-rtti)
+    target_link_options(x11-surface-smoke PRIVATE -nostdlib++ -Wl,--gc-sections)
+endif()

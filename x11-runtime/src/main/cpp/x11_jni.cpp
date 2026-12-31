@@ -340,8 +340,9 @@ extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeScroll)(JNIEnv*, jclass, 
 extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeKey)(JNIEnv*, jclass, jlong ptr,
         jint output, jint window, jint androidKey, jint scanCode, jboolean down) {
     int evdev = hosted_evdev_keycode(androidKey, scanCode);
-    int xKeyCode = evdev ? evdev + 8 : 0;
-    lorieOutputKey(((Connection*)ptr)->native, output, window, xKeyCode, down);
+    if (scanCode > 0 && !lorieSupportsKeyCode(evdev + 8))
+        evdev = hosted_evdev_keycode(androidKey, 0);
+    if (evdev) lorieOutputKey(((Connection*)ptr)->native, output, window, evdev + 8, down);
 }
 extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeTouch)(JNIEnv*, jclass, jlong ptr,
         jint output, jint window, jint contact, jint phase, jfloat x, jfloat y, jfloat pressure) {

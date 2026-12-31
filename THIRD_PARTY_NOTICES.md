@@ -99,7 +99,7 @@ MagicDesk's local `x11-runtime` module. X11 and Wayland use MagicDesk's shared
 
 - Upstream: https://github.com/termux/termux-x11
 - License: GNU GPL version 3; see
-  [`vendor/magicdesk-x11/LICENSE`](https://github.com/mekhontsev/magicdesk-x11/blob/757c6b3c02cb69756a9b4328350c0918687a204a/LICENSE).
+  [`vendor/magicdesk-x11/LICENSE`](https://github.com/mekhontsev/magicdesk-x11/blob/682ad0cb643d1494a34baa321a1a0e4eab2389e1/LICENSE).
 - X server and graphics dependencies retain their individual copyright and
   license notices. The library packages their `COPYING` and `LICENSE` files
   under `assets/licenses/magicdesk-x11` in the APK.

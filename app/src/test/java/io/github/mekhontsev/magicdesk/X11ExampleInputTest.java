@@ -21,7 +21,8 @@ public final class X11ExampleInputTest {
                 }
                 static class KeyEvent {
                     static final int KEYCODE_BACK=4,ACTION_DOWN=0,ACTION_UP=1;
-                    int getAction(){return ACTION_DOWN;} int getScanCode(){return 330;}
+                    int scan = 248;
+                    int getAction(){return ACTION_DOWN;} int getScanCode(){return scan;}
                 }
                 interface Motion { boolean apply(SurfaceView view, MotionEvent event); }
                 interface Key { boolean apply(SurfaceView view,int key,KeyEvent event); }
@@ -83,8 +84,12 @@ public final class X11ExampleInputTest {
                     e.action=MotionEvent.ACTION_DOWN; s.touch.apply(s,e); e.action=MotionEvent.ACTION_UP; s.touch.apply(s,e);
                     check(output.events.equals(List.of("1:true","1:false")),"touch click: "+output.events);
                     s.width=0; e.action=MotionEvent.ACTION_HOVER_MOVE; s.generic.apply(s,e);
-                    s.key.apply(s,29,new KeyEvent());
-                    check(output.events.equals(List.of("1:true","1:false","scan:0")),"unusable geometry/scan: "+output.events);
+                    KeyEvent key=new KeyEvent();
+                    s.key.apply(s,29,key);
+                    key.scan=330; s.key.apply(s,29,key);
+                    key.scan=-1; s.key.apply(s,29,key);
+                    check(output.events.equals(List.of("1:true","1:false","scan:248","scan:330","scan:0")),
+                            "geometry and raw scans for native mapping: "+output.events);
                     output.events.clear(); s.width=100; e.action=MotionEvent.ACTION_DOWN; s.touch.apply(s,e);
                     p.surfaceDestroyed(s.getHolder()); s.touch.apply(s,e);
                     check(output.events.equals(List.of("1:true","1:false")),"surface detach retained input");

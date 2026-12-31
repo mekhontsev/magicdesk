@@ -87,6 +87,12 @@ The app-private enclosing directory remains mode 0700. The session directory
 is searchable for the guest's ordinary Linux users and may be bind-mounted by
 the user's entry script. The compositor's own socket remains private.
 
+For a prepared chroot, launch the [entry script](../scripts/examples/chroot-entry.sh)
+with this executor. Bind the supplied `MAGICDESK_WAYLAND_RUNTIME` and use the
+assigned `WAYLAND_DISPLAY`. A reachable Termux socket is not equivalent:
+a client in another Android security context can connect but fail on
+`wl_shm.create_pool`. Check for a rendered frame, not just client exit status.
+
 `WaylandBroker` owns an authenticated local control connection and a bounded
 startup deadline. Readiness requires receipt, reading and writable shared mapping
 of an actual admitted memory buffer. The label comes from the authenticated compositor's own memfd,

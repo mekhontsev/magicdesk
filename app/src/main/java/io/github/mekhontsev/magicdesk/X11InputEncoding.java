@@ -1,6 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
-/** X11's pointer buttons and eight-bit keycode boundary. */
+/** X11 pointer buttons and keyboard input normalization. */
 final class X11InputEncoding {
     private X11InputEncoding() { }
 
@@ -14,6 +14,7 @@ final class X11InputEncoding {
         };
     }
 
-    static int scanCode(int scan) { return scan < 0 || scan > 247 ? 0 : scan; }
+    // The shared evdev adapter owns the upper bound and Android fallback.
+    static int scanCode(int scan) { return Math.max(0, scan); }
 
 }
