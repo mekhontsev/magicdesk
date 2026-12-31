@@ -75,18 +75,28 @@ final class ComposedWindow extends FrameLayout {
         title.setTextSize(13);
         title.setGravity(Gravity.CENTER_VERTICAL);
         UiAppearance.text(title, UiColor.TEXT);
-        title.setOnTouchListener(new Drag(0));
-        title.setOnClickListener(v -> arrange());
-        bar.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+        var arrow = UiAppearance.symbol(getContext(), R.drawable.ic_arrow_down, UiColor.TEXT);
+        arrow.setBounds(0, 0, ui.dp(16), ui.dp(16));
+        title.setCompoundDrawablesRelative(null, null, arrow, null);
+        title.setCompoundDrawablePadding(ui.dp(4));
+        // Keep the chevron next to the label, but let the entire caption handle dragging.
+        var caption = new FrameLayout(getContext());
+        caption.addView(title, new LayoutParams(LayoutParams.WRAP_CONTENT, -1));
+        caption.setOnTouchListener(new Drag(0));
+        caption.setOnClickListener(v -> arrange());
+        bar.addView(caption, new LinearLayout.LayoutParams(0, -1, 1));
         button(R.drawable.ic_remove, R.string.window_minimize, () -> workspace.minimize(this));
-        maximize = button(R.drawable.ic_show_desktop, R.string.window_maximize,
+        maximize = button(R.drawable.ic_window_maximize, R.string.window_maximize,
                 () -> apply(arrangement == null ? DesktopWindowAction.MAXIMIZE : DesktopWindowAction.RESTORE));
         button(R.drawable.ic_close, R.string.action_close_window, () -> workspace.remove(this, null));
         setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(View view, android.graphics.Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+                // The resize gutter is a hit target, not part of the visible frame.
+                int inset = view.getPaddingLeft();
+                outline.setRoundRect(inset, inset, view.getWidth() - inset, view.getHeight() - inset, radius);
             }
         });
+        UiAppearance.background(this, UiColor.SURFACE);
         setClipToOutline(true);
         setElevation(ui.dp(4));
         setClickable(true);
@@ -99,7 +109,7 @@ final class ComposedWindow extends FrameLayout {
         int inset = ui.dp(8);
         control.setPadding(inset, inset, inset, inset);
         control.setOnClickListener(v -> click.run());
-        bar.addView(control, new LinearLayout.LayoutParams(barHeight, -1));
+        bar.addView(control, new LinearLayout.LayoutParams(ui.dp(40), -1));
         return control;
     }
 
@@ -132,13 +142,7 @@ final class ComposedWindow extends FrameLayout {
     void active(boolean value) {
         if (active && !value) projection.releaseInput();
         active = value;
-        UiAppearance.background(this, value ? UiColor.ACCENT : UiColor.SURFACE);
         UiAppearance.background(bar, value ? UiColor.PANEL : UiColor.SURFACE);
-        UiAppearance.icon(maximize, arrangement == null ? R.drawable.ic_show_desktop
-                : R.drawable.ic_file_new_window, UiColor.TEXT);
-        maximize.setContentDescription(getContext().getString(arrangement == null
-                ? R.string.window_maximize : R.string.action_restore_window));
-        maximize.setTooltipText(maximize.getContentDescription());
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -163,6 +167,13 @@ final class ComposedWindow extends FrameLayout {
         if (action == DesktopWindowAction.CLOSE) { workspace.remove(this, null); return; }
         if (action == DesktopWindowAction.RESTORE && arrangement == null) { workspace.minimize(this); return; }
         arrangement = action == DesktopWindowAction.RESTORE || action == DesktopWindowAction.UNMAXIMIZE ? null : action;
+        if (!fullscreen()) {
+            UiAppearance.icon(maximize, arrangement == null ? R.drawable.ic_window_maximize
+                    : R.drawable.ic_file_copy, UiColor.TEXT);
+            maximize.setContentDescription(getContext().getString(arrangement == null
+                    ? R.string.window_maximize : R.string.action_restore_window));
+            maximize.setTooltipText(maximize.getContentDescription());
+        }
         workspace.activate(this);
         place();
         workspace.publish();
@@ -191,16 +202,15 @@ final class ComposedWindow extends FrameLayout {
         bar.setVisibility(full ? GONE : VISIBLE);
         var shape = workspace.shape;
         radius = arrangement == null ? ui.dp(8) * shape.radiusScale() : 0;
-        invalidateOutline();
-        int edge = full ? 0 : Math.round(shape.borderDp() * getResources().getDisplayMetrics().density);
+        int edge = arrangement == null ? Math.round(shape.borderDp() * getResources().getDisplayMetrics().density) : 0;
         int top = full ? 0 : barHeight;
         setPadding(edge, edge, edge, edge);
+        invalidateOutline();
         var content = (LayoutParams) projection.view.getLayoutParams();
         if (content.topMargin != top) {
             content.topMargin = top;
             projection.view.setLayoutParams(content);
         }
-        active(active);
         frame(frame);
         projection.configure(frame.width() - 2 * edge, frame.height() - top - 2 * edge,
                 getResources().getDisplayMetrics().densityDpi);
